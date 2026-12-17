@@ -27,7 +27,7 @@ export default async function TranslatorCheckoutPage({ searchParams }: Props) {
   const safeReturn = rawReturn.startsWith('/') && !rawReturn.startsWith('//') ? rawReturn : '/inbox';
 
   return (
-    <main className="min-h-screen bg-white grid place-items-center px-5 py-10">
+    <main className="min-h-screen grid place-items-center px-5 py-10">
       <div className="w-full max-w-md bg-white rounded-2xl border border-ink-100 shadow-xl p-6">
         <header className="flex items-center gap-3 mb-4">
           <span className="w-10 h-10 rounded-xl bg-brand-500 text-white grid place-items-center text-xl font-black shadow-[0_4px_12px_rgba(255,114,0,0.35)]">N</span>

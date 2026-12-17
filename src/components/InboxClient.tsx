@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState, useTransition } from 'react';
 import CallCentre, { CallCentreTriggerButton } from './CallCentre';
 import ContactsDrawer, { type ContactRow } from './ContactsDrawer';
 import ContactsUnreadDot from './ContactsUnreadDot';
-import { QuoteRequestCard } from './PersonalDestination';
+import { QuoteRequestCard, ConnectionRequestCard, ConnectionStatusCard } from './PersonalDestination';
 import { useTranslatorActive } from './TranslatorDropdown';
 import HeaderMenu from './HeaderMenu';
 
@@ -77,7 +77,7 @@ export default function InboxClient({ me, rows }: { me: MeLite; rows: Row[] }) {
   }
 
   return (
-    <main className="min-h-screen max-w-md mx-auto bg-white">
+    <main className="min-h-screen max-w-md mx-auto bg-white/60 backdrop-blur-sm">
       {translatorToast && (
         <div
           role="status"
@@ -235,6 +235,12 @@ function Thread({ row, meId, onBlock, detailsRef }: { row: Row; meId: string; on
           }
           if (m.body.startsWith('[QUOTE_REQUEST]')) {
             return <QuoteRequestCard key={m.id} mine={mine} body={m.body} />;
+          }
+          if (m.body.startsWith('[CONNECTION_REQUEST]')) {
+            return <ConnectionRequestCard key={m.id} mine={mine} body={m.body} />;
+          }
+          if (m.body.startsWith('[CONNECTION_STATUS]')) {
+            return <ConnectionStatusCard key={m.id} mine={mine} body={m.body} />;
           }
           return (
             <div key={m.id} className={`max-w-[80%] px-2 py-1 rounded-lg text-sm whitespace-pre-wrap ${mine ? 'self-end bg-brand-500 text-white' : 'self-start bg-white border border-ink-100'}`}>

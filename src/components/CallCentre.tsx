@@ -294,8 +294,8 @@ function VideoCallView() {
   useEffect(() => () => stop(), []);
 
   return (
-    <div className="flex-1 flex flex-col px-4 py-3 gap-3">
-      <div style={{ position: 'relative', width: '100%', aspectRatio: '3/4', borderRadius: 16, overflow: 'hidden', background: '#000', border: '2px solid #FF7200' }}>
+    <div className="flex-1 flex flex-col px-4 py-3 gap-3 min-h-0">
+      <div style={{ position: 'relative', flex: 1, minHeight: 0, width: '100%', borderRadius: 16, overflow: 'hidden', background: '#000', border: '2px solid #FF7200' }}>
         <video ref={videoRef} playsInline muted style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
         {state !== 'live' && (
           <div style={{ position: 'absolute', inset: 0, display: 'grid', placeItems: 'center', color: 'rgba(255,255,255,0.65)', fontSize: 12 }}>
@@ -307,7 +307,7 @@ function VideoCallView() {
         )}
       </div>
 
-      <div className="flex justify-center gap-3">
+      <div className="flex justify-center gap-3 shrink-0">
         {state !== 'live' ? (
           <button onClick={start} className="px-5 py-2 rounded-full font-semibold" style={{ background: '#FF7200', color: '#FFF' }}>Start camera</button>
         ) : (
@@ -315,7 +315,7 @@ function VideoCallView() {
         )}
       </div>
 
-      <div style={{ fontSize: 10, color: '#9AA0AE', textAlign: 'center', maxWidth: 320, margin: '0 auto' }}>
+      <div className="shrink-0" style={{ fontSize: 10, color: '#9AA0AE', textAlign: 'center', maxWidth: 320, margin: '0 auto' }}>
         Local preview only — outbound video needs signalling (not wired).
       </div>
     </div>
@@ -373,8 +373,8 @@ function CameraView({ onCapture }: { onCapture: (dataUrl: string) => void }) {
   useEffect(() => () => stop(), []);
 
   return (
-    <div className="flex-1 flex flex-col px-4 py-3 gap-3">
-      <div style={{ position: 'relative', width: '100%', aspectRatio: '3/4', borderRadius: 16, overflow: 'hidden', background: '#000', border: '2px solid #FF7200' }}>
+    <div className="flex-1 flex flex-col px-4 py-3 gap-3 min-h-0">
+      <div style={{ position: 'relative', flex: 1, minHeight: 0, width: '100%', borderRadius: 16, overflow: 'hidden', background: '#000', border: '2px solid #FF7200' }}>
         <video ref={videoRef} playsInline muted style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
         {state !== 'live' && (
           <div style={{ position: 'absolute', inset: 0, display: 'grid', placeItems: 'center', color: 'rgba(255,255,255,0.65)', fontSize: 12 }}>
@@ -386,7 +386,7 @@ function CameraView({ onCapture }: { onCapture: (dataUrl: string) => void }) {
         )}
       </div>
 
-      <div className="flex justify-center gap-3">
+      <div className="flex justify-center gap-3 shrink-0">
         {state !== 'live' ? (
           <button onClick={start} className="px-5 py-2 rounded-full font-semibold" style={{ background: '#FF7200', color: '#FFF' }}>Start camera</button>
         ) : (
@@ -397,7 +397,7 @@ function CameraView({ onCapture }: { onCapture: (dataUrl: string) => void }) {
         )}
       </div>
 
-      <div style={{ fontSize: 10, color: '#9AA0AE', textAlign: 'center' }}>
+      <div className="shrink-0" style={{ fontSize: 10, color: '#9AA0AE', textAlign: 'center' }}>
         Captured photo is sent into the chat as a message attachment.
       </div>
     </div>

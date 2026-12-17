@@ -29,12 +29,6 @@ export default async function Home() {
           </Link>
           <Link
             className="rounded-xl border border-ink-200 py-3 font-medium hover:bg-ink-50"
-            href="/maya"
-          >
-            Another demo → /maya
-          </Link>
-          <Link
-            className="rounded-xl border border-ink-200 py-3 font-medium hover:bg-ink-50"
             href="/inbox"
           >
             Your inbox

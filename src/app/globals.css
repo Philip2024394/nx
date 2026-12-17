@@ -13,20 +13,25 @@ html, body {
 }
 
 body {
-  background: #F7F8FA;
+  background:
+    url('/nex-wallpaper-phone.png') center / cover fixed no-repeat,
+    #F7F8FA;
   color: #0A0B10;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
 
 /*
- * Desktop + tablet background wallpaper.
+ * Background wallpaper strategy.
  *
- * Mobile is intentionally untouched — on a phone the "destination" card
- * fills the viewport so a wallpaper would never be visible. On tablet
- * and desktop (>= 768 px / the Tailwind `md:` breakpoint) the card
- * becomes a centred, phone-shaped column, and the wallpaper fills the
- * gutters behind it. `fixed` so it doesn't scroll with the card.
+ * Phone (< 768 px): "Gritty Orange Graffiti Cityscape" wallpaper on the
+ * body — visible anywhere the destination card doesn't fully cover the
+ * viewport (shell, loading states, auth, modal gutters).
+ *
+ * Tablet + desktop (>= 768 px / Tailwind `md:`): the card becomes a
+ * centred phone-shaped column and the "Nex Urban Graffiti" wallpaper
+ * fills the gutters behind it. `fixed` so it doesn't scroll with the
+ * card.
  */
 @media (min-width: 768px) {
   body {
@@ -34,6 +39,22 @@ body {
       url('/nex-wallpaper.png') center / cover fixed no-repeat,
       #F7F8FA;
   }
+}
+
+/*
+ * Chat window container background.
+ *
+ * "Misty Grayscale Skyline Reflection" sits inside the chat scroll
+ * frame; a soft white veil keeps bubbles + first-message hint legible
+ * on top of the image without washing it out.
+ */
+.chat-container-bg {
+  /* Image shows at full contrast; bubble legibility is handled by the
+   * bubbles' own opaque backgrounds (bg-white / bg-brand-500). */
+  background-image: url('/chat-container-bg.png');
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
 }
 
 /* Chat rim indicator — green/red/neutral around the conversation container. */
@@ -44,4 +65,15 @@ body {
 /* Keyboard-safe scroll area for chat. */
 .chat-scroll {
   scrollbar-width: thin;
+}
+
+/* Slow "dancing" dots used by the in-chat contacts trigger.
+ * Three bold dots take turns rising and settling with staggered delays,
+ * producing a gentle wave rather than a uniform bounce. */
+@keyframes dot-dance {
+  0%, 60%, 100% { transform: translateY(0); }
+  30%           { transform: translateY(-4px); }
+}
+.dot-dance {
+  animation: dot-dance 1.8s ease-in-out infinite;
 }

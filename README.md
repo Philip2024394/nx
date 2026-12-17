@@ -9,7 +9,7 @@ pnpm install
 pnpm dev     # http://localhost:3000
 ```
 
-Demo destinations seeded on first boot: `/alex`, `/maya`.
+Demo destination seeded on first boot: `/alex`.
 
 ## Governance
 

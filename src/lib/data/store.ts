@@ -91,6 +91,7 @@ async function load(): Promise<Store> {
         contactInvitations: parsed.contactInvitations ?? {},
       };
       migrateLegacyContactPointers(store);
+      dropRemovedDemoUsers(store);
     } catch {
       store = emptyStore();
       await seed(store);
@@ -98,6 +99,62 @@ async function load(): Promise<Store> {
     return store;
   })();
   return loadPromise;
+}
+
+/**
+ * One-shot cleanup: the owner removed the demo "maya" account; purge any
+ * residual rows (user, their sessions, conversations, messages, contact
+ * invitations, baskets) from on-disk stores that were written before the
+ * seed was changed. Idempotent — subsequent boots are no-ops.
+ *
+ * Why this lives here rather than being done "manually in store.json":
+ * the dev server keeps the store in memory, so any disk edit while the
+ * server is running gets overwritten on the next persistSoon(). Running
+ * this on load() guarantees the removal lands on the very next cold boot
+ * and is immediately persisted back to disk.
+ */
+function dropRemovedDemoUsers(s: Store): void {
+  const removedSlugs = new Set(['maya']);
+  const removedNexIds = new Set(['NX-100002']);
+  const victims: string[] = [];
+  for (const [id, u] of Object.entries(s.users)) {
+    if ((u.slug && removedSlugs.has(u.slug)) || removedNexIds.has(u.nexId)) {
+      victims.push(id);
+    }
+  }
+  if (victims.length === 0) return;
+  const victimSet = new Set(victims);
+  for (const id of victims) delete s.users[id];
+  for (const [sid, sess] of Object.entries(s.sessions)) {
+    if (victimSet.has(sess.userId)) delete s.sessions[sid];
+  }
+  for (const [cid, c] of Object.entries(s.conversations)) {
+    if (victimSet.has(c.ownerUserId) || victimSet.has(c.visitorUserId)) delete s.conversations[cid];
+  }
+  for (const [mid, m] of Object.entries(s.messages)) {
+    if (!s.conversations[m.conversationId]) delete s.messages[mid];
+  }
+  for (const [iid, inv] of Object.entries(s.contactInvitations)) {
+    if (victimSet.has(inv.requesterUserId) || victimSet.has(inv.recipientUserId)) delete s.contactInvitations[iid];
+  }
+  for (const [bid, b] of Object.entries(s.baskets)) {
+    if (victimSet.has(b.ownerUserId) || victimSet.has(b.visitorUserId)) delete s.baskets[bid];
+  }
+  void persistSoon();
+}
+
+/**
+ * Dev-only escape hatch for smoke harnesses. Returns the live in-memory
+ * Store so a test can write synthetic rows directly. Must never be used by
+ * production handlers — the prefix is a reminder, not a guard.
+ */
+export async function __unsafe_loadStore(): Promise<Store> {
+  return load();
+}
+
+/** Persist the store immediately — only for smoke harness cleanup. */
+export async function __unsafe_persistSoon(): Promise<void> {
+  return persistSoon();
 }
 
 let writeTimer: NodeJS.Timeout | null = null;
@@ -115,7 +172,7 @@ async function persistSoon(): Promise<void> {
 }
 
 // ---------------------------------------------------------------------------
-// Seed: two demo claimed users so share-link journeys work out of the box.
+// Seed: one demo claimed user so share-link journeys work out of the box.
 // ---------------------------------------------------------------------------
 async function seed(s: Store): Promise<void> {
   const now = new Date().toISOString();
@@ -134,33 +191,10 @@ async function seed(s: Store): Promise<void> {
     createdAt: now,
     lastSeenAt: now,
   };
-  const maya: NexUser = {
-    id: internalId(),
-    nexId: 'NX-100002',
-    slug: 'maya',
-    state: 'claimed',
-    displayName: 'Maya Putri',
-    country: 'ID',
-    currencyPref: 'IDR',
-    profileImage: null,
-    about: 'Batik studio, Yogyakarta. Custom orders welcome.',
-    location: { city: 'Yogyakarta', region: 'Java', enabled: true },
-    hideOnline: false,
-    createdAt: now,
-    lastSeenAt: now,
-  };
   s.users[alex.id] = alex;
-  s.users[maya.id] = maya;
 
   s.subscriptions[alex.id] = {
     userId: alex.id,
-    planId: 'free',
-    market: null,
-    status: 'none',
-    billingActive: false,
-  };
-  s.subscriptions[maya.id] = {
-    userId: maya.id,
     planId: 'free',
     market: null,
     status: 'none',
@@ -326,6 +360,32 @@ function isBetween(inv: ContactInvitation, a: string, b: string): boolean {
       || (inv.requesterUserId === b && inv.recipientUserId === a);
 }
 
+/** Pending invitations expire after 24h with no decision. */
+const INVITATION_TTL_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Mutates the store in place: any pending invitation whose expiresAt has
+ * passed is flipped to status='expired'. Kept as a tombstone so the sender
+ * can be shown "your request timed out" and a future re-send works via
+ * addContact clearing the stale row first.
+ */
+function sweepExpiredInvitations(s: Store): boolean {
+  const now = Date.now();
+  let changed = false;
+  for (const inv of Object.values(s.contactInvitations)) {
+    if (inv.status !== 'pending') continue;
+    const exp = inv.expiresAt
+      ? Date.parse(inv.expiresAt)
+      : Date.parse(inv.createdAt) + INVITATION_TTL_MS;
+    if (Number.isFinite(exp) && exp <= now) {
+      inv.status = 'expired';
+      changed = true;
+    }
+  }
+  if (changed) void persistSoon();
+  return changed;
+}
+
 /** Case-insensitive NEX-ID lookup. Returns null for unknown codes. */
 export async function findUserByNexId(nexId: string): Promise<NexUser | null> {
   const s = await load();
@@ -355,6 +415,7 @@ function isBlockedBetween(s: Store, a: string, b: string): boolean {
  */
 export async function listContacts(userId: string): Promise<Array<{ invitation: ContactInvitation; user: NexUser }>> {
   const s = await load();
+  sweepExpiredInvitations(s);
   const out: Array<{ invitation: ContactInvitation; user: NexUser }> = [];
   for (const inv of Object.values(s.contactInvitations)) {
     if (inv.status !== 'accepted') continue;
@@ -374,6 +435,7 @@ export async function listContacts(userId: string): Promise<Array<{ invitation: 
 /** Incoming pending invitations — where this user is the recipient. */
 export async function listIncomingContactRequests(userId: string): Promise<Array<{ invitation: ContactInvitation; requester: NexUser }>> {
   const s = await load();
+  sweepExpiredInvitations(s);
   const out: Array<{ invitation: ContactInvitation; requester: NexUser }> = [];
   for (const inv of Object.values(s.contactInvitations)) {
     if (inv.status !== 'pending') continue;
@@ -386,13 +448,19 @@ export async function listIncomingContactRequests(userId: string): Promise<Array
   return out;
 }
 
-/** Outgoing pending invitations — where this user is the requester. */
+/**
+ * Outgoing invitations this user has sent — includes pending (awaiting a
+ * decision), rejected (tombstone so sender can be shown "declined") and
+ * expired (same semantics after 24h). Accepted invitations are reached via
+ * listContacts. Callers filter by status if they only want pending.
+ */
 export async function listOutgoingContactRequests(userId: string): Promise<Array<{ invitation: ContactInvitation; recipient: NexUser }>> {
   const s = await load();
+  sweepExpiredInvitations(s);
   const out: Array<{ invitation: ContactInvitation; recipient: NexUser }> = [];
   for (const inv of Object.values(s.contactInvitations)) {
-    if (inv.status !== 'pending') continue;
     if (inv.requesterUserId !== userId) continue;
+    if (inv.status !== 'pending' && inv.status !== 'rejected' && inv.status !== 'expired') continue;
     const recipient = s.users[inv.recipientUserId];
     if (!recipient) continue;
     out.push({ invitation: inv, recipient });
@@ -420,6 +488,7 @@ export type AddContactError =
 export async function addContact(userId: string, targetUserId: string): Promise<AddContactOutcome | AddContactError> {
   if (userId === targetUserId) return { ok: false, error: 'self' };
   const s = await load();
+  sweepExpiredInvitations(s);
   const me = s.users[userId];
   if (!me) return { ok: false, error: 'user_missing' };
   const target = s.users[targetUserId];
@@ -431,24 +500,32 @@ export async function addContact(userId: string, targetUserId: string): Promise<
     if (existing.status === 'accepted') {
       return { ok: true, outcome: 'already_contacts', invitation: existing, user: target };
     }
-    if (existing.requesterUserId === userId) {
-      // Same direction already pending — no state change.
-      return { ok: true, outcome: 'already_pending', invitation: existing, user: target };
+    if (existing.status === 'pending') {
+      if (existing.requesterUserId === userId) {
+        // Same direction already pending — no state change.
+        return { ok: true, outcome: 'already_pending', invitation: existing, user: target };
+      }
+      // Reverse pending — the other side already asked, we're accepting.
+      existing.status = 'accepted';
+      existing.acceptedAt = new Date().toISOString();
+      void persistSoon();
+      return { ok: true, outcome: 'auto_accepted', invitation: existing, user: target };
     }
-    // Reverse pending — the other side already asked, we're accepting.
-    existing.status = 'accepted';
-    existing.acceptedAt = new Date().toISOString();
-    void persistSoon();
-    return { ok: true, outcome: 'auto_accepted', invitation: existing, user: target };
+    // Tombstones (rejected / expired) — clear before creating a fresh request,
+    // regardless of who the earlier requester was. This lets the sender retry
+    // after a decline or timeout without a dead row blocking the lookup.
+    delete s.contactInvitations[existing.id];
   }
 
+  const now = new Date();
   const inv: ContactInvitation = {
     id: rid(),
     requesterUserId: userId,
     recipientUserId: targetUserId,
     status: 'pending',
-    createdAt: new Date().toISOString(),
+    createdAt: now.toISOString(),
     acceptedAt: null,
+    expiresAt: new Date(now.getTime() + INVITATION_TTL_MS).toISOString(),
   };
   s.contactInvitations[inv.id] = inv;
   void persistSoon();
@@ -479,12 +556,14 @@ export async function removeContact(userId: string, targetUserId: string): Promi
 /** Recipient accepts — flips pending → accepted. Requester cannot accept their own. */
 export async function acceptContactRequest(invitationId: string, byUserId: string): Promise<
   | { ok: true; invitation: ContactInvitation; requester: NexUser }
-  | { ok: false; error: 'not_found' | 'not_recipient' | 'not_pending' | 'user_missing' }
+  | { ok: false; error: 'not_found' | 'not_recipient' | 'not_pending' | 'user_missing' | 'expired' }
 > {
   const s = await load();
+  sweepExpiredInvitations(s);
   const inv = s.contactInvitations[invitationId];
   if (!inv) return { ok: false, error: 'not_found' };
   if (inv.recipientUserId !== byUserId) return { ok: false, error: 'not_recipient' };
+  if (inv.status === 'expired') return { ok: false, error: 'expired' };
   if (inv.status !== 'pending') return { ok: false, error: 'not_pending' };
   const requester = s.users[inv.requesterUserId];
   if (!requester) return { ok: false, error: 'user_missing' };
@@ -495,21 +574,28 @@ export async function acceptContactRequest(invitationId: string, byUserId: strin
 }
 
 /**
- * Recipient declines — row is deleted so a future re-send works cleanly.
- * No "declined" tombstone is kept.
+ * Recipient rejects — row is kept as a tombstone (status='rejected' +
+ * rejectedAt) so the sender's ContactsDrawer can display "declined" and
+ * the conversation can carry a `[CONNECTION_STATUS]` bubble. A future
+ * re-send is still allowed: addContact() clears any rejected/expired row
+ * for the same pair before creating a new pending.
  */
-export async function declineContactRequest(invitationId: string, byUserId: string): Promise<
-  | { ok: true }
-  | { ok: false; error: 'not_found' | 'not_recipient' | 'not_pending' }
+export async function rejectContactRequest(invitationId: string, byUserId: string): Promise<
+  | { ok: true; invitation: ContactInvitation; requester: NexUser }
+  | { ok: false; error: 'not_found' | 'not_recipient' | 'not_pending' | 'user_missing' }
 > {
   const s = await load();
+  sweepExpiredInvitations(s);
   const inv = s.contactInvitations[invitationId];
   if (!inv) return { ok: false, error: 'not_found' };
   if (inv.recipientUserId !== byUserId) return { ok: false, error: 'not_recipient' };
   if (inv.status !== 'pending') return { ok: false, error: 'not_pending' };
-  delete s.contactInvitations[invitationId];
+  const requester = s.users[inv.requesterUserId];
+  if (!requester) return { ok: false, error: 'user_missing' };
+  inv.status = 'rejected';
+  inv.rejectedAt = new Date().toISOString();
   void persistSoon();
-  return { ok: true };
+  return { ok: true, invitation: inv, requester };
 }
 
 /**

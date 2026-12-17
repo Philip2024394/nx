@@ -80,9 +80,9 @@ export function TranslatorPanel({
           <GlobeIcon size={20} />
         </span>
         <div className="min-w-0 flex-1">
-          <h2 className="text-base font-bold text-ink-700 leading-tight">Auto translate</h2>
+          <h2 className="text-base font-bold text-ink-700 leading-tight">Auto Translate</h2>
           <p className="text-[11px] text-ink-400 leading-tight mt-0.5">
-            {active ? 'Translator is on for this device.' : 'Chat with anyone on NEX in your own language.'}
+            {active ? 'Translator is on for this device.' : 'Speak your language. Connect with everyone.'}
           </p>
         </div>
         {onClose && (
@@ -134,45 +134,32 @@ export function TranslatorModal({ open, onClose, returnTo = '/inbox' }: Props) {
 function InfoBody({ onActivate }: { onActivate: () => void }) {
   return (
     <>
-      <p className="text-[13px] text-ink-700 leading-relaxed">
-        When auto-translate is on, every message is translated for you both ways:
+      <p className="text-[13px] font-semibold text-ink-700 leading-relaxed">
+        Speak your language. Connect with everyone.
       </p>
-      <ul className="mt-2 flex flex-col gap-2 text-[13px] text-ink-700">
-        <li className="flex gap-2">
-          <ArrowDown />
-          <span>
-            <b>Incoming:</b> messages you receive are shown in your preferred language, with
-            the original available on tap.
-          </span>
-        </li>
-        <li className="flex gap-2">
-          <ArrowUp />
-          <span>
-            <b>Outgoing:</b> messages you send are translated into the other person&apos;s
-            language before they see them.
-          </span>
-        </li>
-      </ul>
 
-      <div className="mt-3 rounded-xl bg-brand-500/5 border border-brand-500/20 p-3 text-[12px] text-ink-700 leading-relaxed">
-        <b className="text-brand-600 block mb-1">Benefits</b>
-        <ul className="list-disc pl-4 flex flex-col gap-0.5">
-          <li>Talk to any NEX seller or buyer without a language gap.</li>
-          <li>No copy-paste into Google Translate — it just works in chat.</li>
-          <li>Original wording stays available so nothing is lost in translation.</li>
-          <li>One flat monthly price — unlimited translations across all your conversations.</li>
-        </ul>
-      </div>
+      <p className="mt-2 text-[13px] text-ink-700 leading-relaxed">
+        Messages are automatically translated both ways in every NEX chat. Tap any message to
+        see its original wording.
+      </p>
+
+      <p className="mt-3 text-[13px] text-ink-700 leading-relaxed">
+        🌍 Chat without language barriers.
+      </p>
 
       <button
         type="button"
         onClick={onActivate}
         className="mt-4 w-full rounded-xl bg-brand-500 text-white py-3 text-sm font-semibold hover:bg-brand-600 shadow-[0_4px_12px_rgba(255,114,0,0.35)]"
       >
-        Add translator
+        Add Auto Translate
       </button>
-      <p className="mt-2 text-[10px] text-ink-400 leading-relaxed text-center">
-        You&apos;ll be taken to a secure payment page. Payment is simulated in this dev build — no card is charged.
+
+      <p className="mt-3 text-[12px] text-ink-700 leading-relaxed text-center">
+        One flat monthly price. Unlimited translations.
+      </p>
+      <p className="mt-1 text-[10px] text-ink-400 italic leading-relaxed text-center">
+        Secure payment. No charge in this demo build.
       </p>
     </>
   );
@@ -218,20 +205,6 @@ function GlobeIcon({ size = 14 }: { size?: number }) {
       <circle cx="12" cy="12" r="10" />
       <path d="M2 12h20" />
       <path d="M12 2a15 15 0 0 1 0 20M12 2a15 15 0 0 0 0 20" />
-    </svg>
-  );
-}
-function ArrowDown() {
-  return (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#FF7200" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="shrink-0 mt-0.5">
-      <path d="M12 5v14M5 12l7 7 7-7" />
-    </svg>
-  );
-}
-function ArrowUp() {
-  return (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#FF7200" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="shrink-0 mt-0.5">
-      <path d="M12 19V5M5 12l7-7 7 7" />
     </svg>
   );
 }

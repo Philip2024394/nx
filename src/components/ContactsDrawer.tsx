@@ -24,6 +24,12 @@ import { shouldInvite } from '@/lib/homescreen';
  */
 const NEX_ID_RX = /^(NX|NG)-\d{6}$/;
 
+/** Rotating demo IDs typed out in the Connect-by-NEX-ID placeholder.
+ *  Visual format only — NEX IDs are shown to users as "NEX - 00000"
+ *  (prefix, spaces around the dash, 5 digits). The server's canonical
+ *  storage format is still NX-######/NG-###### (see NEX_ID_RX). */
+const DEMO_IDS = ['NEX - 48291', 'NEX - 75610', 'NEX - 12903', 'NEX - 64021'];
+
 export interface ContactRow {
   userId: string;
   nexId: string;
@@ -43,12 +49,26 @@ export interface PendingRow {
   state: string;
   profileImage: string | null;
   createdAt: string;
+  /** Outgoing rows carry the current invitation status. Incoming rows are implicitly 'pending'. */
+  status?: 'pending' | 'rejected' | 'expired';
+  expiresAt?: string | null;
+  rejectedAt?: string | null;
 }
 
 interface ContactsPayload {
   contacts: ContactRow[];
   incoming: PendingRow[];
   outgoing: PendingRow[];
+}
+
+interface PreviewUser {
+  userId: string;
+  nexId: string;
+  slug: string | null;
+  displayName: string;
+  state: string;
+  country: string | null;
+  profileImage: string | null;
 }
 
 interface Props {
@@ -67,12 +87,56 @@ export default function ContactsDrawer({ open, onClose, onOpenChat }: Props) {
   const [addValue, setAddValue] = useState('');
   const [addError, setAddError] = useState<string | null>(null);
   const [addInfo, setAddInfo] = useState<string | null>(null);
+  // Two-step send flow: enter → preview (confirm identity) → actually send.
+  // `preview` holds the identity returned by /api/contacts/lookup. Null
+  // means we're on step 1 (just an input + Verify button).
+  const [preview, setPreview] = useState<PreviewUser | null>(null);
   const [isPending, startTransition] = useTransition();
   const firstFieldRef = useRef<HTMLInputElement | null>(null);
   // Home-screen invite — populated after a successful accept (either
   // incoming-accept or mutual auto-accept) or when the user picks
   // "Add to home screen" from a saved-contact row. Cleared on close.
   const [hsInvite, setHsInvite] = useState<InviteContact | null>(null);
+
+  // Typewriter demo placeholder for the Connect-by-NEX-ID input.
+  // Cycles through example IDs, "typing" each one char-by-char, so new
+  // users immediately see what a NEX ID looks like. Pauses while the
+  // input has a value or is focused so it never fights real typing.
+  const [demoPlaceholder, setDemoPlaceholder] = useState('');
+  const [addFocused, setAddFocused] = useState(false);
+  useEffect(() => {
+    if (!open) return;
+    if (addValue || addFocused) { setDemoPlaceholder(''); return; }
+    let cancelled = false;
+    let idIdx = 0;
+    let charIdx = 0;
+    let mode: 'typing' | 'hold' | 'erasing' = 'typing';
+    function tick() {
+      if (cancelled) return;
+      const current = DEMO_IDS[idIdx]!;
+      if (mode === 'typing') {
+        charIdx += 1;
+        setDemoPlaceholder(current.slice(0, charIdx));
+        if (charIdx >= current.length) { mode = 'hold'; setTimeout(tick, 1400); return; }
+        setTimeout(tick, 110);
+      } else if (mode === 'hold') {
+        mode = 'erasing';
+        setTimeout(tick, 60);
+      } else {
+        charIdx -= 1;
+        setDemoPlaceholder(current.slice(0, Math.max(0, charIdx)));
+        if (charIdx <= 0) {
+          mode = 'typing';
+          idIdx = (idIdx + 1) % DEMO_IDS.length;
+          setTimeout(tick, 400);
+          return;
+        }
+        setTimeout(tick, 55);
+      }
+    }
+    const kickoff = setTimeout(tick, 400);
+    return () => { cancelled = true; clearTimeout(kickoff); };
+  }, [open, addValue, addFocused]);
 
   function openInviteFor(c: { userId: string; slug: string | null; displayName: string; profileImage: string | null }) {
     if (!shouldInvite(c.userId)) return;
@@ -128,16 +192,53 @@ export default function ContactsDrawer({ open, onClose, onOpenChat }: Props) {
     return c.displayName.toLowerCase().includes(q) || c.nexId.toLowerCase().includes(q);
   });
 
-  function handleAdd(e: React.FormEvent) {
+  function handleVerify(e: React.FormEvent) {
     e.preventDefault();
     const nexId = addValue.trim().toUpperCase();
     if (!nexId) return;
     setAddError(null);
     setAddInfo(null);
+    setPreview(null);
     if (!NEX_ID_RX.test(nexId)) {
       setAddError('NEX IDs look like NX-123456 or NG-123456.');
       return;
     }
+    startTransition(async () => {
+      try {
+        const r = await fetch(`/api/contacts/lookup?nexId=${encodeURIComponent(nexId)}`, {
+          credentials: 'include',
+        });
+        const data = await r.json().catch(() => null);
+        if (!r.ok) {
+          const code = (data as { error?: string } | null)?.error ?? 'error';
+          setAddError(
+            code === 'not_found'      ? `No NEX user with ID ${nexId}.` :
+            code === 'invalid_nex_id' ? 'NEX IDs look like NX-123456 or NG-123456.' :
+            code === 'self'           ? `That's your own NEX ID.` :
+            code === 'rate_limited'   ? `Too many lookups — pause a moment.` :
+            `Couldn't verify (${code}).`
+          );
+          return;
+        }
+        const payload = data as { user: PreviewUser };
+        setPreview(payload.user);
+      } catch {
+        setAddError('Network error — try again.');
+      }
+    });
+  }
+
+  function handleCancelPreview() {
+    setPreview(null);
+    setAddError(null);
+    setAddInfo(null);
+  }
+
+  function handleConfirmSend() {
+    if (!preview) return;
+    const nexId = preview.nexId;
+    setAddError(null);
+    setAddInfo(null);
     startTransition(async () => {
       try {
         const r = await fetch('/api/contacts', {
@@ -162,10 +263,11 @@ export default function ContactsDrawer({ open, onClose, onOpenChat }: Props) {
         const payload = data as {
           outcome: 'invitation_sent' | 'auto_accepted' | 'already_pending' | 'already_contacts';
           contact: Omit<ContactRow, 'acceptedAt'>;
-          invitation: { id: string; status: 'pending' | 'accepted'; createdAt: string; acceptedAt: string | null };
+          invitation: { id: string; status: 'pending' | 'accepted'; createdAt: string; acceptedAt: string | null; expiresAt: string | null };
         };
         applyOutcome(payload);
         setAddValue('');
+        setPreview(null);
       } catch {
         setAddError('Network error — try again.');
       }
@@ -174,13 +276,19 @@ export default function ContactsDrawer({ open, onClose, onOpenChat }: Props) {
     function applyOutcome(payload: {
       outcome: 'invitation_sent' | 'auto_accepted' | 'already_pending' | 'already_contacts';
       contact: Omit<ContactRow, 'acceptedAt'>;
-      invitation: { id: string; status: 'pending' | 'accepted'; createdAt: string; acceptedAt: string | null };
+      invitation: { id: string; status: 'pending' | 'accepted'; createdAt: string; acceptedAt: string | null; expiresAt: string | null };
     }) {
       const { outcome, contact, invitation } = payload;
       if (outcome === 'invitation_sent') {
-        const row: PendingRow = { ...contact, invitationId: invitation.id, createdAt: invitation.createdAt };
+        const row: PendingRow = {
+          ...contact,
+          invitationId: invitation.id,
+          createdAt: invitation.createdAt,
+          status: 'pending',
+          expiresAt: invitation.expiresAt,
+        };
         setOutgoing((prev) => (prev.some((r) => r.userId === row.userId) ? prev : [row, ...prev]));
-        setAddInfo(`Invitation sent to ${contact.displayName}.`);
+        setAddInfo(`Request sent to ${contact.displayName}. They've got 24 hours to accept.`);
       } else if (outcome === 'auto_accepted') {
         const row: ContactRow = { ...contact, acceptedAt: invitation.acceptedAt ?? new Date().toISOString() };
         setContacts((prev) => (prev.some((c) => c.userId === row.userId) ? prev : [row, ...prev]));
@@ -243,17 +351,29 @@ export default function ContactsDrawer({ open, onClose, onOpenChat }: Props) {
     }).catch(() => setIncoming(prevIn));
   }
 
-  function handleDeclineIncoming(row: PendingRow) {
+  function handleRejectIncoming(row: PendingRow) {
     const prev = incoming;
     setIncoming((cs) => cs.filter((c) => c.invitationId !== row.invitationId));
     fetch(`/api/contacts/requests/${encodeURIComponent(row.invitationId)}`, {
       method: 'PATCH',
       headers: { 'content-type': 'application/json' },
       credentials: 'include',
-      body: JSON.stringify({ action: 'decline' }),
+      body: JSON.stringify({ action: 'reject' }),
     }).then((r) => {
       if (!r.ok) setIncoming(prev);
     }).catch(() => setIncoming(prev));
+  }
+
+  /** Dismiss a rejected/expired outgoing tombstone from the sender's list. */
+  function handleDismissOutgoingTombstone(row: PendingRow) {
+    const prev = outgoing;
+    setOutgoing((cs) => cs.filter((c) => c.invitationId !== row.invitationId));
+    fetch(`/api/contacts?userId=${encodeURIComponent(row.userId)}`, {
+      method: 'DELETE',
+      credentials: 'include',
+    }).then((r) => {
+      if (!r.ok) setOutgoing(prev);
+    }).catch(() => setOutgoing(prev));
   }
 
   return (
@@ -269,19 +389,28 @@ export default function ContactsDrawer({ open, onClose, onOpenChat }: Props) {
         role="dialog"
         aria-label="Saved contacts"
         aria-hidden={!open}
-        className={`fixed top-0 right-0 bottom-0 z-50 w-full max-w-md bg-surface-dark text-white shadow-2xl flex flex-col transition-transform duration-200 ease-out ${open ? 'translate-x-0' : 'translate-x-full'}`}
+        style={{
+          // Same body wallpaper as the rest of the app, shown at full
+          // strength — no dark overlay. Phone wallpaper is used at all
+          // drawer sizes because the drawer is phone-chromed (max-w-md).
+          backgroundImage: "url('/nex-wallpaper-phone.png')",
+          backgroundSize: 'cover',
+          backgroundPosition: 'center',
+          backgroundRepeat: 'no-repeat',
+        }}
+        className={`fixed top-0 right-0 bottom-0 z-50 w-full max-w-md text-ink-900 shadow-2xl flex flex-col transition-transform duration-200 ease-out ${open ? 'translate-x-0' : 'translate-x-full'}`}
       >
         {/* Header */}
-        <header className="shrink-0 px-4 py-3 flex items-center justify-between border-b border-white/10">
+        <header className="shrink-0 px-4 py-3 flex items-center justify-between">
           <div>
-            <h2 className="text-base font-semibold">Contacts</h2>
-            <p className="text-xs text-surface-fog mt-0.5">Saved NEX people</p>
+            <h2 className="text-base font-bold text-ink-900">Contacts</h2>
+            <p className="text-xs text-ink-700 mt-0.5">your - NEX COMMUNITY</p>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close contacts"
-            className="w-9 h-9 grid place-items-center rounded-full bg-white/10 hover:bg-white/15 text-white"
+            className="w-9 h-9 grid place-items-center rounded-full bg-black hover:bg-ink-800 text-white shadow-sm"
           >
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <line x1="6" y1="6" x2="18" y2="18" />
@@ -299,12 +428,12 @@ export default function ContactsDrawer({ open, onClose, onOpenChat }: Props) {
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search by name or NEX ID"
-              className="w-full h-10 pl-9 pr-3 rounded-full bg-white/10 text-sm placeholder:text-white/50 focus:outline-none focus:ring-2 focus:ring-brand-500"
+              className="w-full h-10 pl-9 pr-3 rounded-full bg-white/90 text-sm text-ink-900 placeholder:text-ink-400 focus:outline-none focus:ring-2 focus:ring-brand-500/30 shadow-sm"
             />
             <svg
               aria-hidden="true"
               width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round" strokeLinejoin="round"
-              className="absolute left-3 top-1/2 -translate-y-1/2 text-white/60"
+              className="absolute left-3 top-1/2 -translate-y-1/2 text-ink-400"
             >
               <circle cx="11" cy="11" r="7" />
               <line x1="20" y1="20" x2="16.65" y2="16.65" />
@@ -313,18 +442,18 @@ export default function ContactsDrawer({ open, onClose, onOpenChat }: Props) {
         </div>
 
         {/* Lists */}
-        <div className="flex-1 min-h-0 overflow-y-auto px-2 pb-24">
+        <div className="flex-1 min-h-0 overflow-y-auto px-2 pb-4">
           {/* Incoming requests — only when something is waiting on us */}
           {incoming.length > 0 && (
             <Section title={`Contact requests (${incoming.length})`}>
-              <ul className="divide-y divide-white/5">
+              <ul className="divide-y divide-black/10 rounded-xl2 bg-white/80 backdrop-blur-sm shadow-sm">
                 {incoming.map((row) => (
-                  <li key={row.invitationId} className="flex items-center gap-3 px-2 py-2.5">
+                  <li key={row.invitationId} className="flex items-center gap-3 px-3 py-2.5">
                     <Avatar name={row.displayName} image={row.profileImage} />
                     <div className="flex-1 min-w-0">
-                      <div className="text-sm font-medium truncate">{row.displayName}</div>
-                      <div className="text-[11px] font-mono text-surface-fog truncate">{row.nexId}</div>
-                      <div className="text-[11px] text-surface-fog">wants to connect</div>
+                      <div className="text-sm font-medium text-ink-900 truncate">{row.displayName}</div>
+                      <div className="text-[11px] font-mono text-ink-400 truncate">{row.nexId}</div>
+                      <div className="text-[11px] text-ink-700">wants to connect</div>
                     </div>
                     <div className="shrink-0 flex items-center gap-1">
                       <button
@@ -336,10 +465,10 @@ export default function ContactsDrawer({ open, onClose, onOpenChat }: Props) {
                       </button>
                       <button
                         type="button"
-                        onClick={() => handleDeclineIncoming(row)}
-                        className="h-8 px-2 rounded-full text-xs text-surface-fog hover:text-off"
+                        onClick={() => handleRejectIncoming(row)}
+                        className="h-8 px-2 rounded-full text-xs text-ink-400 hover:text-off"
                       >
-                        Decline
+                        Reject
                       </button>
                     </div>
                   </li>
@@ -351,26 +480,39 @@ export default function ContactsDrawer({ open, onClose, onOpenChat }: Props) {
           {/* Accepted contacts — the Stage 1 list, unchanged */}
           <Section title={contacts.length > 0 ? `Contacts (${contacts.length})` : undefined}>
             {!loaded ? (
-              <p className="px-3 py-6 text-sm text-surface-fog">Loading contacts…</p>
+              <p className="px-3 py-6 text-sm text-ink-700 bg-white/70 rounded-xl2">Loading contacts…</p>
             ) : filtered.length === 0 ? (
-              <p className="px-3 py-6 text-sm text-surface-fog">
-                {contacts.length === 0
-                  ? 'No saved contacts yet. Add one below using their NEX ID.'
-                  : `No matches for “${query}”.`}
-              </p>
+              contacts.length === 0 ? (
+                <div className="px-3 py-6 bg-white/70 rounded-xl2 text-center">
+                  <svg
+                    aria-hidden="true"
+                    width="40" height="40" viewBox="0 0 24 24" fill="currentColor"
+                    className="mx-auto mb-2 text-ink-900"
+                  >
+                    {/* Two solid people silhouettes */}
+                    <path d="M9 11a4 4 0 1 0-4-4 4 4 0 0 0 4 4Zm7.5-.5a3.5 3.5 0 1 0-3.5-3.5 3.5 3.5 0 0 0 3.5 3.5Zm-7.5 2c-3.33 0-7 1.67-7 5v2h11v-2c0-1.26.5-2.36 1.33-3.22A12 12 0 0 0 9 12.5Zm7.5 0a7.6 7.6 0 0 0-1.4.14A4.73 4.73 0 0 1 17 16v2h5v-1.5c0-2.5-3.17-4-5.5-4Z" />
+                  </svg>
+                  <p className="text-sm font-medium text-ink-900">No saved contacts yet.</p>
+                  <p className="mt-1 text-[12px] text-ink-700">Add one below using their NEX ID.</p>
+                </div>
+              ) : (
+                <p className="px-3 py-6 text-sm text-ink-700 bg-white/70 rounded-xl2">
+                  {`No matches for “${query}”.`}
+                </p>
+              )
             ) : (
-              <ul className="divide-y divide-white/5">
+              <ul className="divide-y divide-black/10 rounded-xl2 bg-white/80 backdrop-blur-sm shadow-sm">
                 {filtered.map((c) => (
-                  <li key={c.userId} className="group flex items-center gap-3 px-2 py-2.5">
+                  <li key={c.userId} className="group flex items-center gap-2 px-3 py-2.5">
                     <button
                       type="button"
                       onClick={() => onOpenChat?.(c)}
-                      className="flex items-center gap-3 flex-1 min-w-0 text-left rounded-lg px-2 py-1 hover:bg-white/5"
+                      className="flex items-center gap-3 flex-1 min-w-0 text-left rounded-lg px-1 py-1 hover:bg-black/5"
                     >
                       <Avatar name={c.displayName} image={c.profileImage} />
                       <span className="flex-1 min-w-0">
-                        <span className="block text-sm font-medium truncate">{c.displayName}</span>
-                        <span className="block text-[11px] font-mono text-surface-fog truncate">{c.nexId}</span>
+                        <span className="block text-sm font-medium text-ink-900 truncate">{c.displayName}</span>
+                        <span className="block text-[11px] font-mono text-ink-400 truncate">{c.nexId}</span>
                       </span>
                     </button>
                     <button
@@ -387,7 +529,7 @@ export default function ContactsDrawer({ open, onClose, onOpenChat }: Props) {
                       }}
                       aria-label={`Add ${c.displayName} to home screen`}
                       title="Add to home screen"
-                      className="shrink-0 w-8 h-8 grid place-items-center rounded-md text-surface-fog hover:text-off hover:bg-white/5"
+                      className="shrink-0 w-8 h-8 grid place-items-center rounded-md text-ink-400 hover:text-ink-900 hover:bg-black/5"
                     >
                       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                         <path d="M12 3v12" />
@@ -400,7 +542,7 @@ export default function ContactsDrawer({ open, onClose, onOpenChat }: Props) {
                       type="button"
                       onClick={() => handleRemove(c.userId)}
                       aria-label={`Remove ${c.displayName}`}
-                      className="shrink-0 text-xs text-surface-fog hover:text-off px-2 py-1 rounded-md"
+                      className="shrink-0 text-xs text-ink-400 hover:text-off px-2 py-1 rounded-md"
                     >
                       Remove
                     </button>
@@ -410,61 +552,134 @@ export default function ContactsDrawer({ open, onClose, onOpenChat }: Props) {
             )}
           </Section>
 
-          {/* Outgoing pending — only when we're waiting on someone */}
+          {/* Outgoing — pending, declined, and timed-out requests the user
+              sent. Tombstones (rejected / expired) stay visible until
+              dismissed so the sender is informed their request wasn't
+              accepted. */}
           {outgoing.length > 0 && (
-            <Section title={`Awaiting reply (${outgoing.length})`}>
-              <ul className="divide-y divide-white/5">
-                {outgoing.map((row) => (
-                  <li key={row.invitationId} className="flex items-center gap-3 px-2 py-2.5 opacity-80">
-                    <Avatar name={row.displayName} image={row.profileImage} />
-                    <div className="flex-1 min-w-0">
-                      <div className="text-sm font-medium truncate">{row.displayName}</div>
-                      <div className="text-[11px] font-mono text-surface-fog truncate">{row.nexId}</div>
-                      <div className="text-[11px] text-surface-fog italic">invitation sent</div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => handleCancelOutgoing(row)}
-                      className="shrink-0 h-8 px-2 rounded-full text-xs text-surface-fog hover:text-off"
+            <Section title={`Sent requests (${outgoing.length})`}>
+              <ul className="divide-y divide-black/10 rounded-xl2 bg-white/80 backdrop-blur-sm shadow-sm">
+                {outgoing.map((row) => {
+                  const status = row.status ?? 'pending';
+                  const label =
+                    status === 'rejected' ? 'request declined' :
+                    status === 'expired'  ? 'request timed out (24h)' :
+                                            'invitation sent';
+                  return (
+                    <li
+                      key={row.invitationId}
+                      className={`flex items-center gap-3 px-3 py-2.5 ${status === 'pending' ? 'opacity-90' : 'opacity-70'}`}
                     >
-                      Cancel
-                    </button>
-                  </li>
-                ))}
+                      <Avatar name={row.displayName} image={row.profileImage} />
+                      <div className="flex-1 min-w-0">
+                        <div className="text-sm font-medium text-ink-900 truncate">{row.displayName}</div>
+                        <div className="text-[11px] font-mono text-ink-400 truncate">{row.nexId}</div>
+                        <div className={`text-[11px] italic ${status === 'rejected' ? 'text-off' : 'text-ink-700'}`}>
+                          {label}
+                        </div>
+                      </div>
+                      {status === 'pending' ? (
+                        <button
+                          type="button"
+                          onClick={() => handleCancelOutgoing(row)}
+                          className="shrink-0 h-8 px-2 rounded-full text-xs text-ink-400 hover:text-off"
+                        >
+                          Cancel
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => handleDismissOutgoingTombstone(row)}
+                          className="shrink-0 h-8 px-2 rounded-full text-xs text-ink-400 hover:text-off"
+                        >
+                          Dismiss
+                        </button>
+                      )}
+                    </li>
+                  );
+                })}
               </ul>
             </Section>
           )}
         </div>
 
-        {/* Add footer */}
-        <form
-          onSubmit={handleAdd}
-          className="shrink-0 border-t border-white/10 bg-surface-dark/90 backdrop-blur px-4 py-3 space-y-2"
-        >
-          <label className="block">
-            <span className="block text-[11px] uppercase tracking-wide text-surface-fog mb-1">Add by NEX ID</span>
-            <div className="flex gap-2">
-              <input
-                value={addValue}
-                onChange={(e) => { setAddValue(e.target.value); setAddError(null); setAddInfo(null); }}
-                placeholder="NX-100002"
-                className="flex-1 h-10 px-3 rounded-full bg-white/10 text-sm placeholder:text-white/40 focus:outline-none focus:ring-2 focus:ring-brand-500 font-mono"
-                autoComplete="off"
-                spellCheck={false}
-              />
-              <button
-                type="submit"
-                disabled={isPending || !addValue.trim()}
-                className="shrink-0 h-10 px-4 rounded-full bg-brand-500 hover:bg-brand-600 disabled:opacity-40 text-white text-sm font-medium"
-              >
-                Add
-              </button>
+        {/* Footer — connect by NEX ID (transparent, sits on wallpaper) */}
+        <div className="shrink-0 px-4 py-3">
+          {preview ? (
+            <div className="space-y-2">
+              <div className="flex items-center gap-3">
+                <Avatar name={preview.displayName} image={preview.profileImage} />
+                <div className="flex-1 min-w-0">
+                  <div className="text-sm font-medium text-ink-900 truncate">{preview.displayName}</div>
+                  <div className="text-[11px] font-mono text-ink-400 truncate">{preview.nexId}</div>
+                </div>
+              </div>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={handleCancelPreview}
+                  disabled={isPending}
+                  className="flex-1 h-10 rounded-full border border-black/10 text-sm text-ink-700 hover:bg-black/5 disabled:opacity-40"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={handleConfirmSend}
+                  disabled={isPending}
+                  className="flex-1 h-10 rounded-full bg-brand-500 hover:bg-brand-600 text-white text-sm font-medium disabled:opacity-40"
+                >
+                  {isPending ? 'Sending…' : 'Send request'}
+                </button>
+              </div>
+              {addError && <p className="text-[11px] text-off">{addError}</p>}
             </div>
-          </label>
-          <p className="text-[11px] text-surface-fog">They'll see a contact request. You become saved contacts only when they accept.</p>
-          {addError && <p className="text-xs text-off">{addError}</p>}
-          {addInfo && !addError && <p className="text-xs text-ok">{addInfo}</p>}
-        </form>
+          ) : (
+            <form onSubmit={handleVerify} className="space-y-2">
+              <label className="block">
+                <span className="sr-only">Connect by NEX ID</span>
+                <div className="flex gap-2">
+                  <div className="relative flex-1">
+                    <svg
+                      aria-hidden="true"
+                      width="16" height="16" viewBox="0 0 24 24" fill="currentColor"
+                      className="absolute left-3 top-1/2 -translate-y-1/2 text-ink-900 pointer-events-none"
+                    >
+                      <path d="M12 12a5 5 0 1 0-5-5 5 5 0 0 0 5 5Zm0 2c-4 0-8 2-8 6v2h16v-2c0-4-4-6-8-6Z" />
+                    </svg>
+                    <input
+                      value={addValue}
+                      onChange={(e) => {
+                        setAddValue(e.target.value);
+                        if (addError) setAddError(null);
+                        if (addInfo) setAddInfo(null);
+                      }}
+                      onFocus={() => setAddFocused(true)}
+                      onBlur={() => setAddFocused(false)}
+                      placeholder={demoPlaceholder || 'NEX - 00000'}
+                      autoComplete="off"
+                      autoCapitalize="characters"
+                      className="w-full h-10 pl-9 pr-3 rounded-full bg-white text-sm text-ink-900 placeholder:text-ink-400 border border-black/10 focus:outline-none focus:ring-2 focus:ring-brand-500/30"
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={isPending || !addValue.trim()}
+                    className="h-10 px-4 rounded-full bg-brand-500 hover:bg-brand-600 text-white text-sm font-medium disabled:cursor-not-allowed"
+                  >
+                    {isPending ? '…' : 'Verify'}
+                  </button>
+                </div>
+              </label>
+              {addError && <p className="text-[11px] text-off">{addError}</p>}
+              {addInfo && <p className="text-[11px] text-ink-700">{addInfo}</p>}
+              {!addError && !addInfo && (
+                <p className="text-[11px] text-ink-300">Enter a NEX ID to send a connect request.</p>
+              )}
+            </form>
+          )}
+        </div>
+
       </aside>
       <AddToHomeScreenModal contact={hsInvite} onClose={() => setHsInvite(null)} />
     </>
@@ -475,7 +690,7 @@ function Section({ title, children }: { title?: string; children: React.ReactNod
   return (
     <section className="pt-2">
       {title && (
-        <h3 className="px-3 pt-3 pb-1 text-[10px] uppercase tracking-wide text-surface-fog">{title}</h3>
+        <h3 className="px-3 pt-3 pb-1.5 text-[10px] font-semibold uppercase tracking-wide text-ink-900 drop-shadow-[0_1px_2px_rgba(255,255,255,0.6)]">{title}</h3>
       )}
       {children}
     </section>

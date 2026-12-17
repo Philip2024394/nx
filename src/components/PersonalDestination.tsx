@@ -4,9 +4,10 @@ import type { NexUser, Product, ProductVariant, QuoteRequest, SavedQuoteDetails 
 import Avatar from './Avatar';
 import { flagEmoji } from '@/lib/flags';
 import CallCentre, { CallCentreTriggerButton } from './CallCentre';
-import HeaderMenu from './HeaderMenu';
 import { useTranslatorActive, TranslatorPanel } from './TranslatorDropdown';
 import AddToHomeScreenModal, { type InviteContact } from './AddToHomeScreenModal';
+import ContactsDrawer from './ContactsDrawer';
+import ContactsUnreadDot from './ContactsUnreadDot';
 
 type Tab = 'chat' | 'shop' | 'profile' | 'about' | 'location' | 'translator';
 
@@ -25,10 +26,16 @@ export default function PersonalDestination({ owner, visitor, products }: Props)
   const [tab, setTab] = useState<Tab>('chat');
   const [currency, setCurrency] = useState<string>(owner.currencyPref);
   const [menuOpen, setMenuOpen] = useState(false);
+  // Incremented every time the SHOP nav icon is clicked; passed to ShopView
+  // so a tap on SHOP while cart/detail/form is open reliably returns to the
+  // product list.
+  const [shopResetKey, setShopResetKey] = useState(0);
   const [, setTranslatorActive] = useTranslatorActive();
   const [translatorToast, setTranslatorToast] = useState(false);
   // Home-screen shortcut modal — opened from BurgerMenu for this owner.
   const [hsInvite, setHsInvite] = useState<InviteContact | null>(null);
+  // Contacts drawer — floating 3-dot button on the chat view opens it.
+  const [contactsOpen, setContactsOpen] = useState(false);
 
   // Mirror InboxClient: when the checkout stub bounces back with
   // ?translator=on, flip the local flag, flash a confirmation toast,
@@ -48,9 +55,11 @@ export default function PersonalDestination({ owner, visitor, products }: Props)
   }, [setTranslatorActive]);
 
   return (
-    <div className="min-h-screen max-w-md mx-auto flex flex-col bg-white md:min-h-[calc(100vh-3rem)] md:my-6 md:rounded-2xl md:overflow-hidden md:shadow-2xl">
-      {/* HEADER */}
-      <header className="sticky top-0 z-10 bg-white/95 backdrop-blur border-b border-ink-100">
+    <div className="min-h-screen max-w-md mx-auto flex flex-col md:min-h-[calc(100vh-3rem)] md:my-6 md:rounded-2xl md:overflow-hidden md:shadow-2xl">
+      {/* HEADER — transparent so the body wallpaper reaches the very top of
+          the app; header controls carry their own opaque pills/buttons so
+          they remain legible against the image. */}
+      <header className="sticky top-0 z-10">
         <div className="flex items-center gap-3 px-3 py-2.5">
           <Avatar name={owner.displayName} src={owner.profileImage} size={44} />
           <div className="min-w-0 flex-1">
@@ -58,27 +67,44 @@ export default function PersonalDestination({ owner, visitor, products }: Props)
               <span className="font-semibold truncate">{owner.displayName}</span>
               <span aria-label={`Country ${owner.country ?? ''}`}>{flagEmoji(owner.country)}</span>
             </div>
-            <div className="text-xs text-ink-400 font-mono">@{owner.slug}</div>
+            {(() => {
+              // Header shows the country only (no city/region) — the
+              // profile page carries the full area, region and country.
+              if (!owner.country) return null;
+              let name = owner.country;
+              try {
+                name = new Intl.DisplayNames(['en'], { type: 'region' }).of(owner.country) || owner.country;
+              } catch { /* fall back to code */ }
+              return (
+                <div className="flex items-center gap-1 text-xs text-ink-400">
+                  <span className="relative inline-grid place-items-center w-4 h-4">
+                    <span className="absolute inset-0 rounded-full border-2 border-off animate-ping" aria-hidden="true" />
+                    <span className="absolute inset-0 rounded-full border-2 border-off opacity-60 animate-ping" style={{ animationDelay: '0.6s' }} aria-hidden="true" />
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="#EF4444" stroke="#EF4444" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="relative">
+                      <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0118 0z" />
+                      <circle cx="12" cy="10" r="3" fill="#ffffff" stroke="#ffffff" />
+                    </svg>
+                  </span>
+                  <span className="truncate">{name}</span>
+                </div>
+              );
+            })()}
           </div>
           <select
             aria-label="Display currency"
             value={currency}
             onChange={(e) => setCurrency(e.target.value)}
-            className="text-xs border border-ink-200 rounded-md px-2 py-1 bg-white"
+            className="text-xs border border-ink-200 rounded-md px-2 py-1 bg-white outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 transition"
           >
             <option value="GBP">GBP</option>
             <option value="USD">USD</option>
             <option value="IDR">IDR</option>
             <option value="EUR">EUR</option>
           </select>
-          <HeaderMenu
-            returnTo={`/${owner.slug}`}
-            onOpenTranslator={() => setTab('translator')}
-          />
           <button
             onClick={() => setMenuOpen((v) => !v)}
             aria-label="Menu"
-            className="p-2 rounded-md hover:bg-ink-50"
+            className="p-2 rounded-md bg-black text-white hover:bg-ink-800"
           >
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
               <line x1="3" y1="6" x2="21" y2="6" /><line x1="3" y1="12" x2="21" y2="12" /><line x1="3" y1="18" x2="21" y2="18" />
@@ -90,6 +116,10 @@ export default function PersonalDestination({ owner, visitor, products }: Props)
             owner={owner}
             visitor={visitor}
             onClose={() => setMenuOpen(false)}
+            onOpenTranslator={() => {
+              setTab('translator');
+              setMenuOpen(false);
+            }}
             onAddToHomeScreen={() => {
               setHsInvite({
                 userId: owner.id,
@@ -103,8 +133,16 @@ export default function PersonalDestination({ owner, visitor, products }: Props)
         )}
 
         {/* 4 PRIMARY NAV ICONS (above the chat container) */}
-        <nav className="grid grid-cols-4 border-t border-ink-100">
-          <NavIcon label="SHOP" active={tab === 'shop'} onClick={() => setTab('shop')} icon="shop" />
+        <nav className="grid grid-cols-4">
+          <NavIcon
+            label="SHOP"
+            active={tab === 'shop'}
+            onClick={() => {
+              setTab('shop');
+              setShopResetKey((k) => k + 1);
+            }}
+            icon="shop"
+          />
           <NavIcon label="PROFILE" active={tab === 'profile'} onClick={() => setTab('profile')} icon="profile" />
           <NavIcon label="ABOUT" active={tab === 'about'} onClick={() => setTab('about')} icon="about" />
           <NavIcon label="LOCATION" active={tab === 'location'} onClick={() => setTab('location')} icon="location" />
@@ -113,8 +151,8 @@ export default function PersonalDestination({ owner, visitor, products }: Props)
 
       {/* BODY */}
       <section className="flex-1 flex flex-col">
-        {tab === 'chat' && <ChatView owner={owner} visitor={visitor} />}
-        {tab === 'shop' && <ShopView products={products} currency={currency} owner={owner} visitor={visitor} />}
+        {tab === 'chat' && <ChatView owner={owner} visitor={visitor} onOpenContacts={() => setContactsOpen(true)} />}
+        {tab === 'shop' && <ShopView products={products} currency={currency} owner={owner} visitor={visitor} resetKey={shopResetKey} />}
         {tab === 'profile' && <ProfileView owner={owner} />}
         {tab === 'about' && <AboutView owner={owner} />}
         {tab === 'location' && <LocationView owner={owner} />}
@@ -132,12 +170,14 @@ export default function PersonalDestination({ owner, visitor, products }: Props)
       {/* Persistent "chat" switch so visitors can jump back to the conversation. */}
       {tab !== 'chat' && (
         <button
-          className="fixed bottom-4 right-4 bg-brand-500 text-white rounded-full px-4 py-3 shadow-soft font-medium z-20"
+          className="fixed bottom-4 right-4 bg-brand-500 text-white rounded-full px-4 py-3 shadow-soft font-medium z-20 hover:bg-brand-600 active:scale-[0.97] transition"
           onClick={() => setTab('chat')}
         >
           Chat
         </button>
       )}
+
+      <ContactsDrawer open={contactsOpen} onClose={() => setContactsOpen(false)} />
 
       <AddToHomeScreenModal contact={hsInvite} onClose={() => setHsInvite(null)} />
     </div>
@@ -185,7 +225,7 @@ function IconGlyph({ kind }: { kind: 'shop' | 'profile' | 'about' | 'location' }
 // ---------------------------------------------------------------------------
 // Chat view — the central conversation container.
 // ---------------------------------------------------------------------------
-function ChatView({ owner, visitor }: { owner: NexUser; visitor: NexUser }) {
+function ChatView({ owner, visitor, onOpenContacts }: { owner: NexUser; visitor: NexUser; onOpenContacts: () => void }) {
   const [messages, setMessages] = useState<{ id: string; mine: boolean; body: string; createdAt: string }[]>([]);
   const [conversationId, setConversationId] = useState<string | null>(null);
   const [status, setStatus] = useState<'pending' | 'accepted' | 'declined' | 'blocked' | null>(null);
@@ -194,6 +234,7 @@ function ChatView({ owner, visitor }: { owner: NexUser; visitor: NexUser }) {
   const [presence, setPresence] = useState<'online' | 'offline' | 'unknown'>('unknown');
   const [callCentreOpen, setCallCentreOpen] = useState(false);
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const viewingOwnDestination = visitor.id === owner.id;
 
@@ -249,6 +290,32 @@ function ChatView({ owner, visitor }: { owner: NexUser; visitor: NexUser }) {
     send(`[📷 photo]\n${dataUrl}`);
   }
 
+  // Attachment upload — reads the picked file as a data URL and sends it
+  // inline with a [📎 attachment] header so MessageBubble can render a
+  // download card. 2 MB cap keeps the JSON store from ballooning.
+  const ATTACHMENT_MAX_BYTES = 2 * 1024 * 1024;
+  function onPickAttachment(ev: React.ChangeEvent<HTMLInputElement>) {
+    const file = ev.target.files?.[0];
+    // Reset the input so re-selecting the same file still fires onChange.
+    ev.target.value = '';
+    if (!file) return;
+    if (file.size > ATTACHMENT_MAX_BYTES) {
+      alert(`File too large (${(file.size / 1024 / 1024).toFixed(1)} MB). Max 2 MB.`);
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const dataUrl = typeof reader.result === 'string' ? reader.result : '';
+      if (!dataUrl) return;
+      // Header line encodes name + mime so the bubble can label + download.
+      // Pipe is a safe delimiter — filenames can't legally contain "|" on
+      // most OSes, and we JSON-stringify to escape any that slip through.
+      const header = JSON.stringify({ name: file.name, type: file.type || 'application/octet-stream', size: file.size });
+      send(`[📎 attachment]\n${header}\n${dataUrl}`);
+    };
+    reader.readAsDataURL(file);
+  }
+
   const rimClass = owner.hideOnline ? 'rim-unknown' : presence === 'online' ? 'rim-online' : presence === 'offline' ? 'rim-offline' : 'rim-unknown';
 
   if (viewingOwnDestination) {
@@ -263,7 +330,34 @@ function ChatView({ owner, visitor }: { owner: NexUser; visitor: NexUser }) {
   return (
     <div className="flex-1 flex flex-col p-3 gap-3">
       <div className={`relative flex-1 flex flex-col rounded-xl2 bg-ink-50 ${rimClass} min-h-[55vh] overflow-hidden`}>
-        <div ref={scrollRef} className="flex-1 overflow-y-auto chat-scroll p-4 flex flex-col gap-2">
+        {/*
+         * Chat container background layer.
+         *
+         * Dedicated absolute-positioned wrapper (not an unwrapped <img>)
+         * so the layer is guaranteed the container's full height / width
+         * regardless of flex-item intrinsic sizing. Inline styles bypass
+         * Tailwind so this cannot be shadowed by compile / purge issues.
+         * `inset: 0` + the parent's `relative overflow-hidden` guarantee
+         * the image is clipped to the rounded corners of the chat
+         * container. `pointerEvents: none` lets bubbles / input receive
+         * clicks; `zIndex: 0` keeps the layer behind the scroll area and
+         * input footer (both marked `relative`, so they create their own
+         * stacking contexts on top).
+         */}
+        <div
+          aria-hidden="true"
+          style={{
+            position: 'absolute',
+            top: 0, right: 0, bottom: 0, left: 0,
+            pointerEvents: 'none',
+            zIndex: 0,
+            backgroundImage: "url('/chat-container-bg.png')",
+            backgroundSize: 'cover',
+            backgroundPosition: 'center',
+            backgroundRepeat: 'no-repeat',
+          }}
+        />
+        <div ref={scrollRef} style={{ position: 'relative', zIndex: 1 }} className="flex-1 overflow-y-auto chat-scroll p-4 flex flex-col gap-2">
           {messages.length === 0 && (
             <div className="text-center text-xs text-ink-400 mt-4 max-w-xs mx-auto space-y-1">
               <div className="text-sm text-ink-700 font-medium">
@@ -283,23 +377,58 @@ function ChatView({ owner, visitor }: { owner: NexUser; visitor: NexUser }) {
           {status === 'declined' && <div className="self-center text-[11px] text-off">Your request was declined.</div>}
           {status === 'blocked' && <div className="self-center text-[11px] text-off">You cannot message this person.</div>}
         </div>
-        <div className="p-2 border-t border-ink-100 bg-white rounded-b-xl2 flex items-center gap-2">
+        <div style={{ position: 'relative', zIndex: 1 }} className="p-2 border-t border-black/10 rounded-b-xl2 flex items-center gap-1.5">
           <CallCentreTriggerButton onClick={() => setCallCentreOpen(true)} />
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            aria-label="Attach file"
+            title="Attach file"
+            className="shrink-0 w-10 h-10 grid place-items-center rounded-full bg-white border border-ink-200 hover:bg-ink-50 text-ink-700 transition"
+          >
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M21.44 11.05l-9.19 9.19a5.5 5.5 0 01-7.78-7.78l9.19-9.19a3.5 3.5 0 014.95 4.95L9.5 17.33a1.5 1.5 0 01-2.12-2.12L15.07 7.5" />
+            </svg>
+          </button>
+          <input
+            ref={fileInputRef}
+            type="file"
+            onChange={onPickAttachment}
+            className="hidden"
+            aria-hidden="true"
+          />
           <input
             value={text}
             onChange={(e) => setText(e.target.value)}
             onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } }}
             placeholder={`Message ${owner.displayName}…`}
-            className="flex-1 px-3 py-2 rounded-xl border border-ink-200 outline-none focus:border-brand-500"
+            className="flex-1 min-w-0 px-3 py-2 rounded-xl border border-ink-200 outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 bg-white transition"
           />
           <button
             onClick={() => send()}
             disabled={!canSend}
-            className="px-4 py-2 rounded-xl bg-brand-500 text-white font-medium disabled:opacity-40"
+            className="shrink-0 px-3 py-2 rounded-xl bg-brand-500 text-white font-medium hover:bg-brand-600 active:scale-[0.97] transition disabled:opacity-40 disabled:hover:bg-brand-500"
           >
             Send
           </button>
         </div>
+        {/* Dancing-dots contacts trigger — no button shell, just three bold
+            dots that take turns rising. Sits inside the chat container,
+            above the send button, so it's reachable without reaching the
+            floating-FAB corner. */}
+        <button
+          type="button"
+          onClick={onOpenContacts}
+          aria-label="Open contacts"
+          title="Contacts"
+          style={{ position: 'absolute', right: '0.75rem', bottom: '3.5rem', zIndex: 2 }}
+          className="relative p-1.5 bg-transparent border-0 outline-none focus:outline-none flex flex-col items-center gap-[3px] cursor-pointer"
+        >
+          <span className="w-1.5 h-1.5 rounded-full bg-ink-900 dot-dance" style={{ animationDelay: '0s' }} />
+          <span className="w-1.5 h-1.5 rounded-full bg-ink-900 dot-dance" style={{ animationDelay: '0.2s' }} />
+          <span className="w-1.5 h-1.5 rounded-full bg-ink-900 dot-dance" style={{ animationDelay: '0.4s' }} />
+          <ContactsUnreadDot />
+        </button>
         <CallCentre
           open={callCentreOpen}
           onClose={() => setCallCentreOpen(false)}
@@ -337,13 +466,61 @@ function MessageBubble({ mine, body }: { mine: boolean; body: string }) {
       );
     }
   }
+  if (body.startsWith('[📎 attachment]\n')) {
+    return <AttachmentCard mine={mine} body={body} />;
+  }
   if (body.startsWith('[QUOTE_REQUEST]')) {
     return <QuoteRequestCard mine={mine} body={body} />;
+  }
+  if (body.startsWith('[CONNECTION_REQUEST]')) {
+    return <ConnectionRequestCard mine={mine} body={body} />;
+  }
+  if (body.startsWith('[CONNECTION_STATUS]')) {
+    return <ConnectionStatusCard mine={mine} body={body} />;
   }
   return (
     <div className={`max-w-[80%] px-3 py-2 rounded-2xl text-sm whitespace-pre-wrap ${mine ? 'self-end bg-brand-500 text-white' : 'self-start bg-white border border-ink-100'}`}>
       {body}
     </div>
+  );
+}
+
+/**
+ * Attachment card — renders a filename + size + download link for files
+ * sent via the attach button. Body format:
+ *   [📎 attachment]\n<JSON meta>\n<data URL>
+ * where meta is `{ name, type, size }`. Malformed meta falls back to a
+ * plain "Attachment" label so broken messages never crash the thread.
+ */
+function AttachmentCard({ mine, body }: { mine: boolean; body: string }) {
+  const lines = body.split('\n');
+  const metaLine = lines[1] ?? '';
+  const dataUrl = lines.slice(2).join('\n');
+  let meta: { name?: string; type?: string; size?: number } = {};
+  try { meta = JSON.parse(metaLine); } catch { /* keep defaults */ }
+  const name = meta.name || 'Attachment';
+  const size = typeof meta.size === 'number'
+    ? meta.size < 1024 ? `${meta.size} B`
+      : meta.size < 1024 * 1024 ? `${(meta.size / 1024).toFixed(0)} KB`
+      : `${(meta.size / 1024 / 1024).toFixed(1)} MB`
+    : '';
+  return (
+    <a
+      href={dataUrl || '#'}
+      download={name}
+      className={`max-w-[80%] flex items-center gap-3 px-3 py-2 rounded-2xl text-sm no-underline ${mine ? 'self-end bg-brand-500 text-white' : 'self-start bg-white border border-ink-100 text-ink-700'}`}
+    >
+      <span className={`shrink-0 w-9 h-9 grid place-items-center rounded-lg ${mine ? 'bg-white/20' : 'bg-ink-50'}`} aria-hidden="true">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z" />
+          <path d="M14 2v6h6" />
+        </svg>
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block truncate font-medium">{name}</span>
+        {size && <span className={`block text-[11px] ${mine ? 'text-white/80' : 'text-ink-400'}`}>{size}</span>}
+      </span>
+    </a>
   );
 }
 
@@ -375,6 +552,133 @@ export function QuoteRequestCard({ mine, body }: { mine: boolean; body: string }
         Quote request {reference && <span className="font-mono normal-case tracking-normal ml-1">· {reference}</span>}
       </div>
       <pre className="px-3 py-2 text-xs font-sans text-ink-700 whitespace-pre-wrap break-words m-0">{rest}</pre>
+    </div>
+  );
+}
+
+/**
+ * Connection-request card. Delivered as a chat message with header
+ * `[CONNECTION_REQUEST]{json}` and a human-readable greeting on the next
+ * line(s). The payload carries the invitationId so the recipient's Accept
+ * / Reject buttons can PATCH the correct invitation.
+ *
+ * Buttons are only shown when:
+ *   - this message is NOT ours (we didn't send the request), AND
+ *   - the invitation has not already been resolved (tracked via local
+ *     component state after a click so the user sees the result instantly)
+ */
+export function ConnectionRequestCard({ mine, body }: { mine: boolean; body: string }) {
+  const firstNewline = body.indexOf('\n');
+  const header = firstNewline === -1 ? body : body.slice(0, firstNewline);
+  const rest = firstNewline === -1 ? '' : body.slice(firstNewline + 1);
+  const jsonPart = header.slice('[CONNECTION_REQUEST]'.length).trim();
+  type Payload = {
+    invitationId?: string;
+    requesterNexId?: string;
+    requesterDisplayName?: string;
+    expiresAt?: string | null;
+  };
+  let payload: Payload = {};
+  try { payload = JSON.parse(jsonPart) as Payload; } catch { /* fall through to plain */ }
+
+  const [resolved, setResolved] = useState<null | 'accepted' | 'rejected' | 'failed'>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function act(action: 'accept' | 'reject') {
+    if (!payload.invitationId || busy) return;
+    setBusy(true);
+    try {
+      const r = await fetch(`/api/contacts/requests/${encodeURIComponent(payload.invitationId)}`, {
+        method: 'PATCH',
+        headers: { 'content-type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ action }),
+      });
+      if (r.ok) setResolved(action === 'accept' ? 'accepted' : 'rejected');
+      else setResolved('failed');
+    } catch {
+      setResolved('failed');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className={`max-w-[85%] rounded-2xl overflow-hidden border ${mine ? 'self-end border-brand-500/40 bg-brand-500/5' : 'self-start border-ink-200 bg-white'}`}>
+      <div className={`px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wide ${mine ? 'bg-brand-500 text-white' : 'bg-ink-50 text-ink-700'}`}>
+        Connection request
+        {payload.requesterDisplayName && (
+          <span className="normal-case tracking-normal ml-1 font-normal">
+            from {payload.requesterDisplayName}
+            {payload.requesterNexId && <span className="font-mono ml-1">· {payload.requesterNexId}</span>}
+          </span>
+        )}
+      </div>
+      <div className="px-3 py-2 text-sm text-ink-700 whitespace-pre-wrap break-words">
+        {rest || `Hey! 👋 Wants to connect with you on NEX.`}
+      </div>
+      {!mine && (
+        <div className="px-3 pb-3 flex gap-2">
+          {resolved === 'accepted' ? (
+            <div className="text-[12px] text-ok font-medium">You accepted — you're now contacts.</div>
+          ) : resolved === 'rejected' ? (
+            <div className="text-[12px] text-ink-400">You declined this request.</div>
+          ) : resolved === 'failed' ? (
+            <div className="text-[12px] text-off">Couldn't record your reply — try again from the Contacts drawer.</div>
+          ) : (
+            <>
+              <button
+                type="button"
+                disabled={busy || !payload.invitationId}
+                onClick={() => act('accept')}
+                className="h-9 px-4 rounded-full bg-brand-500 hover:bg-brand-600 disabled:opacity-40 text-white text-sm font-medium"
+              >
+                Accept
+              </button>
+              <button
+                type="button"
+                disabled={busy || !payload.invitationId}
+                onClick={() => act('reject')}
+                className="h-9 px-4 rounded-full bg-white border border-ink-200 hover:bg-ink-50 disabled:opacity-40 text-ink-700 text-sm font-medium"
+              >
+                Reject
+              </button>
+            </>
+          )}
+        </div>
+      )}
+      {mine && (
+        <div className="px-3 pb-3 text-[11px] text-ink-400 italic">
+          You sent this request{payload.expiresAt ? ' · 24h to respond' : ''}.
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Connection-status pill. Appended to the conversation after the recipient
+ * accepts or rejects so both parties see the outcome in-thread. Payload is
+ * `[CONNECTION_STATUS]{ state: 'accepted' | 'rejected', at, invitationId }`.
+ */
+export function ConnectionStatusCard({ mine: _mine, body }: { mine: boolean; body: string }) {
+  const jsonPart = body.slice('[CONNECTION_STATUS]'.length).trim();
+  let state: 'accepted' | 'rejected' | 'unknown' = 'unknown';
+  try {
+    const obj = JSON.parse(jsonPart) as { state?: string };
+    if (obj.state === 'accepted' || obj.state === 'rejected') state = obj.state;
+  } catch { /* fall through */ }
+  const label =
+    state === 'accepted' ? 'Connection accepted — you are now contacts.' :
+    state === 'rejected' ? 'Connection request declined.' :
+                            'Connection update.';
+  const tone =
+    state === 'accepted' ? 'bg-brand-500/5 border-brand-500/20 text-ink-700' :
+    state === 'rejected' ? 'bg-ink-50 border-ink-200 text-ink-400' :
+                            'bg-ink-50 border-ink-200 text-ink-400';
+  return (
+    <div className={`self-center text-[11px] px-3 py-1.5 rounded-full border ${tone}`}>
+      {label}
     </div>
   );
 }
@@ -448,8 +752,15 @@ interface QuoteDraft {
   customerMessage: string;
 }
 
-function ShopView({ products, currency, owner, visitor }: { products: Product[]; currency: string; owner: NexUser; visitor: NexUser }) {
+function ShopView({ products, currency, owner, visitor, resetKey }: { products: Product[]; currency: string; owner: NexUser; visitor: NexUser; resetKey: number }) {
   const [screen, setScreen] = useState<ShopScreen>('list');
+
+  // When the SHOP nav icon is clicked while already on shop, the parent
+  // bumps resetKey. Return the user to the product list (useful if they
+  // were on cart / detail / form and want to carry on browsing).
+  useEffect(() => {
+    if (resetKey > 0) setScreen('list');
+  }, [resetKey]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [basket, setBasket] = useState<HydratedBasket | null>(null);
   const [draft, setDraft] = useState<QuoteDraft>(() => emptyDraft(visitor.savedQuoteDetails));
@@ -643,7 +954,7 @@ function BasketPill({ count, subtotal, onClick }: { count: number; subtotal: str
   return (
     <button
       onClick={onClick}
-      className="mx-3 mt-3 flex items-center justify-between rounded-xl bg-brand-500 text-white px-3 py-2 shadow-soft"
+      className="mx-3 mt-3 flex items-center justify-between rounded-xl bg-brand-500 text-white px-3 py-2 shadow-soft hover:bg-brand-600 active:scale-[0.99] transition"
     >
       <div className="flex items-center gap-2 text-sm font-medium">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -663,7 +974,7 @@ function ProductCard({ product, currency, onOpen }: { product: Product; currency
   const sym = currencySymbol(product.currency);
   const variants = product.variants ?? [];
   return (
-    <button onClick={onOpen} className="text-left rounded-xl bg-white border border-ink-100 overflow-hidden flex flex-col hover:border-brand-500/60 transition">
+    <button onClick={onOpen} className="text-left rounded-xl2 bg-white border border-ink-100 overflow-hidden flex flex-col hover:border-brand-500/60 active:scale-[0.99] transition">
       <div className="aspect-square bg-ink-50 grid place-items-center text-ink-200 text-xs">
         {product.images[0] ? (
           // eslint-disable-next-line @next/next/no-img-element
@@ -761,11 +1072,11 @@ function ProductDetail({
         </div>
 
         {product.specifications && product.specifications.length > 0 && (
-          <div className="rounded-xl border border-ink-100 divide-y divide-ink-100 text-sm">
+          <div className="rounded-xl bg-ink-900/85 backdrop-blur-sm text-white divide-y divide-white/10 text-sm">
             {product.specifications.map((s, i) => (
               <div key={i} className="flex justify-between px-3 py-1.5">
-                <span className="text-ink-400">{s.label}</span>
-                <span className="text-ink-900">{s.value}</span>
+                <span className="text-white/60">{s.label}</span>
+                <span className="text-white">{s.value}</span>
               </div>
             ))}
           </div>
@@ -800,10 +1111,10 @@ function ProductDetail({
 
         <div className="flex items-center gap-3">
           <div className="text-xs font-semibold uppercase tracking-wide text-ink-400">Qty</div>
-          <div className="inline-flex items-center rounded-lg border border-ink-200">
-            <button onClick={() => setQty((q) => Math.max(1, q - 1))} className="px-3 py-1 text-ink-700">–</button>
-            <div className="min-w-[2.5rem] text-center text-sm">{qty}</div>
-            <button onClick={() => setQty((q) => Math.min(999, q + 1))} className="px-3 py-1 text-ink-700">+</button>
+          <div className="inline-flex items-center rounded-lg bg-black/80 overflow-hidden">
+            <button onClick={() => setQty((q) => Math.max(1, q - 1))} className="px-3 py-1 bg-ink-700 text-white hover:bg-ink-600">–</button>
+            <div className="min-w-[2.5rem] text-center text-sm text-white">{qty}</div>
+            <button onClick={() => setQty((q) => Math.min(999, q + 1))} className="px-3 py-1 bg-ink-700 text-white hover:bg-ink-600">+</button>
           </div>
         </div>
 
@@ -812,11 +1123,11 @@ function ProductDetail({
         <button
           onClick={add}
           disabled={adding}
-          className="rounded-xl bg-brand-500 text-white font-medium py-3 disabled:opacity-40"
+          className="rounded-xl bg-brand-500 text-white font-medium py-3 shadow-[0_6px_16px_rgba(255,114,0,0.22)] hover:bg-brand-600 active:scale-[0.98] transition disabled:opacity-40 disabled:shadow-none"
         >
           {adding ? 'Adding…' : 'Add to basket'}
         </button>
-        <button onClick={onBack} className="rounded-xl border border-ink-200 py-2 text-sm">Continue shopping</button>
+        <button onClick={onBack} className="rounded-xl bg-ink-100 text-ink-700 py-2 text-sm hover:bg-ink-200">Continue shopping</button>
       </div>
     </div>
   );
@@ -868,7 +1179,21 @@ function BasketScreen({
       <div className="p-3 flex flex-col gap-3">
         {empty && <div className="text-sm text-ink-400 py-8 text-center">Your basket is empty.</div>}
         {!empty && basket!.lines.map((l) => (
-          <div key={l.itemId} className="flex gap-3 rounded-xl border border-ink-100 p-2 bg-white">
+          <div key={l.itemId} className="relative flex gap-3 rounded-xl2 border border-ink-100 p-2 bg-white">
+            <button
+              onClick={() => removeLine(l.itemId)}
+              aria-label={`Remove ${l.name}`}
+              title="Remove"
+              className="absolute top-1.5 right-1.5 w-6 h-6 grid place-items-center rounded-md bg-off text-white hover:bg-red-600 active:scale-95 transition shadow-sm"
+            >
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                <polyline points="3 6 5 6 21 6" />
+                <path d="M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6" />
+                <path d="M10 11v6" />
+                <path d="M14 11v6" />
+                <path d="M9 6V4a2 2 0 012-2h2a2 2 0 012 2v2" />
+              </svg>
+            </button>
             <div className="w-16 h-16 bg-ink-50 rounded-lg overflow-hidden grid place-items-center text-ink-200 text-[10px]">
               {l.image ? (
                 // eslint-disable-next-line @next/next/no-img-element
@@ -877,19 +1202,18 @@ function BasketScreen({
                 <span>no image</span>
               )}
             </div>
-            <div className="flex-1 min-w-0">
+            <div className="flex-1 min-w-0 pr-7">
               <div className="text-sm font-medium truncate">{l.name}</div>
               {l.variantLabel && <div className="text-[11px] text-ink-400">{l.variantLabel}</div>}
               {!l.available && <div className="text-[11px] text-off">No longer available — remove to continue.</div>}
               <div className="flex items-center justify-between mt-1">
-                <div className="inline-flex items-center rounded-md border border-ink-200 text-xs">
-                  <button onClick={() => updateQty(l.itemId, l.qty - 1)} className="px-2 py-0.5">–</button>
-                  <div className="min-w-[1.75rem] text-center">{l.qty}</div>
-                  <button onClick={() => updateQty(l.itemId, l.qty + 1)} className="px-2 py-0.5">+</button>
+                <div className="inline-flex items-center rounded-md bg-black/80 overflow-hidden text-xs">
+                  <button onClick={() => updateQty(l.itemId, l.qty - 1)} className="px-2 py-0.5 bg-ink-700 text-white hover:bg-ink-600">–</button>
+                  <div className="min-w-[1.75rem] text-center text-white">{l.qty}</div>
+                  <button onClick={() => updateQty(l.itemId, l.qty + 1)} className="px-2 py-0.5 bg-ink-700 text-white hover:bg-ink-600">+</button>
                 </div>
                 <div className="text-sm font-semibold">{l.available ? fmtPriceMinor(l.lineSubtotalMinor, l.currency) : '—'}</div>
               </div>
-              <button onClick={() => removeLine(l.itemId)} className="mt-1 text-[11px] text-ink-400 hover:text-off">Remove</button>
             </div>
           </div>
         ))}
@@ -918,7 +1242,7 @@ function BasketScreen({
             <button
               onClick={onRequestQuote}
               disabled={!canRequest}
-              className="rounded-xl bg-brand-500 text-white font-medium py-3 disabled:opacity-40"
+              className="rounded-xl bg-brand-500 text-white font-medium py-3 shadow-[0_6px_16px_rgba(255,114,0,0.22)] hover:bg-brand-600 active:scale-[0.98] transition disabled:opacity-40 disabled:shadow-none"
             >
               Request a quote
             </button>
@@ -970,7 +1294,7 @@ function QuoteForm({
       value: draft[name],
       onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setDraft({ ...draft, [name]: e.target.value }),
       onBlur: () => setTouched((t) => ({ ...t, [name]: true })),
-      className: `w-full px-3 py-2 rounded-lg border bg-white outline-none text-sm ${err ? 'border-off' : 'border-ink-200 focus:border-brand-500'}`,
+      className: `w-full px-3 py-2 rounded-lg border bg-white outline-none text-sm transition ${err ? 'border-off focus:ring-2 focus:ring-off/20' : 'border-ink-200 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20'}`,
     };
     return (
       <label htmlFor={id} className="block">
@@ -1012,7 +1336,7 @@ function QuoteForm({
             setTouched({ fullName: true, email: true, phone: true, street: true, city: true, country: true, customerMessage: true });
             if (canContinue) onNext();
           }}
-          className="rounded-xl bg-brand-500 text-white font-medium py-3 disabled:opacity-40"
+          className="rounded-xl bg-brand-500 text-white font-medium py-3 shadow-[0_6px_16px_rgba(255,114,0,0.22)] hover:bg-brand-600 active:scale-[0.98] transition disabled:opacity-40 disabled:shadow-none"
           disabled={!basket || basket.lines.length === 0 || (basket?.mixedCurrency ?? false)}
         >
           Review request
@@ -1085,7 +1409,7 @@ function ReviewScreen({
         <button
           onClick={onSubmit}
           disabled={submitting}
-          className="rounded-xl bg-brand-500 text-white font-medium py-3 disabled:opacity-40"
+          className="rounded-xl bg-brand-500 text-white font-medium py-3 shadow-[0_6px_16px_rgba(255,114,0,0.22)] hover:bg-brand-600 active:scale-[0.98] transition disabled:opacity-40 disabled:shadow-none"
         >
           {submitting ? 'Submitting…' : 'Submit quote request'}
         </button>
@@ -1138,9 +1462,34 @@ function ProfileView({ owner }: { owner: NexUser }) {
             <div className="text-sm text-ink-400 font-mono">
               {owner.nexId}{owner.slug ? ` · @${owner.slug}` : ''}
             </div>
-            {owner.country && (
-              <div className="text-sm mt-1">{flagEmoji(owner.country)} {owner.country}</div>
-            )}
+            {(() => {
+              const parts: string[] = [];
+              if (owner.location?.enabled && owner.location.city) parts.push(owner.location.city);
+              if (owner.location?.enabled && owner.location.region) parts.push(owner.location.region);
+              if (owner.country) {
+                try {
+                  const n = new Intl.DisplayNames(['en'], { type: 'region' }).of(owner.country);
+                  parts.push(n || owner.country);
+                } catch {
+                  parts.push(owner.country);
+                }
+              }
+              if (parts.length === 0) return null;
+              return (
+                <div className="mt-1 flex items-center justify-center gap-1.5 text-sm text-ink-700">
+                  <span className="relative inline-grid place-items-center w-5 h-5">
+                    <span className="absolute inset-0 rounded-full border-2 border-off animate-ping" aria-hidden="true" />
+                    <span className="absolute inset-0 rounded-full border-2 border-off opacity-60 animate-ping" style={{ animationDelay: '0.6s' }} aria-hidden="true" />
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="#EF4444" stroke="#EF4444" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="relative">
+                      <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0118 0z" />
+                      <circle cx="12" cy="10" r="3" fill="#ffffff" stroke="#ffffff" />
+                    </svg>
+                  </span>
+                  <span>{parts.join(', ')}</span>
+                  <span aria-hidden="true">{flagEmoji(owner.country)}</span>
+                </div>
+              );
+            })()}
           </div>
           {owner.about && (
             <p className="text-sm text-ink-600 max-w-xs whitespace-pre-wrap">{owner.about}</p>
@@ -1300,12 +1649,15 @@ function BurgerMenu({
   visitor,
   onClose,
   onAddToHomeScreen,
+  onOpenTranslator,
 }: {
   owner: NexUser;
   visitor: NexUser;
   onClose: () => void;
   onAddToHomeScreen: () => void;
+  onOpenTranslator: () => void;
 }) {
+  const [translatorActive] = useTranslatorActive();
   // Computed at click-time so this never participates in SSR/hydration.
   function getShareUrl() {
     return `${window.location.origin}/${owner.slug}`;
@@ -1318,6 +1670,17 @@ function BurgerMenu({
   return (
     <div className="absolute right-2 top-14 z-20 w-60 rounded-xl bg-white shadow-soft border border-ink-100 py-1 text-sm">
       <a className="block px-3 py-2 hover:bg-ink-50" href="/me">Account settings</a>
+      <button
+        className="w-full text-left px-3 py-2 hover:bg-ink-50 flex items-center justify-between gap-3"
+        onClick={onOpenTranslator}
+      >
+        <span>Auto translate</span>
+        {translatorActive && (
+          <span className="text-[10px] font-semibold uppercase tracking-wide text-brand-600 bg-brand-500/10 border border-brand-500/20 rounded-full px-1.5 py-0.5">
+            On
+          </span>
+        )}
+      </button>
       <button className="w-full text-left block px-3 py-2 hover:bg-ink-50" onClick={copyShare}>Share this NEX link</button>
       <button className="w-full text-left block px-3 py-2 hover:bg-ink-50" onClick={onAddToHomeScreen}>Add to home screen</button>
       <a className="block px-3 py-2 hover:bg-ink-50" href="/inbox">Your inbox</a>

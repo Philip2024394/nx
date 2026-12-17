@@ -27,6 +27,9 @@ import {
   listIncomingContactRequests,
   listOutgoingContactRequests,
   removeContact,
+  findOrCreateConversation,
+  addMessage,
+  updateConversationStatus,
 } from '@/lib/data/store';
 import { allow } from '@/lib/ratelimit';
 
@@ -59,6 +62,7 @@ export async function GET() {
       state: requester.state,
       profileImage: requester.profileImage,
       createdAt: invitation.createdAt,
+      expiresAt: invitation.expiresAt ?? null,
     })),
     outgoing: outgoing.map(({ invitation, recipient }) => ({
       invitationId: invitation.id,
@@ -69,6 +73,9 @@ export async function GET() {
       state: recipient.state,
       profileImage: recipient.profileImage,
       createdAt: invitation.createdAt,
+      status: invitation.status, // 'pending' | 'rejected' | 'expired'
+      expiresAt: invitation.expiresAt ?? null,
+      rejectedAt: invitation.rejectedAt ?? null,
     })),
   });
 }
@@ -112,6 +119,49 @@ export async function POST(req: Request) {
       500;
     return NextResponse.json({ error: res.error }, { status });
   }
+
+  // Deliver the request as a special chat bubble in the target's inbox so
+  // the recipient sees Accept/Reject in context, and the sender's thread
+  // retains history of what was sent. Direction: owner=recipient (target),
+  // visitor=requester (me) — same shape as any other first-contact chat.
+  // Skipped silently on 'already_pending' / 'already_contacts' — those
+  // outcomes don't warrant a new bubble.
+  let conversationId: string | null = null;
+  if (res.outcome === 'invitation_sent' || res.outcome === 'auto_accepted') {
+    try {
+      const preview = 'Hey! Wants to connect with you on NEX';
+      const convo = await findOrCreateConversation(target.id, me.id, preview);
+      conversationId = convo.id;
+      const requestPayload = {
+        invitationId: res.invitation.id,
+        requesterUserId: me.id,
+        requesterNexId: me.nexId,
+        requesterDisplayName: me.displayName,
+        recipientUserId: target.id,
+        createdAt: res.invitation.createdAt,
+        expiresAt: res.invitation.expiresAt ?? null,
+      };
+      await addMessage(
+        convo.id,
+        me.id,
+        `[CONNECTION_REQUEST]${JSON.stringify(requestPayload)}\nHey! 👋 I'd like to connect with you on NEX. Accept to start chatting in your language.`
+      );
+      if (res.outcome === 'auto_accepted') {
+        // Record the acceptance in-thread too so both parties see the state.
+        await updateConversationStatus(convo.id, 'accepted');
+        await addMessage(
+          convo.id,
+          target.id,
+          `[CONNECTION_STATUS]${JSON.stringify({
+            invitationId: res.invitation.id,
+            state: 'accepted',
+            at: res.invitation.acceptedAt ?? new Date().toISOString(),
+          })}`
+        );
+      }
+    } catch { /* best effort — invitation is already stored */ }
+  }
+
   return NextResponse.json({
     outcome: res.outcome,
     contact: {
@@ -127,6 +177,8 @@ export async function POST(req: Request) {
       status: res.invitation.status,
       createdAt: res.invitation.createdAt,
       acceptedAt: res.invitation.acceptedAt ?? null,
+      expiresAt: res.invitation.expiresAt ?? null,
+      conversationId,
     },
   });
 }

@@ -101,7 +101,22 @@ export interface ContactLink {
  * from "they want to connect". `cancel` by the requester is just a delete
  * of a pending record.
  */
-export type ContactInvitationStatus = 'pending' | 'accepted';
+/**
+ * Contact invitation lifecycle.
+ *
+ *   pending  → initial state when a user sends a request
+ *   accepted → recipient accepted; both users are now contacts
+ *   rejected → recipient rejected; record is kept as a tombstone so the
+ *              sender can be shown "your request was declined" in their
+ *              outgoing list and the chat thread. A rejected record does
+ *              NOT grant contact visibility and does NOT prevent a future
+ *              re-send — addContact() clears a rejected record before
+ *              creating a new pending one.
+ *   expired  → the 24-hour TTL elapsed without a recipient decision. Same
+ *              semantics as rejected for follow-up: sender is informed,
+ *              re-send is allowed.
+ */
+export type ContactInvitationStatus = 'pending' | 'accepted' | 'rejected' | 'expired';
 
 export interface ContactInvitation {
   id: string;
@@ -110,6 +125,11 @@ export interface ContactInvitation {
   status: ContactInvitationStatus;
   createdAt: string;
   acceptedAt?: string | null;
+  rejectedAt?: string | null;
+  /** ISO timestamp — pending invitations expire 24 hours after creation. */
+  expiresAt?: string;
+  /** Conversation id seeded for the request so the special bubble can live in chat. */
+  conversationId?: string;
 }
 
 /** Customer contact snapshot persisted on the user record for prefill only. */

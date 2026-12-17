@@ -29,8 +29,8 @@ interface PageShellProps {
 
 export default function PageShell({ title, subtitle, rightSlot, children, hideHomeLink }: PageShellProps) {
   return (
-    <main className="min-h-screen bg-white">
-      <div className="max-w-md mx-auto bg-white">
+    <main className="min-h-screen">
+      <div className="max-w-md mx-auto bg-white/60 backdrop-blur-sm">
         <header className="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-ink-100 px-5 py-3">
           <div className="flex items-center justify-between gap-3">
             <Link href="/" className="flex items-center gap-3 group" aria-label="NEX home">

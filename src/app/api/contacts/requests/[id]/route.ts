@@ -1,19 +1,35 @@
 /**
- * Accept or decline a pending contact invitation.
+ * Accept or reject a pending contact invitation.
  *
- *   PATCH /api/contacts/requests/[id]   body: { action: 'accept' | 'decline' }
+ *   PATCH /api/contacts/requests/[id]   body: { action: 'accept' | 'reject' }
  *
- * Only the recipient of a pending invitation may act on it. Decline
- * deletes the record (no tombstone) so the inviter can try again later.
+ * Only the recipient of a pending invitation may act on it. Accept flips
+ * the row to 'accepted' and makes the pair mutual contacts; reject keeps
+ * the row as a tombstone (status='rejected') so the sender can be shown
+ * "your request was declined" and later re-send.
+ *
+ * On both outcomes we append a `[CONNECTION_STATUS]` message to the
+ * recipient/requester conversation so the chat thread reflects the result
+ * without adding a parallel notification system. The accept path also
+ * promotes the conversation from 'pending' to 'accepted' (otherwise the
+ * recipient's inbox would keep the request-approval banner forever).
+ *
+ * `decline` is accepted as a backward-compatible alias for `reject`.
  */
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { getOrCreateVisitor } from '@/lib/session/session';
-import { acceptContactRequest, declineContactRequest } from '@/lib/data/store';
+import {
+  acceptContactRequest,
+  rejectContactRequest,
+  findOrCreateConversation,
+  addMessage,
+  updateConversationStatus,
+} from '@/lib/data/store';
 import { allow } from '@/lib/ratelimit';
 
 const PatchBody = z.object({
-  action: z.enum(['accept', 'decline']),
+  action: z.enum(['accept', 'reject', 'decline']),
 });
 
 export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -38,10 +54,29 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       const status =
         res.error === 'not_found' ? 404 :
         res.error === 'not_recipient' ? 403 :
+        res.error === 'expired' ? 410 :
         res.error === 'not_pending' ? 409 :
         500;
       return NextResponse.json({ error: res.error }, { status });
     }
+
+    // Reflect the decision in the chat thread the request was delivered to.
+    // Owner = recipient (me), visitor = requester — matches the direction
+    // POST /api/contacts uses when it seeds the CONNECTION_REQUEST bubble.
+    try {
+      const convo = await findOrCreateConversation(me.id, res.requester.id, 'Connection accepted');
+      await updateConversationStatus(convo.id, 'accepted');
+      await addMessage(
+        convo.id,
+        me.id,
+        `[CONNECTION_STATUS]${JSON.stringify({
+          invitationId: res.invitation.id,
+          state: 'accepted',
+          at: res.invitation.acceptedAt ?? new Date().toISOString(),
+        })}`
+      );
+    } catch { /* best effort — acceptance has already landed in the invitation store */ }
+
     return NextResponse.json({
       action: 'accept',
       invitation: {
@@ -60,7 +95,8 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     });
   }
 
-  const res = await declineContactRequest(id, me.id);
+  // reject (or legacy 'decline')
+  const res = await rejectContactRequest(id, me.id);
   if (!res.ok) {
     const status =
       res.error === 'not_found' ? 404 :
@@ -69,5 +105,26 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       500;
     return NextResponse.json({ error: res.error }, { status });
   }
-  return NextResponse.json({ action: 'decline', removed: true });
+
+  try {
+    const convo = await findOrCreateConversation(me.id, res.requester.id, 'Connection declined');
+    await addMessage(
+      convo.id,
+      me.id,
+      `[CONNECTION_STATUS]${JSON.stringify({
+        invitationId: res.invitation.id,
+        state: 'rejected',
+        at: res.invitation.rejectedAt ?? new Date().toISOString(),
+      })}`
+    );
+  } catch { /* best effort */ }
+
+  return NextResponse.json({
+    action: 'reject',
+    invitation: {
+      id: res.invitation.id,
+      status: res.invitation.status,
+      rejectedAt: res.invitation.rejectedAt ?? null,
+    },
+  });
 }

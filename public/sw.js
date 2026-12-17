@@ -2,7 +2,7 @@
 // Scope: application shell + static assets. Network-first for HTML/API.
 // Offline fallback only for the app shell; never cache private chat data.
 
-const CACHE = 'nex-shell-v2';
+const CACHE = 'nex-shell-v5';
 const SHELL = ['/', '/manifest.webmanifest', '/icons/icon-192.svg', '/icons/icon-512.svg'];
 
 self.addEventListener('install', (event) => {
@@ -44,7 +44,15 @@ self.addEventListener('fetch', (event) => {
   }
 
   // Never cache API or private endpoints — private chat must never be cached.
-  if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/inbox') || url.pathname.startsWith('/me')) {
+  // Also skip Next.js build assets (/_next/*) so updated CSS / JS chunks
+  // always come from the server; otherwise the SW would pin dev-mode
+  // stable filenames to their first-seen version and mask edits.
+  if (
+    url.pathname.startsWith('/api/') ||
+    url.pathname.startsWith('/inbox') ||
+    url.pathname.startsWith('/me') ||
+    url.pathname.startsWith('/_next/')
+  ) {
     return;
   }
 
