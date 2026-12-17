@@ -1,0 +1,30 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* NEX design system — minimal, mobile-first. */
+:root {
+  --rim-color: transparent;
+  color-scheme: light dark;
+}
+
+html, body {
+  height: 100%;
+}
+
+body {
+  background: #F7F8FA;
+  color: #0A0B10;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* Chat rim indicator — green/red/neutral around the conversation container. */
+.rim-online  { --rim-color: #22C55E; box-shadow: 0 0 0 2px var(--rim-color); }
+.rim-offline { --rim-color: #EF4444; box-shadow: 0 0 0 2px var(--rim-color); }
+.rim-unknown { --rim-color: #C7CAD3; box-shadow: 0 0 0 2px var(--rim-color); }
+
+/* Keyboard-safe scroll area for chat. */
+.chat-scroll {
+  scrollbar-width: thin;
+}
