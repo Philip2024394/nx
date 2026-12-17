@@ -44,6 +44,7 @@ export async function GET() {
     contacts: accepted.map(({ invitation, user }) => ({
       userId: user.id,
       nexId: user.nexId,
+      slug: user.slug,
       displayName: user.displayName,
       state: user.state,
       profileImage: user.profileImage,
@@ -53,6 +54,7 @@ export async function GET() {
       invitationId: invitation.id,
       userId: requester.id,
       nexId: requester.nexId,
+      slug: requester.slug,
       displayName: requester.displayName,
       state: requester.state,
       profileImage: requester.profileImage,
@@ -62,6 +64,7 @@ export async function GET() {
       invitationId: invitation.id,
       userId: recipient.id,
       nexId: recipient.nexId,
+      slug: recipient.slug,
       displayName: recipient.displayName,
       state: recipient.state,
       profileImage: recipient.profileImage,
@@ -114,6 +117,7 @@ export async function POST(req: Request) {
     contact: {
       userId: res.user.id,
       nexId: res.user.nexId,
+      slug: res.user.slug,
       displayName: res.user.displayName,
       state: res.user.state,
       profileImage: res.user.profileImage,

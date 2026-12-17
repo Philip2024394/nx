@@ -5,9 +5,10 @@ import Avatar from './Avatar';
 import { flagEmoji } from '@/lib/flags';
 import CallCentre, { CallCentreTriggerButton } from './CallCentre';
 import HeaderMenu from './HeaderMenu';
-import { useTranslatorActive } from './TranslatorDropdown';
+import { useTranslatorActive, TranslatorPanel } from './TranslatorDropdown';
+import AddToHomeScreenModal, { type InviteContact } from './AddToHomeScreenModal';
 
-type Tab = 'chat' | 'shop' | 'profile' | 'about' | 'location';
+type Tab = 'chat' | 'shop' | 'profile' | 'about' | 'location' | 'translator';
 
 interface Props {
   owner: NexUser;
@@ -26,6 +27,8 @@ export default function PersonalDestination({ owner, visitor, products }: Props)
   const [menuOpen, setMenuOpen] = useState(false);
   const [, setTranslatorActive] = useTranslatorActive();
   const [translatorToast, setTranslatorToast] = useState(false);
+  // Home-screen shortcut modal — opened from BurgerMenu for this owner.
+  const [hsInvite, setHsInvite] = useState<InviteContact | null>(null);
 
   // Mirror InboxClient: when the checkout stub bounces back with
   // ?translator=on, flip the local flag, flash a confirmation toast,
@@ -45,7 +48,7 @@ export default function PersonalDestination({ owner, visitor, products }: Props)
   }, [setTranslatorActive]);
 
   return (
-    <div className="min-h-screen max-w-md mx-auto flex flex-col bg-white">
+    <div className="min-h-screen max-w-md mx-auto flex flex-col bg-white md:min-h-[calc(100vh-3rem)] md:my-6 md:rounded-2xl md:overflow-hidden md:shadow-2xl">
       {/* HEADER */}
       <header className="sticky top-0 z-10 bg-white/95 backdrop-blur border-b border-ink-100">
         <div className="flex items-center gap-3 px-3 py-2.5">
@@ -68,7 +71,10 @@ export default function PersonalDestination({ owner, visitor, products }: Props)
             <option value="IDR">IDR</option>
             <option value="EUR">EUR</option>
           </select>
-          <HeaderMenu returnTo={`/${owner.slug}`} />
+          <HeaderMenu
+            returnTo={`/${owner.slug}`}
+            onOpenTranslator={() => setTab('translator')}
+          />
           <button
             onClick={() => setMenuOpen((v) => !v)}
             aria-label="Menu"
@@ -79,7 +85,22 @@ export default function PersonalDestination({ owner, visitor, products }: Props)
             </svg>
           </button>
         </div>
-        {menuOpen && <BurgerMenu owner={owner} visitor={visitor} onClose={() => setMenuOpen(false)} />}
+        {menuOpen && (
+          <BurgerMenu
+            owner={owner}
+            visitor={visitor}
+            onClose={() => setMenuOpen(false)}
+            onAddToHomeScreen={() => {
+              setHsInvite({
+                userId: owner.id,
+                slug: owner.slug,
+                displayName: owner.displayName,
+                profileImage: owner.profileImage,
+              });
+              setMenuOpen(false);
+            }}
+          />
+        )}
 
         {/* 4 PRIMARY NAV ICONS (above the chat container) */}
         <nav className="grid grid-cols-4 border-t border-ink-100">
@@ -97,6 +118,9 @@ export default function PersonalDestination({ owner, visitor, products }: Props)
         {tab === 'profile' && <ProfileView owner={owner} />}
         {tab === 'about' && <AboutView owner={owner} />}
         {tab === 'location' && <LocationView owner={owner} />}
+        {tab === 'translator' && (
+          <TranslatorView onClose={() => setTab('chat')} returnTo={`/${owner.slug}`} />
+        )}
       </section>
 
       {translatorToast && (
@@ -114,6 +138,8 @@ export default function PersonalDestination({ owner, visitor, products }: Props)
           Chat
         </button>
       )}
+
+      <AddToHomeScreenModal contact={hsInvite} onClose={() => setHsInvite(null)} />
     </div>
   );
 }
@@ -239,8 +265,13 @@ function ChatView({ owner, visitor }: { owner: NexUser; visitor: NexUser }) {
       <div className={`relative flex-1 flex flex-col rounded-xl2 bg-ink-50 ${rimClass} min-h-[55vh] overflow-hidden`}>
         <div ref={scrollRef} className="flex-1 overflow-y-auto chat-scroll p-4 flex flex-col gap-2">
           {messages.length === 0 && (
-            <div className="text-center text-xs text-ink-400 mt-4">
-              Say hi to {owner.displayName}. Your first message creates a request.
+            <div className="text-center text-xs text-ink-400 mt-4 max-w-xs mx-auto space-y-1">
+              <div className="text-sm text-ink-700 font-medium">
+                Chat with {owner.displayName} in your own language.
+              </div>
+              <div>
+                Talk to any NEX seller or buyer without a language gap — your first message creates a request.
+              </div>
             </div>
           )}
           {messages.map((m) => (
@@ -1082,47 +1113,199 @@ function ConfirmationScreen({ quote, ownerName, onBackToShop }: { quote: QuoteRe
   );
 }
 
+/**
+ * ProfileView — renders the owner's profile INSIDE the same rounded
+ * container the chat conversation uses. The idea is a consistent visual
+ * frame across tabs: the same bordered "destination" box is where every
+ * tab's content lives. Content inside is centered.
+ *
+ * Also renders the optional social-links row when the owner has
+ * configured any. Links open in a new tab with `noopener noreferrer`
+ * (no identity leak, no window-opener back-reference).
+ */
 function ProfileView({ owner }: { owner: NexUser }) {
+  const socials = owner.socials ?? null;
+  const hasSocials = !!socials && (
+    !!socials.instagram || !!socials.tiktok || !!socials.x || !!socials.facebook || !!socials.youtube
+  );
   return (
-    <div className="p-5 flex flex-col items-center text-center gap-3">
-      <Avatar name={owner.displayName} src={owner.profileImage} size={96} />
-      <div>
-        <div className="text-xl font-semibold">{owner.displayName}</div>
-        <div className="text-sm text-ink-400 font-mono">{owner.nexId} · @{owner.slug}</div>
-        <div className="text-sm mt-1">{flagEmoji(owner.country)} {owner.country ?? ''}</div>
+    <div className="flex-1 flex flex-col p-3 gap-3">
+      <div className="relative flex-1 flex flex-col rounded-xl2 bg-ink-50 rim-unknown min-h-[55vh] overflow-hidden">
+        <div className="flex-1 overflow-y-auto p-5 flex flex-col items-center text-center gap-3 justify-center">
+          <Avatar name={owner.displayName} src={owner.profileImage} size={112} />
+          <div>
+            <div className="text-xl font-semibold">{owner.displayName}</div>
+            <div className="text-sm text-ink-400 font-mono">
+              {owner.nexId}{owner.slug ? ` · @${owner.slug}` : ''}
+            </div>
+            {owner.country && (
+              <div className="text-sm mt-1">{flagEmoji(owner.country)} {owner.country}</div>
+            )}
+          </div>
+          {owner.about && (
+            <p className="text-sm text-ink-600 max-w-xs whitespace-pre-wrap">{owner.about}</p>
+          )}
+          {hasSocials && <SocialIconRow socials={socials!} displayName={owner.displayName} />}
+        </div>
       </div>
-      {owner.about && <p className="text-sm text-ink-600 max-w-xs">{owner.about}</p>}
     </div>
   );
 }
 
+/**
+ * Social icon row. Only renders slots that actually have a URL set.
+ * Icons are inline SVGs on tinted brand pills; they sit on a single
+ * horizontal line that wraps if necessary.
+ */
+function SocialIconRow({ socials, displayName }: { socials: NonNullable<NexUser['socials']>; displayName: string }) {
+  const entries: Array<{ key: string; url: string; label: string; icon: React.ReactNode }> = [];
+  if (socials.instagram) entries.push({ key: 'instagram', url: socials.instagram, label: 'Instagram', icon: <InstagramGlyph /> });
+  if (socials.tiktok)    entries.push({ key: 'tiktok',    url: socials.tiktok,    label: 'TikTok',    icon: <TikTokGlyph /> });
+  if (socials.x)         entries.push({ key: 'x',         url: socials.x,         label: 'X',         icon: <XGlyph /> });
+  if (socials.facebook)  entries.push({ key: 'facebook',  url: socials.facebook,  label: 'Facebook',  icon: <FacebookGlyph /> });
+  if (socials.youtube)   entries.push({ key: 'youtube',   url: socials.youtube,   label: 'YouTube',   icon: <YouTubeGlyph /> });
+  if (entries.length === 0) return null;
+  return (
+    <div className="mt-2 flex flex-wrap gap-2 justify-center">
+      {entries.map((e) => (
+        <a
+          key={e.key}
+          href={e.url}
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label={`${displayName} on ${e.label}`}
+          title={`${displayName} on ${e.label}`}
+          className="w-10 h-10 grid place-items-center rounded-full bg-brand-500 text-white hover:bg-brand-600 shadow-[0_4px_12px_rgba(255,114,0,0.35)] transition"
+        >
+          {e.icon}
+        </a>
+      ))}
+    </div>
+  );
+}
+
+/* ---- Platform glyphs. Inline SVGs, no external dependency. ---- */
+function InstagramGlyph() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="2" y="2" width="20" height="20" rx="5" />
+      <circle cx="12" cy="12" r="4.2" />
+      <circle cx="17.5" cy="6.5" r="1" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
+function TikTokGlyph() {
+  // TikTok wordmark is trademarked; this is the stylised note glyph only.
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <path d="M14.5 2h2.6c.2 1.7 1 3 2.4 3.9.8.5 1.7.8 2.5.9v2.7c-1.9-.1-3.5-.7-4.9-1.8v7.1a5.9 5.9 0 1 1-5.9-5.9c.4 0 .8 0 1.2.1v2.9a3 3 0 1 0 2 2.8V2z" />
+    </svg>
+  );
+}
+function XGlyph() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zM17.084 19.77h1.833L7.084 4.126H5.117z" />
+    </svg>
+  );
+}
+function FacebookGlyph() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <path d="M13.5 22v-8h2.7l.4-3.1h-3.1V8.9c0-.9.3-1.5 1.6-1.5h1.7V4.7c-.3 0-1.3-.1-2.5-.1-2.5 0-4.2 1.5-4.2 4.3V11H7.5v3.1h2.6V22h3.4z" />
+    </svg>
+  );
+}
+function YouTubeGlyph() {
+  return (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <path d="M21.6 7.2a2.5 2.5 0 0 0-1.8-1.8C18.1 5 12 5 12 5s-6.1 0-7.8.4A2.5 2.5 0 0 0 2.4 7.2 26 26 0 0 0 2 12a26 26 0 0 0 .4 4.8 2.5 2.5 0 0 0 1.8 1.8C5.9 19 12 19 12 19s6.1 0 7.8-.4a2.5 2.5 0 0 0 1.8-1.8A26 26 0 0 0 22 12a26 26 0 0 0-.4-4.8zM10 15.2V8.8l5.5 3.2z" />
+    </svg>
+  );
+}
+
+/**
+ * AboutView — rendered inside the same rounded "destination" container
+ * that ChatView and ProfileView use, so the tab body has a consistent
+ * frame as the user switches between them.
+ */
 function AboutView({ owner }: { owner: NexUser }) {
   return (
-    <div className="p-5">
-      <h2 className="text-lg font-semibold">About {owner.displayName}</h2>
-      <p className="mt-2 text-sm text-ink-600 whitespace-pre-wrap">
-        {owner.about ?? 'No description yet.'}
-      </p>
-    </div>
-  );
-}
-
-function LocationView({ owner }: { owner: NexUser }) {
-  if (!owner.location?.enabled) {
-    return <div className="p-5 text-sm text-ink-400">{owner.displayName} has not shared a location.</div>;
-  }
-  return (
-    <div className="p-5 text-sm">
-      <div className="font-semibold">Location</div>
-      <div className="mt-1 text-ink-600">
-        {owner.location.city ?? ''}{owner.location.city && owner.location.region ? ', ' : ''}{owner.location.region ?? ''}
+    <div className="flex-1 flex flex-col p-3 gap-3">
+      <div className="relative flex-1 flex flex-col rounded-xl2 bg-ink-50 rim-unknown min-h-[55vh] overflow-hidden">
+        <div className="flex-1 overflow-y-auto p-5 flex flex-col items-center text-center gap-3 justify-center">
+          <h2 className="text-lg font-semibold">About {owner.displayName}</h2>
+          <p className="text-sm text-ink-600 max-w-xs whitespace-pre-wrap">
+            {owner.about ?? 'No description yet.'}
+          </p>
+        </div>
       </div>
-      <div className="mt-2 text-xs text-ink-400">Shared voluntarily by the account owner. No live or private address.</div>
     </div>
   );
 }
 
-function BurgerMenu({ owner, visitor, onClose }: { owner: NexUser; visitor: NexUser; onClose: () => void }) {
+/**
+ * LocationView — also rendered inside the shared rounded container. Both
+ * the "not shared" and "shared" branches use the same frame so the tab
+ * body never visually jumps.
+ */
+function LocationView({ owner }: { owner: NexUser }) {
+  const enabled = !!owner.location?.enabled;
+  const city = owner.location?.city ?? '';
+  const region = owner.location?.region ?? '';
+  return (
+    <div className="flex-1 flex flex-col p-3 gap-3">
+      <div className="relative flex-1 flex flex-col rounded-xl2 bg-ink-50 rim-unknown min-h-[55vh] overflow-hidden">
+        <div className="flex-1 overflow-y-auto p-5 flex flex-col items-center text-center gap-3 justify-center">
+          {!enabled ? (
+            <div className="text-sm text-ink-400">{owner.displayName} has not shared a location.</div>
+          ) : (
+            <>
+              <h2 className="text-lg font-semibold">Location</h2>
+              <div className="text-sm text-ink-600">
+                {city}{city && region ? ', ' : ''}{region}
+              </div>
+              <div className="text-xs text-ink-400 max-w-xs">
+                Shared voluntarily by the account owner. No live or private address.
+              </div>
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * TranslatorView — the Auto-translate explainer / activator rendered
+ * INSIDE the shared rounded container, next to Chat / Profile / About /
+ * Location. Previously the same content lived in a floating modal; by
+ * hosting the body inline we keep the destination's visual frame
+ * consistent across every tab-like action.
+ */
+function TranslatorView({ onClose, returnTo }: { onClose: () => void; returnTo: string }) {
+  return (
+    <div className="flex-1 flex flex-col p-3 gap-3">
+      <div className="relative flex-1 flex flex-col rounded-xl2 bg-ink-50 rim-unknown min-h-[55vh] overflow-hidden">
+        <div className="flex-1 overflow-y-auto p-3">
+          <TranslatorPanel onClose={onClose} returnTo={returnTo} />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function BurgerMenu({
+  owner,
+  visitor,
+  onClose,
+  onAddToHomeScreen,
+}: {
+  owner: NexUser;
+  visitor: NexUser;
+  onClose: () => void;
+  onAddToHomeScreen: () => void;
+}) {
   // Computed at click-time so this never participates in SSR/hydration.
   function getShareUrl() {
     return `${window.location.origin}/${owner.slug}`;
@@ -1132,20 +1315,11 @@ function BurgerMenu({ owner, visitor, onClose }: { owner: NexUser; visitor: NexU
     try { await navigator.clipboard.writeText(url); alert('Link copied'); } catch { alert(url); }
     onClose();
   }
-  function addToHomeScreen() {
-    alert(
-      'To add this NEX destination to your home screen:\n\n' +
-      '· iOS Safari: Share → Add to Home Screen\n' +
-      '· Android Chrome: Menu → Install app / Add to Home screen\n\n' +
-      'The shortcut will open ' + getShareUrl() + ' directly.'
-    );
-    onClose();
-  }
   return (
     <div className="absolute right-2 top-14 z-20 w-60 rounded-xl bg-white shadow-soft border border-ink-100 py-1 text-sm">
       <a className="block px-3 py-2 hover:bg-ink-50" href="/me">Account settings</a>
       <button className="w-full text-left block px-3 py-2 hover:bg-ink-50" onClick={copyShare}>Share this NEX link</button>
-      <button className="w-full text-left block px-3 py-2 hover:bg-ink-50" onClick={addToHomeScreen}>Add to home screen</button>
+      <button className="w-full text-left block px-3 py-2 hover:bg-ink-50" onClick={onAddToHomeScreen}>Add to home screen</button>
       <a className="block px-3 py-2 hover:bg-ink-50" href="/inbox">Your inbox</a>
       {visitor.state === 'guest' && <a className="block px-3 py-2 hover:bg-ink-50 text-brand-500 font-medium" href="/claim">Claim my NEX ID</a>}
       <div className="border-t border-ink-100 my-1" />

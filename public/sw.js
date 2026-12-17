@@ -2,7 +2,7 @@
 // Scope: application shell + static assets. Network-first for HTML/API.
 // Offline fallback only for the app shell; never cache private chat data.
 
-const CACHE = 'nex-shell-v1';
+const CACHE = 'nex-shell-v2';
 const SHELL = ['/', '/manifest.webmanifest', '/icons/icon-192.svg', '/icons/icon-512.svg'];
 
 self.addEventListener('install', (event) => {
@@ -21,6 +21,27 @@ self.addEventListener('fetch', (event) => {
   if (request.method !== 'GET') return;
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
+
+  // Per-contact manifests are a public read endpoint under /api/ — carve
+  // out a stale-while-revalidate path so a user who opens their contact's
+  // page briefly offline (e.g. flaky mobile signal mid Add-to-Home-Screen)
+  // can still complete the install with the right name + icon. Never
+  // extend this exception to anything that could carry private data.
+  if (url.pathname.startsWith('/api/manifest/')) {
+    event.respondWith(
+      caches.match(request).then((hit) => {
+        const network = fetch(request).then((resp) => {
+          if (resp.ok && resp.type === 'basic') {
+            const copy = resp.clone();
+            caches.open(CACHE).then((c) => c.put(request, copy));
+          }
+          return resp;
+        }).catch(() => hit);
+        return hit || network;
+      })
+    );
+    return;
+  }
 
   // Never cache API or private endpoints — private chat must never be cached.
   if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/inbox') || url.pathname.startsWith('/me')) {

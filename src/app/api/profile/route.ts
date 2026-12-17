@@ -15,6 +15,7 @@ import { z } from 'zod';
 import { getOrCreateVisitor } from '@/lib/session/session';
 import { updateProfile } from '@/lib/data/store';
 import { allow } from '@/lib/ratelimit';
+import { normaliseSocialUrl } from '@/lib/socials';
 
 const Body = z.object({
   displayName: z.string().min(1).max(80).optional(),
@@ -37,7 +38,27 @@ const Body = z.object({
     z.string().max(300_000).regex(/^(preset:[a-z0-9-]{1,40}|data:image\/(webp|jpeg|png);base64,[A-Za-z0-9+/=]+)$/),
     z.null(),
   ]).optional(),
+  // Optional external social links. Each slot is either:
+  //   - a full https?://… URL (length-capped; we never dereference it)
+  //   - '' or null → clear that slot
+  // We store one coarse network per field; no per-handle parsing, no
+  // follower/metadata fetches. The whole object may also be `null` to
+  // clear all slots at once.
+  socials: z.union([
+    z.object({
+      instagram: z.union([z.string().max(300), z.null()]).optional(),
+      tiktok:    z.union([z.string().max(300), z.null()]).optional(),
+      x:         z.union([z.string().max(300), z.null()]).optional(),
+      facebook:  z.union([z.string().max(300), z.null()]).optional(),
+      youtube:   z.union([z.string().max(300), z.null()]).optional(),
+    }),
+    z.null(),
+  ]).optional(),
 });
+
+// URL validation + per-platform host allow-lists live in @/lib/socials
+// so they can be tested and reused without pulling the whole Next API
+// route graph.
 
 export async function PATCH(req: Request) {
   const me = await getOrCreateVisitor();
@@ -66,12 +87,27 @@ export async function PATCH(req: Request) {
     ? undefined
     : patch.phone === null ? null : (patch.phone.trim() === '' ? null : patch.phone.trim());
 
+  // Socials either arrives as a (possibly partial) object whose values we
+  // normalise individually, or as explicit null meaning "clear them all".
+  const normalisedSocials = patch.socials === undefined
+    ? undefined
+    : patch.socials === null
+      ? null
+      : {
+          instagram: normaliseSocialUrl('instagram', patch.socials.instagram),
+          tiktok:    normaliseSocialUrl('tiktok',    patch.socials.tiktok),
+          x:         normaliseSocialUrl('x',         patch.socials.x),
+          facebook:  normaliseSocialUrl('facebook',  patch.socials.facebook),
+          youtube:   normaliseSocialUrl('youtube',   patch.socials.youtube),
+        };
+
   const next = await updateProfile(me.id, {
     displayName: patch.displayName,
     country: normalisedCountry,
     phone: normalisedPhone,
     about: patch.about,
     profileImage: patch.profileImage,
+    socials: normalisedSocials,
   });
   if (!next) return NextResponse.json({ error: 'update_failed' }, { status: 400 });
   return NextResponse.json({ user: next });

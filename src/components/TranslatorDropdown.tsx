@@ -6,7 +6,12 @@
  * the header kebab menu as a plain text link, so this module now
  * exports:
  *   - useTranslatorActive() — client-side on/off flag via localStorage
- *   - TranslatorModal       — the info container; opened from the menu
+ *   - TranslatorPanel       — the info body, usable inline inside any
+ *                             rounded container (e.g. the destination's
+ *                             tab body, next to Chat / Profile / About)
+ *   - TranslatorModal       — the floating dialog variant, kept for
+ *                             pages that don't host an inline container
+ *                             (e.g. /inbox); internally wraps the panel
  *
  * Why localStorage rather than the user record: we're deliberately not
  * widening the JSON persistence model for a dev-only feature flag. When
@@ -41,13 +46,22 @@ interface Props {
 }
 
 /**
- * Centred modal that explains the auto-translate add-on and offers the
- * single call-to-action: activate (if off) or turn off (if on).
+ * TranslatorPanel — the translator explainer / activator body, with no
+ * fixed overlay chrome. Use this when you want the content to live
+ * inside a container you already own (e.g. the destination tab area).
+ *
+ * `onClose` is optional: when omitted, the close button in the header
+ * is not rendered (the enclosing surface is responsible for dismissal,
+ * e.g. tab navigation).
  */
-export function TranslatorModal({ open, onClose, returnTo = '/inbox' }: Props) {
+export function TranslatorPanel({
+  onClose,
+  returnTo = '/inbox',
+}: {
+  onClose?: () => void;
+  returnTo?: string;
+}) {
   const [active, setActive] = useTranslatorActive();
-
-  if (!open) return null;
 
   function goToCheckout() {
     const url = `/checkout/translator?return=${encodeURIComponent(returnTo)}`;
@@ -56,28 +70,22 @@ export function TranslatorModal({ open, onClose, returnTo = '/inbox' }: Props) {
 
   function turnOff() {
     setActive(false);
-    onClose();
+    onClose?.();
   }
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label="Auto translate"
-      className="fixed inset-0 z-50 grid place-items-center bg-black/40 px-4"
-      onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
-    >
-      <div className="max-w-sm w-full bg-white rounded-2xl shadow-xl p-5">
-        <header className="flex items-start gap-3 mb-3">
-          <span className="w-10 h-10 rounded-xl bg-brand-500 text-white grid place-items-center shadow-[0_4px_12px_rgba(255,114,0,0.35)]">
-            <GlobeIcon size={20} />
-          </span>
-          <div className="min-w-0 flex-1">
-            <h2 className="text-base font-bold text-ink-700 leading-tight">Auto translate</h2>
-            <p className="text-[11px] text-ink-400 leading-tight mt-0.5">
-              {active ? 'Translator is on for this device.' : 'Chat with anyone on NEX in your own language.'}
-            </p>
-          </div>
+    <div className="w-full bg-white rounded-2xl p-5">
+      <header className="flex items-start gap-3 mb-3">
+        <span className="w-10 h-10 rounded-xl bg-brand-500 text-white grid place-items-center shadow-[0_4px_12px_rgba(255,114,0,0.35)]">
+          <GlobeIcon size={20} />
+        </span>
+        <div className="min-w-0 flex-1">
+          <h2 className="text-base font-bold text-ink-700 leading-tight">Auto translate</h2>
+          <p className="text-[11px] text-ink-400 leading-tight mt-0.5">
+            {active ? 'Translator is on for this device.' : 'Chat with anyone on NEX in your own language.'}
+          </p>
+        </div>
+        {onClose && (
           <button
             type="button"
             onClick={onClose}
@@ -86,13 +94,35 @@ export function TranslatorModal({ open, onClose, returnTo = '/inbox' }: Props) {
           >
             Close
           </button>
-        </header>
-
-        {active ? (
-          <ActiveBody onTurnOff={turnOff} />
-        ) : (
-          <InfoBody onActivate={goToCheckout} />
         )}
+      </header>
+
+      {active ? (
+        <ActiveBody onTurnOff={turnOff} />
+      ) : (
+        <InfoBody onActivate={goToCheckout} />
+      )}
+    </div>
+  );
+}
+
+/**
+ * Centred modal that wraps TranslatorPanel in a floating overlay. Used
+ * by pages that don't have a built-in container to host inline content
+ * (e.g. the global inbox header).
+ */
+export function TranslatorModal({ open, onClose, returnTo = '/inbox' }: Props) {
+  if (!open) return null;
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Auto translate"
+      className="fixed inset-0 z-50 grid place-items-center bg-black/40 px-4"
+      onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
+    >
+      <div className="max-w-sm w-full shadow-xl">
+        <TranslatorPanel onClose={onClose} returnTo={returnTo} />
       </div>
     </div>
   );

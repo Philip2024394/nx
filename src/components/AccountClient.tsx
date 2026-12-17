@@ -254,6 +254,11 @@ function ProfileEditor({
   const [country, setCountry] = useState(user.country ?? '');
   const [phone, setPhone] = useState(user.phone ?? '');
   const [about, setAbout] = useState(user.about ?? '');
+  const [instagram, setInstagram] = useState(user.socials?.instagram ?? '');
+  const [tiktok, setTiktok] = useState(user.socials?.tiktok ?? '');
+  const [xUrl, setXUrl] = useState(user.socials?.x ?? '');
+  const [facebook, setFacebook] = useState(user.socials?.facebook ?? '');
+  const [youtube, setYoutube] = useState(user.socials?.youtube ?? '');
   const [error, setError] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
 
@@ -272,6 +277,13 @@ function ProfileEditor({
           country: country.trim() === '' ? null : country.trim().toUpperCase(),
           phone: phone.trim() === '' ? null : phone.trim(),
           about: about.trim() === '' ? null : about,
+          socials: {
+            instagram: instagram.trim() === '' ? null : instagram.trim(),
+            tiktok:    tiktok.trim() === '' ? null : tiktok.trim(),
+            x:         xUrl.trim() === '' ? null : xUrl.trim(),
+            facebook:  facebook.trim() === '' ? null : facebook.trim(),
+            youtube:   youtube.trim() === '' ? null : youtube.trim(),
+          },
         }),
       });
       if (!r.ok) {
@@ -355,6 +367,18 @@ function ProfileEditor({
           />
         </IconInput>
       </Field>
+
+      {/* Social links — all optional. Each slot is a full URL that opens
+          in a new tab from the public profile. Leave blank to hide. */}
+      <div className="rounded-xl border border-ink-100 bg-ink-50/40 p-3 flex flex-col gap-2">
+        <div className="text-[11px] font-semibold uppercase tracking-wide text-ink-400">Social links (optional)</div>
+        <p className="text-[11px] text-ink-400 -mt-1">Paste the full URL for each. Blank slots stay hidden.</p>
+        <SocialField label="Instagram" value={instagram} onChange={setInstagram} placeholder="https://instagram.com/your-handle" glyph={<InstagramIcon />} />
+        <SocialField label="TikTok"    value={tiktok}    onChange={setTiktok}    placeholder="https://tiktok.com/@your-handle"   glyph={<TikTokIcon />} />
+        <SocialField label="X"         value={xUrl}      onChange={setXUrl}      placeholder="https://x.com/your-handle"         glyph={<XIcon />} />
+        <SocialField label="Facebook"  value={facebook}  onChange={setFacebook}  placeholder="https://facebook.com/your-page"    glyph={<FacebookIcon />} />
+        <SocialField label="YouTube"   value={youtube}   onChange={setYoutube}   placeholder="https://youtube.com/@your-channel" glyph={<YouTubeIcon />} />
+      </div>
 
       {error && <div className="text-xs text-off">Could not save: {error}</div>}
 
@@ -464,6 +488,81 @@ function TextIcon() {
   return (
     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
       <path d="M4 7h16M4 12h10M4 17h16" />
+    </svg>
+  );
+}
+
+/**
+ * SocialField — one URL input row inside the "Social links" group.
+ * No URL validation here; the server quietly drops malformed values so
+ * users can paste without being punished by the UI.
+ */
+function SocialField({
+  label,
+  value,
+  onChange,
+  placeholder,
+  glyph,
+}: {
+  label: string;
+  value: string;
+  onChange: (v: string) => void;
+  placeholder: string;
+  glyph: React.ReactNode;
+}) {
+  return (
+    <label className="block">
+      <span className="sr-only">{label}</span>
+      <IconInput icon={glyph}>
+        <input
+          type="url"
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          placeholder={placeholder}
+          maxLength={300}
+          className="fi"
+          autoComplete="off"
+          spellCheck={false}
+        />
+      </IconInput>
+    </label>
+  );
+}
+
+function InstagramIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <rect x="2" y="2" width="20" height="20" rx="5" />
+      <circle cx="12" cy="12" r="4.2" />
+      <circle cx="17.5" cy="6.5" r="1" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
+function TikTokIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <path d="M14.5 2h2.6c.2 1.7 1 3 2.4 3.9.8.5 1.7.8 2.5.9v2.7c-1.9-.1-3.5-.7-4.9-1.8v7.1a5.9 5.9 0 1 1-5.9-5.9c.4 0 .8 0 1.2.1v2.9a3 3 0 1 0 2 2.8V2z" />
+    </svg>
+  );
+}
+function XIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zM17.084 19.77h1.833L7.084 4.126H5.117z" />
+    </svg>
+  );
+}
+function FacebookIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <path d="M13.5 22v-8h2.7l.4-3.1h-3.1V8.9c0-.9.3-1.5 1.6-1.5h1.7V4.7c-.3 0-1.3-.1-2.5-.1-2.5 0-4.2 1.5-4.2 4.3V11H7.5v3.1h2.6V22h3.4z" />
+    </svg>
+  );
+}
+function YouTubeIcon() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <path d="M21.6 7.2a2.5 2.5 0 0 0-1.8-1.8C18.1 5 12 5 12 5s-6.1 0-7.8.4A2.5 2.5 0 0 0 2.4 7.2 26 26 0 0 0 2 12a26 26 0 0 0 .4 4.8 2.5 2.5 0 0 0 1.8 1.8C5.9 19 12 19 12 19s6.1 0 7.8-.4a2.5 2.5 0 0 0 1.8-1.8A26 26 0 0 0 22 12a26 26 0 0 0-.4-4.8zM10 15.2V8.8l5.5 3.2z" />
     </svg>
   );
 }

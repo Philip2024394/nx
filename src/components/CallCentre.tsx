@@ -96,15 +96,16 @@ function MenuView({ onPick, peerName }: { onPick: (v: View) => void; peerName?: 
         }
       `}</style>
 
-      {/* Hero — tighter, no bottom scroll */}
+      {/* Hero — tighter, no bottom scroll. Solid brand-500 to match the
+          Auto-translate modal palette (same shadow + hue). */}
       <div style={{ textAlign: 'center', margin: '2px 0 8px' }}>
         <div
           aria-hidden
           style={{
             display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
             width: 46, height: 46, marginBottom: 4, borderRadius: '50%',
-            background: 'linear-gradient(140deg, #FF7200, #C94900)', color: '#FFF',
-            boxShadow: '0 6px 18px rgba(255,114,0,0.4)',
+            background: '#FF7200', color: '#FFF',
+            boxShadow: '0 4px 12px rgba(255,114,0,0.35)',
           }}
         >
           <PhoneIcon />
@@ -117,7 +118,14 @@ function MenuView({ onPick, peerName }: { onPick: (v: View) => void; peerName?: 
         )}
       </div>
 
-      <div role="list" aria-label="Call Centre choices" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+      {/* Tiles sit on the same soft brand tint used by the Auto-translate
+          "Benefits" panel, giving the Call Centre the same visual frame. */}
+      <div
+        role="list"
+        aria-label="Call Centre choices"
+        className="rounded-xl bg-brand-500/5 border border-brand-500/20 p-2"
+        style={{ display: 'flex', flexDirection: 'column', gap: 8 }}
+      >
         <Tile icon={<PhoneIcon />} label="Voice call" subtitle="Preview your microphone" onClick={() => onPick('voice')} />
         <Tile icon={<VideoIcon />} label="Video call" subtitle="Preview your camera" onClick={() => onPick('video')} />
         <Tile icon={<CameraIcon />} label="Camera" subtitle="Take a photo and send it in chat" onClick={() => onPick('camera')} />
@@ -151,7 +159,7 @@ function Tile({ icon, label, subtitle, onClick }: { icon: React.ReactNode; label
         style={{
           display: 'grid', placeItems: 'center', width: 42, height: 42,
           borderRadius: '50%', flexShrink: 0,
-          background: 'linear-gradient(140deg, #FF7200, #C94900)', color: '#FFF',
+          background: '#FF7200', color: '#FFF',
           boxShadow: '0 4px 12px rgba(255,114,0,0.35)',
         }}
       >

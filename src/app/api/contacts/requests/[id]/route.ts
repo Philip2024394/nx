@@ -52,6 +52,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       contact: {
         userId: res.requester.id,
         nexId: res.requester.nexId,
+        slug: res.requester.slug,
         displayName: res.requester.displayName,
         state: res.requester.state,
         profileImage: res.requester.profileImage,

@@ -17,9 +17,16 @@ import { TranslatorModal, useTranslatorActive } from './TranslatorDropdown';
 interface Props {
   /** Pathname to return to after the translator checkout stub. */
   returnTo?: string;
+  /**
+   * Optional: when provided, the "Auto translate" item defers to the
+   * host instead of opening the floating modal. Lets a page (e.g. a
+   * personal destination) render the translator panel inline inside
+   * its own container.
+   */
+  onOpenTranslator?: () => void;
 }
 
-export default function HeaderMenu({ returnTo = '/inbox' }: Props) {
+export default function HeaderMenu({ returnTo = '/inbox', onOpenTranslator }: Props) {
   const [open, setOpen] = useState(false);
   const [translatorOpen, setTranslatorOpen] = useState(false);
   const [active] = useTranslatorActive();
@@ -68,7 +75,11 @@ export default function HeaderMenu({ returnTo = '/inbox' }: Props) {
           <button
             type="button"
             role="menuitem"
-            onClick={() => { setOpen(false); setTranslatorOpen(true); }}
+            onClick={() => {
+              setOpen(false);
+              if (onOpenTranslator) onOpenTranslator();
+              else setTranslatorOpen(true);
+            }}
             className="w-full text-left px-4 py-2 text-sm text-ink-700 hover:bg-ink-50 flex items-center justify-between gap-3"
           >
             <span>Auto translate</span>

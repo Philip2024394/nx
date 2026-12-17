@@ -18,8 +18,13 @@ export async function generateMetadata({ params }: { params: Params }) {
   const { slug } = await params;
   const owner = await getUserBySlug(slug);
   if (!owner) return { title: 'NEX' };
+  // Per-contact manifest override: when the user opens their browser's
+  // Add-to-Home-Screen action from this page, the resulting shortcut
+  // carries THIS contact's name and avatar — not the generic NEX one —
+  // because the browser reads whichever manifest is linked on the page.
   return {
     title: `${owner.displayName} · NEX`,
     description: owner.about ?? `Chat with ${owner.displayName} on NEX.`,
+    manifest: `/api/manifest/${encodeURIComponent(slug)}`,
   };
 }

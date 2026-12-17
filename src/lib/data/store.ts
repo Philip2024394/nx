@@ -527,6 +527,7 @@ export async function updateProfile(
     about?: string | null;
     profileImage?: string | null;
     hideOnline?: boolean;
+    socials?: NexUser['socials'];
   }
 ): Promise<NexUser | null> {
   const s = await load();
@@ -541,6 +542,7 @@ export async function updateProfile(
     about: patch.about === undefined ? u.about : patch.about,
     profileImage: patch.profileImage === undefined ? u.profileImage : patch.profileImage,
     hideOnline: patch.hideOnline ?? u.hideOnline,
+    socials: patch.socials === undefined ? (u.socials ?? null) : patch.socials,
   };
   s.users[userId] = next;
   void persistSoon();

@@ -54,6 +54,27 @@ export interface NexUser {
    * system. Guests can own contacts too (ephemeral until they claim).
    */
   contacts?: ContactLink[];
+  /**
+   * Optional external social links the user chooses to display on their
+   * public profile tab. Each field stores a full URL (http/https); empty
+   * or missing means "don't render that icon". We never fetch, prefetch
+   * or iframe these URLs — they are click-out targets only.
+   */
+  socials?: NexSocials | null;
+}
+
+/**
+ * Social link URLs shown on the public profile. Each is optional; a
+ * missing/null value means the icon is not rendered. Strings are full
+ * URLs — we do not try to guess a user from a handle, to keep the open
+ * surface honest.
+ */
+export interface NexSocials {
+  instagram?: string | null;
+  tiktok?: string | null;
+  x?: string | null;
+  facebook?: string | null;
+  youtube?: string | null;
 }
 
 /**
@@ -142,6 +163,15 @@ export interface Product {
   currency: Currency;
   images: string[];        // URLs or blob-store keys; variants may override images[0]
   published: boolean;
+  /**
+   * Seller-workspace lifecycle. Optional for backwards-compat with records
+   * written before this field existed. Invariant maintained by the store:
+   *   status==='published'  ⇔  published===true
+   *   status==='draft'      → published===false (never shown publicly)
+   *   status==='paused'     → published===false (hidden, keeps all content)
+   * `published` remains the authoritative flag for the public shop filter.
+   */
+  status?: 'draft' | 'published' | 'paused';
   /** Seller SKU / product reference. Optional. */
   sku?: string | null;
   /** Product condition. Only shown when supplied. */

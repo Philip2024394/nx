@@ -19,6 +19,23 @@ body {
   -moz-osx-font-smoothing: grayscale;
 }
 
+/*
+ * Desktop + tablet background wallpaper.
+ *
+ * Mobile is intentionally untouched — on a phone the "destination" card
+ * fills the viewport so a wallpaper would never be visible. On tablet
+ * and desktop (>= 768 px / the Tailwind `md:` breakpoint) the card
+ * becomes a centred, phone-shaped column, and the wallpaper fills the
+ * gutters behind it. `fixed` so it doesn't scroll with the card.
+ */
+@media (min-width: 768px) {
+  body {
+    background:
+      url('/nex-wallpaper.png') center / cover fixed no-repeat,
+      #F7F8FA;
+  }
+}
+
 /* Chat rim indicator — green/red/neutral around the conversation container. */
 .rim-online  { --rim-color: #22C55E; box-shadow: 0 0 0 2px var(--rim-color); }
 .rim-offline { --rim-color: #EF4444; box-shadow: 0 0 0 2px var(--rim-color); }

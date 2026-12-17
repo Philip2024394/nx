@@ -15,6 +15,8 @@
  * saved-contact list visibility.
  */
 import { useEffect, useRef, useState, useTransition } from 'react';
+import AddToHomeScreenModal, { type InviteContact } from './AddToHomeScreenModal';
+import { shouldInvite } from '@/lib/homescreen';
 
 /**
  * Canonical NEX IDs — kept in sync with the server regex in /api/contacts.
@@ -25,6 +27,7 @@ const NEX_ID_RX = /^(NX|NG)-\d{6}$/;
 export interface ContactRow {
   userId: string;
   nexId: string;
+  slug: string | null;
   displayName: string;
   state: string;
   profileImage: string | null;
@@ -35,6 +38,7 @@ export interface PendingRow {
   invitationId: string;
   userId: string;
   nexId: string;
+  slug: string | null;
   displayName: string;
   state: string;
   profileImage: string | null;
@@ -65,6 +69,20 @@ export default function ContactsDrawer({ open, onClose, onOpenChat }: Props) {
   const [addInfo, setAddInfo] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
   const firstFieldRef = useRef<HTMLInputElement | null>(null);
+  // Home-screen invite — populated after a successful accept (either
+  // incoming-accept or mutual auto-accept) or when the user picks
+  // "Add to home screen" from a saved-contact row. Cleared on close.
+  const [hsInvite, setHsInvite] = useState<InviteContact | null>(null);
+
+  function openInviteFor(c: { userId: string; slug: string | null; displayName: string; profileImage: string | null }) {
+    if (!shouldInvite(c.userId)) return;
+    setHsInvite({
+      userId: c.userId,
+      slug: c.slug,
+      displayName: c.displayName,
+      profileImage: c.profileImage,
+    });
+  }
 
   // Load on first open.
   useEffect(() => {
@@ -168,6 +186,8 @@ export default function ContactsDrawer({ open, onClose, onOpenChat }: Props) {
         setContacts((prev) => (prev.some((c) => c.userId === row.userId) ? prev : [row, ...prev]));
         setIncoming((prev) => prev.filter((p) => p.userId !== contact.userId));
         setAddInfo(`${contact.displayName} already wanted to connect — you're now contacts.`);
+        // Fresh connection → offer home-screen shortcut.
+        openInviteFor(contact);
       } else if (outcome === 'already_contacts') {
         setAddInfo(`${contact.displayName} is already in your contacts.`);
       } else {
@@ -218,6 +238,8 @@ export default function ContactsDrawer({ open, onClose, onOpenChat }: Props) {
       if (!data) return;
       const newRow: ContactRow = { ...data.contact, acceptedAt: data.invitation.acceptedAt ?? new Date().toISOString() };
       setContacts((prev) => (prev.some((c) => c.userId === newRow.userId) ? prev : [newRow, ...prev]));
+      // Fresh connection → offer home-screen shortcut.
+      openInviteFor(data.contact);
     }).catch(() => setIncoming(prevIn));
   }
 
@@ -353,6 +375,29 @@ export default function ContactsDrawer({ open, onClose, onOpenChat }: Props) {
                     </button>
                     <button
                       type="button"
+                      onClick={() => {
+                        // Force-show the invite even if it was previously
+                        // dismissed — the user is explicitly asking.
+                        setHsInvite({
+                          userId: c.userId,
+                          slug: c.slug,
+                          displayName: c.displayName,
+                          profileImage: c.profileImage,
+                        });
+                      }}
+                      aria-label={`Add ${c.displayName} to home screen`}
+                      title="Add to home screen"
+                      className="shrink-0 w-8 h-8 grid place-items-center rounded-md text-surface-fog hover:text-off hover:bg-white/5"
+                    >
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                        <path d="M12 3v12" />
+                        <path d="m7 8 5-5 5 5" />
+                        <path d="M20 21H4a1 1 0 0 1-1-1v-6" />
+                        <path d="M21 14v6a1 1 0 0 1-1 1" />
+                      </svg>
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => handleRemove(c.userId)}
                       aria-label={`Remove ${c.displayName}`}
                       className="shrink-0 text-xs text-surface-fog hover:text-off px-2 py-1 rounded-md"
@@ -421,6 +466,7 @@ export default function ContactsDrawer({ open, onClose, onOpenChat }: Props) {
           {addInfo && !addError && <p className="text-xs text-ok">{addInfo}</p>}
         </form>
       </aside>
+      <AddToHomeScreenModal contact={hsInvite} onClose={() => setHsInvite(null)} />
     </>
   );
 }

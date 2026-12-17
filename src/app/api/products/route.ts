@@ -4,15 +4,32 @@ import { getOrCreateVisitor } from '@/lib/session/session';
 import { createProduct, getSubscription, listProductsByShop, setSubscription } from '@/lib/data/store';
 import { SHOP_PLANS } from '@/lib/plans';
 
+/**
+ * Image data URL validator. Mirrors the avatar contract in /api/profile:
+ * only webp/jpeg/png data URLs, size-capped so one listing can never bloat
+ * store.json. Caller is expected to resize client-side.
+ */
+const DATA_IMAGE = z.string().max(600_000).regex(
+  /^data:image\/(webp|jpeg|png);base64,[A-Za-z0-9+/=]+$/,
+);
+
 const New = z.object({
   name: z.string().min(1).max(200),
   description: z.string().max(4000).default(''),
   priceMinor: z.number().int().min(0).max(10_000_000),
   currency: z.enum(['GBP', 'USD', 'IDR', 'EUR']),
-  published: z.boolean().default(false),
+  // Explicit lifecycle. `published` legacy input still accepted and
+  // normalised below.
+  status: z.enum(['draft', 'published', 'paused']).optional(),
+  published: z.boolean().optional(),
+  images: z.array(DATA_IMAGE).max(6).default([]),
 });
 
-/** POST /api/products — create a product for the caller's shop. Enforces the 5-free limit on publish. */
+/**
+ * POST /api/products — create a product for the caller's shop.
+ * Enforces the 5-free published-product cap at creation time when the
+ * caller tries to publish straight away.
+ */
 export async function POST(req: Request) {
   const visitor = await getOrCreateVisitor();
   if (visitor.state === 'guest') return bad('registration_required', 403);
@@ -21,6 +38,12 @@ export async function POST(req: Request) {
   try { json = await req.json(); } catch { return bad('invalid_json'); }
   const parsed = New.safeParse(json);
   if (!parsed.success) return bad('invalid_body');
+
+  // Resolve the lifecycle value. `status` wins when supplied; otherwise
+  // the legacy `published` boolean maps onto published/draft.
+  const status: 'draft' | 'published' | 'paused' =
+    parsed.data.status ?? (parsed.data.published ? 'published' : 'draft');
+  const published = status === 'published';
 
   // Ensure the caller has a subscription row (defaults to free).
   let sub = await getSubscription(visitor.id);
@@ -32,7 +55,7 @@ export async function POST(req: Request) {
   const plan = SHOP_PLANS[sub.planId];
   const allowance = plan.productAllowance;
 
-  if (parsed.data.published) {
+  if (published) {
     const current = await listProductsByShop(visitor.id, { onlyPublished: true });
     if (current.length >= allowance) {
       return NextResponse.json({
@@ -53,8 +76,9 @@ export async function POST(req: Request) {
     description: parsed.data.description,
     priceMinor: parsed.data.priceMinor,
     currency: parsed.data.currency,
-    images: [],
-    published: parsed.data.published,
+    images: parsed.data.images,
+    published,
+    status,
   });
   return NextResponse.json({ product: p });
 }
