@@ -1,8 +1,11 @@
 'use client';
-import { useEffect, useRef, useState, useTransition } from 'react';
-import type { NexUser, Product } from '@/lib/types';
+import { useEffect, useMemo, useRef, useState, useTransition } from 'react';
+import type { NexUser, Product, ProductVariant, QuoteRequest, SavedQuoteDetails } from '@/lib/types';
 import Avatar from './Avatar';
 import { flagEmoji } from '@/lib/flags';
+import CallCentre, { CallCentreTriggerButton } from './CallCentre';
+import HeaderMenu from './HeaderMenu';
+import { useTranslatorActive } from './TranslatorDropdown';
 
 type Tab = 'chat' | 'shop' | 'profile' | 'about' | 'location';
 
@@ -21,7 +24,25 @@ export default function PersonalDestination({ owner, visitor, products }: Props)
   const [tab, setTab] = useState<Tab>('chat');
   const [currency, setCurrency] = useState<string>(owner.currencyPref);
   const [menuOpen, setMenuOpen] = useState(false);
-  const shareUrl = typeof window !== 'undefined' ? `${window.location.origin}/${owner.slug}` : `/${owner.slug}`;
+  const [, setTranslatorActive] = useTranslatorActive();
+  const [translatorToast, setTranslatorToast] = useState(false);
+
+  // Mirror InboxClient: when the checkout stub bounces back with
+  // ?translator=on, flip the local flag, flash a confirmation toast,
+  // then strip the param so a refresh doesn't re-fire it.
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const sp = new URLSearchParams(window.location.search);
+    if (sp.get('translator') === 'on') {
+      setTranslatorActive(true);
+      setTranslatorToast(true);
+      sp.delete('translator');
+      const clean = window.location.pathname + (sp.toString() ? `?${sp}` : '');
+      window.history.replaceState({}, '', clean);
+      const t = setTimeout(() => setTranslatorToast(false), 3200);
+      return () => clearTimeout(t);
+    }
+  }, [setTranslatorActive]);
 
   return (
     <div className="min-h-screen max-w-md mx-auto flex flex-col bg-white">
@@ -47,6 +68,7 @@ export default function PersonalDestination({ owner, visitor, products }: Props)
             <option value="IDR">IDR</option>
             <option value="EUR">EUR</option>
           </select>
+          <HeaderMenu returnTo={`/${owner.slug}`} />
           <button
             onClick={() => setMenuOpen((v) => !v)}
             aria-label="Menu"
@@ -57,7 +79,7 @@ export default function PersonalDestination({ owner, visitor, products }: Props)
             </svg>
           </button>
         </div>
-        {menuOpen && <BurgerMenu shareUrl={shareUrl} owner={owner} visitor={visitor} onClose={() => setMenuOpen(false)} />}
+        {menuOpen && <BurgerMenu owner={owner} visitor={visitor} onClose={() => setMenuOpen(false)} />}
 
         {/* 4 PRIMARY NAV ICONS (above the chat container) */}
         <nav className="grid grid-cols-4 border-t border-ink-100">
@@ -76,6 +98,12 @@ export default function PersonalDestination({ owner, visitor, products }: Props)
         {tab === 'about' && <AboutView owner={owner} />}
         {tab === 'location' && <LocationView owner={owner} />}
       </section>
+
+      {translatorToast && (
+        <div className="fixed top-3 left-1/2 -translate-x-1/2 z-50 rounded-full bg-ok text-white text-xs px-3 py-1.5 shadow-lg">
+          Translator is active on this device
+        </div>
+      )}
 
       {/* Persistent "chat" switch so visitors can jump back to the conversation. */}
       {tab !== 'chat' && (
@@ -104,12 +132,18 @@ function NavIcon({
   return (
     <button
       onClick={onClick}
-      className={`flex flex-col items-center gap-1 py-2.5 text-[11px] font-semibold transition
-        ${active ? 'text-brand-500 border-b-2 border-brand-500' : 'text-ink-400 hover:text-ink-700 border-b-2 border-transparent'}`}
+      className="flex flex-col items-center gap-1.5 py-3 group"
       aria-current={active ? 'page' : undefined}
     >
-      <IconGlyph kind={icon} />
-      {label}
+      <span
+        className={`w-12 h-12 grid place-items-center rounded-full text-white shadow-[0_4px_12px_rgba(255,114,0,0.35)] transition
+          ${active ? 'bg-brand-600 ring-2 ring-brand-500/40 ring-offset-2 ring-offset-white' : 'bg-brand-500 group-hover:bg-brand-600'}`}
+      >
+        <IconGlyph kind={icon} />
+      </span>
+      <span className={`text-[11px] font-semibold tracking-wide transition ${active ? 'text-brand-500' : 'text-ink-700'}`}>
+        {label}
+      </span>
     </button>
   );
 }
@@ -132,6 +166,7 @@ function ChatView({ owner, visitor }: { owner: NexUser; visitor: NexUser }) {
   const [text, setText] = useState('');
   const [isPending, startTransition] = useTransition();
   const [presence, setPresence] = useState<'online' | 'offline' | 'unknown'>('unknown');
+  const [callCentreOpen, setCallCentreOpen] = useState(false);
   const scrollRef = useRef<HTMLDivElement | null>(null);
 
   const viewingOwnDestination = visitor.id === owner.id;
@@ -163,10 +198,11 @@ function ChatView({ owner, visitor }: { owner: NexUser; visitor: NexUser }) {
 
   const canSend = text.trim().length > 0 && !isPending && status !== 'blocked' && status !== 'declined' && !viewingOwnDestination;
 
-  function send() {
-    if (!canSend) return;
-    const body = text.trim();
-    setText('');
+  function send(bodyOverride?: string) {
+    const body = (bodyOverride ?? text).trim();
+    if (!body) return;
+    if (!bodyOverride && (!canSend)) return;
+    if (!bodyOverride) setText('');
     startTransition(async () => {
       const r = await fetch('/api/messages', {
         method: 'POST',
@@ -182,6 +218,11 @@ function ChatView({ owner, visitor }: { owner: NexUser; visitor: NexUser }) {
     });
   }
 
+  function sendCapturedPhoto(dataUrl: string) {
+    // Caption lets the renderer detect an inline-image message.
+    send(`[📷 photo]\n${dataUrl}`);
+  }
+
   const rimClass = owner.hideOnline ? 'rim-unknown' : presence === 'online' ? 'rim-online' : presence === 'offline' ? 'rim-offline' : 'rim-unknown';
 
   if (viewingOwnDestination) {
@@ -195,7 +236,7 @@ function ChatView({ owner, visitor }: { owner: NexUser; visitor: NexUser }) {
 
   return (
     <div className="flex-1 flex flex-col p-3 gap-3">
-      <div className={`flex-1 flex flex-col rounded-xl2 bg-ink-50 ${rimClass} min-h-[55vh]`}>
+      <div className={`relative flex-1 flex flex-col rounded-xl2 bg-ink-50 ${rimClass} min-h-[55vh] overflow-hidden`}>
         <div ref={scrollRef} className="flex-1 overflow-y-auto chat-scroll p-4 flex flex-col gap-2">
           {messages.length === 0 && (
             <div className="text-center text-xs text-ink-400 mt-4">
@@ -203,9 +244,7 @@ function ChatView({ owner, visitor }: { owner: NexUser; visitor: NexUser }) {
             </div>
           )}
           {messages.map((m) => (
-            <div key={m.id} className={`max-w-[80%] px-3 py-2 rounded-2xl text-sm ${m.mine ? 'self-end bg-brand-500 text-white' : 'self-start bg-white border border-ink-100'}`}>
-              {m.body}
-            </div>
+            <MessageBubble key={m.id} mine={m.mine} body={m.body} />
           ))}
           {status === 'pending' && messages.length > 0 && (
             <div className="self-center text-[11px] text-ink-400 mt-2">Waiting for {owner.displayName} to accept the request…</div>
@@ -214,6 +253,7 @@ function ChatView({ owner, visitor }: { owner: NexUser; visitor: NexUser }) {
           {status === 'blocked' && <div className="self-center text-[11px] text-off">You cannot message this person.</div>}
         </div>
         <div className="p-2 border-t border-ink-100 bg-white rounded-b-xl2 flex items-center gap-2">
+          <CallCentreTriggerButton onClick={() => setCallCentreOpen(true)} />
           <input
             value={text}
             onChange={(e) => setText(e.target.value)}
@@ -222,13 +262,19 @@ function ChatView({ owner, visitor }: { owner: NexUser; visitor: NexUser }) {
             className="flex-1 px-3 py-2 rounded-xl border border-ink-200 outline-none focus:border-brand-500"
           />
           <button
-            onClick={send}
+            onClick={() => send()}
             disabled={!canSend}
             className="px-4 py-2 rounded-xl bg-brand-500 text-white font-medium disabled:opacity-40"
           >
             Send
           </button>
         </div>
+        <CallCentre
+          open={callCentreOpen}
+          onClose={() => setCallCentreOpen(false)}
+          onCapture={sendCapturedPhoto}
+          peerName={owner.displayName}
+        />
       </div>
       <div className="text-[11px] text-ink-400 text-center">
         You are <span className="font-mono">{visitor.nexId}</span> · {visitor.state === 'guest' ? 'NEX Guest' : visitor.displayName}
@@ -244,35 +290,349 @@ function ChatView({ owner, visitor }: { owner: NexUser; visitor: NexUser }) {
 }
 
 // ---------------------------------------------------------------------------
-// Shop / Profile / About / Location views
+// MessageBubble — renders inline photo attachments captured by CallCentre,
+// otherwise plain text. Photo messages start with "[📷 photo]\n<dataUrl>".
 // ---------------------------------------------------------------------------
-function ShopView({ products, currency, owner, visitor }: { products: Product[]; currency: string; owner: NexUser; visitor: NexUser }) {
-  if (products.length === 0) {
-    return <div className="p-6 text-sm text-ink-400">{owner.displayName} hasn&apos;t published any products yet.</div>;
+function MessageBubble({ mine, body }: { mine: boolean; body: string }) {
+  const photoPrefix = '[📷 photo]\n';
+  if (body.startsWith(photoPrefix)) {
+    const dataUrl = body.slice(photoPrefix.length);
+    if (dataUrl.startsWith('data:image/')) {
+      return (
+        <div className={`max-w-[80%] rounded-2xl overflow-hidden ${mine ? 'self-end' : 'self-start'}`}>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={dataUrl} alt="Shared photo" className="block w-full h-auto" />
+        </div>
+      );
+    }
+  }
+  if (body.startsWith('[QUOTE_REQUEST]')) {
+    return <QuoteRequestCard mine={mine} body={body} />;
   }
   return (
-    <div className="p-3 grid grid-cols-2 gap-3">
-      {products.map((p) => (
-        <ProductCard key={p.id} product={p} currency={currency} ownerUserId={owner.id} visitorUserId={visitor.id} />
-      ))}
+    <div className={`max-w-[80%] px-3 py-2 rounded-2xl text-sm whitespace-pre-wrap ${mine ? 'self-end bg-brand-500 text-white' : 'self-start bg-white border border-ink-100'}`}>
+      {body}
     </div>
   );
 }
 
-function ProductCard({ product, currency, ownerUserId, visitorUserId }: { product: Product; currency: string; ownerUserId: string; visitorUserId: string }) {
-  const price = (product.priceMinor / 100).toFixed(2);
-  const sym = currency === 'GBP' ? '£' : currency === 'USD' ? '$' : currency === 'EUR' ? '€' : '';
-  async function enquire() {
-    const body = `Hi, I'd like to ask about: ${product.name}`;
-    await fetch('/api/messages', {
-      method: 'POST', headers: { 'content-type': 'application/json' }, credentials: 'include',
-      body: JSON.stringify({ ownerUserId, body }),
-    });
-    alert('Message sent. The seller will see it in their inbox.');
+/**
+ * Structured quote-request card. The chat message always carries both a
+ * machine-parseable [QUOTE_REQUEST]{json} header on line 1 and a human-readable
+ * body below — if the JSON header is malformed we fall back to the plain text.
+ */
+export function QuoteRequestCard({ mine, body }: { mine: boolean; body: string }) {
+  const firstNewline = body.indexOf('\n');
+  const header = firstNewline === -1 ? body : body.slice(0, firstNewline);
+  const rest = firstNewline === -1 ? '' : body.slice(firstNewline + 1);
+  const jsonPart = header.slice('[QUOTE_REQUEST]'.length).trim();
+  let reference = '';
+  try {
+    const obj = JSON.parse(jsonPart) as { reference?: string };
+    reference = obj.reference ?? '';
+  } catch {
+    // Malformed header — show as plain message instead of a broken card.
+    return (
+      <div className={`max-w-[80%] px-3 py-2 rounded-2xl text-sm whitespace-pre-wrap ${mine ? 'self-end bg-brand-500 text-white' : 'self-start bg-white border border-ink-100'}`}>
+        {rest || body}
+      </div>
+    );
   }
-  const viewingOwn = visitorUserId === ownerUserId;
   return (
-    <div className="rounded-xl bg-white border border-ink-100 overflow-hidden flex flex-col">
+    <div className={`max-w-[85%] rounded-2xl overflow-hidden border ${mine ? 'self-end border-brand-500/40 bg-brand-500/5' : 'self-start border-ink-200 bg-white'}`}>
+      <div className={`px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wide ${mine ? 'bg-brand-500 text-white' : 'bg-ink-50 text-ink-700'}`}>
+        Quote request {reference && <span className="font-mono normal-case tracking-normal ml-1">· {reference}</span>}
+      </div>
+      <pre className="px-3 py-2 text-xs font-sans text-ink-700 whitespace-pre-wrap break-words m-0">{rest}</pre>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Shop / Profile / About / Location views
+// ---------------------------------------------------------------------------
+// ---------------------------------------------------------------------------
+// Shop view — list ↔ detail ↔ basket ↔ quote-form ↔ review ↔ confirmation.
+// All sub-views live inside the same container so the user never loses state
+// on back-and-forth navigation. Prices shown in the product's currency.
+// ---------------------------------------------------------------------------
+type ShopScreen = 'list' | 'detail' | 'basket' | 'form' | 'review' | 'confirm';
+
+interface HydratedLine {
+  itemId: string;
+  productId: string;
+  variantId: string | null;
+  qty: number;
+  name: string;
+  variantLabel: string | null;
+  unitPriceMinor: number;
+  currency: string;
+  lineSubtotalMinor: number;
+  image: string | null;
+  sku: string | null;
+  available: boolean;
+}
+
+interface HydratedBasket {
+  lines: HydratedLine[];
+  subtotalMinor: number;
+  currency: string | null;
+  mixedCurrency: boolean;
+}
+
+function currencySymbol(c: string | null | undefined): string {
+  if (c === 'GBP') return '£';
+  if (c === 'USD') return '$';
+  if (c === 'EUR') return '€';
+  if (c === 'IDR') return 'Rp ';
+  return '';
+}
+function fmtPriceMinor(minor: number, c: string | null | undefined): string {
+  const sym = currencySymbol(c);
+  return `${sym}${(minor / 100).toFixed(2)}${c ? ` ${c}` : ''}`;
+}
+function emptyDraft(prefill: SavedQuoteDetails | null | undefined): QuoteDraft {
+  return {
+    fullName: prefill?.fullName ?? '',
+    email: prefill?.email ?? '',
+    phone: prefill?.phone ?? '',
+    street: prefill?.address.street ?? '',
+    city: prefill?.address.city ?? '',
+    region: prefill?.address.region ?? '',
+    postcode: prefill?.address.postcode ?? '',
+    country: prefill?.address.country ?? '',
+    customerMessage: '',
+  };
+}
+
+interface QuoteDraft {
+  fullName: string;
+  email: string;
+  phone: string;
+  street: string;
+  city: string;
+  region: string;
+  postcode: string;
+  country: string;
+  customerMessage: string;
+}
+
+function ShopView({ products, currency, owner, visitor }: { products: Product[]; currency: string; owner: NexUser; visitor: NexUser }) {
+  const [screen, setScreen] = useState<ShopScreen>('list');
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [basket, setBasket] = useState<HydratedBasket | null>(null);
+  const [draft, setDraft] = useState<QuoteDraft>(() => emptyDraft(visitor.savedQuoteDetails));
+  const [idempotencyKey, setIdempotencyKey] = useState<string>('');
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [confirmedQuote, setConfirmedQuote] = useState<QuoteRequest | null>(null);
+
+  const viewingOwn = visitor.id === owner.id;
+  const selected = useMemo(() => products.find((p) => p.id === selectedId) ?? null, [products, selectedId]);
+  const lineCount = basket?.lines.reduce((a, l) => a + l.qty, 0) ?? 0;
+
+  // Fetch basket on mount. Guests + claimed both have baskets (keyed by session).
+  useEffect(() => {
+    if (viewingOwn) return;
+    (async () => {
+      const r = await fetch(`/api/basket/${owner.id}`, { credentials: 'include' });
+      if (r.ok) {
+        const d = await r.json() as { hydrated: HydratedBasket };
+        setBasket(d.hydrated);
+      }
+    })();
+  }, [owner.id, viewingOwn]);
+
+  async function refreshBasket() {
+    const r = await fetch(`/api/basket/${owner.id}`, { credentials: 'include' });
+    if (r.ok) {
+      const d = await r.json() as { hydrated: HydratedBasket };
+      setBasket(d.hydrated);
+    }
+  }
+
+  function openDetail(productId: string) {
+    setSelectedId(productId);
+    setScreen('detail');
+  }
+
+  function openBasket() {
+    setScreen('basket');
+  }
+
+  function openForm() {
+    // Fresh idempotency key per form session — lets client retry safely.
+    const uuid =
+      typeof crypto !== 'undefined' && 'randomUUID' in crypto
+        ? crypto.randomUUID()
+        : `k-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+    setIdempotencyKey(uuid);
+    setSubmitError(null);
+    setDraft(emptyDraft(visitor.savedQuoteDetails));
+    setScreen('form');
+  }
+
+  if (viewingOwn) {
+    return (
+      <div className="p-6 text-sm text-ink-400">
+        This is your own NEX destination. The shop/basket flow is for visitors.
+      </div>
+    );
+  }
+
+  if (products.length === 0 && screen === 'list') {
+    return <div className="p-6 text-sm text-ink-400">{owner.displayName} hasn&apos;t published any products yet.</div>;
+  }
+
+  // --- LIST --------------------------------------------------------------
+  if (screen === 'list') {
+    return (
+      <div className="flex flex-col">
+        <BasketPill count={lineCount} subtotal={basket && !basket.mixedCurrency ? fmtPriceMinor(basket.subtotalMinor, basket.currency) : null} onClick={openBasket} />
+        <div className="p-3 grid grid-cols-2 gap-3">
+          {products.map((p) => (
+            <ProductCard key={p.id} product={p} currency={currency} onOpen={() => openDetail(p.id)} />
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  // --- DETAIL ------------------------------------------------------------
+  if (screen === 'detail' && selected) {
+    return (
+      <ProductDetail
+        product={selected}
+        ownerUserId={owner.id}
+        onBack={() => setScreen('list')}
+        onAdded={async () => { await refreshBasket(); setScreen('basket'); }}
+      />
+    );
+  }
+
+  // --- BASKET ------------------------------------------------------------
+  if (screen === 'basket') {
+    return (
+      <BasketScreen
+        basket={basket}
+        ownerUserId={owner.id}
+        onBack={() => setScreen('list')}
+        onChanged={refreshBasket}
+        onRequestQuote={openForm}
+      />
+    );
+  }
+
+  // --- QUOTE FORM --------------------------------------------------------
+  if (screen === 'form') {
+    return (
+      <QuoteForm
+        draft={draft}
+        setDraft={setDraft}
+        basket={basket}
+        onBack={() => setScreen('basket')}
+        onNext={() => setScreen('review')}
+      />
+    );
+  }
+
+  // --- REVIEW ------------------------------------------------------------
+  if (screen === 'review') {
+    return (
+      <ReviewScreen
+        draft={draft}
+        basket={basket}
+        submitting={submitting}
+        submitError={submitError}
+        onBack={() => setScreen('form')}
+        onSubmit={async () => {
+          setSubmitting(true);
+          setSubmitError(null);
+          try {
+            const r = await fetch('/api/quotes', {
+              method: 'POST',
+              headers: { 'content-type': 'application/json' },
+              credentials: 'include',
+              body: JSON.stringify({
+                ownerUserId: owner.id,
+                idempotencyKey,
+                customerMessage: draft.customerMessage.trim() || null,
+                customer: {
+                  fullName: draft.fullName.trim(),
+                  email: draft.email.trim(),
+                  phone: draft.phone.trim(),
+                  address: {
+                    street: draft.street.trim(),
+                    city: draft.city.trim(),
+                    region: draft.region.trim() || null,
+                    postcode: draft.postcode.trim() || null,
+                    country: draft.country.trim(),
+                  },
+                },
+              }),
+            });
+            if (!r.ok) {
+              const err = (await r.json().catch(() => null)) as { error?: string } | null;
+              setSubmitError(err?.error ?? `HTTP ${r.status}`);
+              return;
+            }
+            const data = (await r.json()) as { quote: QuoteRequest };
+            setConfirmedQuote(data.quote);
+            await refreshBasket();
+            setScreen('confirm');
+          } catch (e) {
+            setSubmitError(e instanceof Error ? e.message : 'network_error');
+          } finally {
+            setSubmitting(false);
+          }
+        }}
+      />
+    );
+  }
+
+  // --- CONFIRMATION ------------------------------------------------------
+  if (screen === 'confirm' && confirmedQuote) {
+    return (
+      <ConfirmationScreen
+        quote={confirmedQuote}
+        ownerName={owner.displayName}
+        onBackToShop={() => {
+          setConfirmedQuote(null);
+          setScreen('list');
+        }}
+      />
+    );
+  }
+
+  return null;
+}
+
+function BasketPill({ count, subtotal, onClick }: { count: number; subtotal: string | null; onClick: () => void }) {
+  if (count === 0) return null;
+  return (
+    <button
+      onClick={onClick}
+      className="mx-3 mt-3 flex items-center justify-between rounded-xl bg-brand-500 text-white px-3 py-2 shadow-soft"
+    >
+      <div className="flex items-center gap-2 text-sm font-medium">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M6 2l-2 5v13a2 2 0 002 2h12a2 2 0 002-2V7l-2-5z" />
+          <path d="M4 7h16" />
+          <path d="M9 11a3 3 0 006 0" />
+        </svg>
+        <span>Basket · {count} item{count === 1 ? '' : 's'}</span>
+      </div>
+      {subtotal && <span className="font-semibold text-sm">{subtotal}</span>}
+    </button>
+  );
+}
+
+function ProductCard({ product, currency, onOpen }: { product: Product; currency: string; onOpen: () => void }) {
+  const price = (product.priceMinor / 100).toFixed(2);
+  const sym = currencySymbol(product.currency);
+  const variants = product.variants ?? [];
+  return (
+    <button onClick={onOpen} className="text-left rounded-xl bg-white border border-ink-100 overflow-hidden flex flex-col hover:border-brand-500/60 transition">
       <div className="aspect-square bg-ink-50 grid place-items-center text-ink-200 text-xs">
         {product.images[0] ? (
           // eslint-disable-next-line @next/next/no-img-element
@@ -287,15 +647,437 @@ function ProductCard({ product, currency, ownerUserId, visitorUserId }: { produc
         <div className="mt-auto flex items-center justify-between pt-1">
           <div className="font-semibold text-sm">
             {sym}{price}
-            <span className="text-[10px] text-ink-300 ml-1">{product.currency === currency ? '' : `· paid in ${product.currency}`}</span>
+            <span className="text-[10px] text-ink-300 ml-1">{product.currency === currency ? '' : product.currency}</span>
           </div>
-          {!viewingOwn && (
-            <button onClick={enquire} className="text-xs rounded-md bg-brand-500 text-white px-2 py-1">
-              Ask
-            </button>
-          )}
+          {variants.length > 0 && <span className="text-[10px] text-ink-400">{variants.length} options</span>}
         </div>
       </div>
+    </button>
+  );
+}
+
+function ProductDetail({
+  product,
+  ownerUserId,
+  onBack,
+  onAdded,
+}: {
+  product: Product;
+  ownerUserId: string;
+  onBack: () => void;
+  onAdded: () => void | Promise<void>;
+}) {
+  const variants = product.variants ?? [];
+  const [variantId, setVariantId] = useState<string | null>(variants.length > 0 ? (variants[0]?.id ?? null) : null);
+  const [qty, setQty] = useState(1);
+  const [adding, setAdding] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const selectedVariant: ProductVariant | null = useMemo(() => {
+    if (!variantId) return null;
+    return variants.find((v) => v.id === variantId) ?? null;
+  }, [variants, variantId]);
+
+  // Mirror server-side resolveUnitPrice() for the price display — the server
+  // still re-resolves on add/quote submit, so this is just UI.
+  const unitMinor = selectedVariant?.priceMinor ?? product.priceMinor;
+  const image = selectedVariant?.image ?? product.images[0] ?? null;
+  const sku = selectedVariant?.sku ?? product.sku ?? null;
+
+  async function add() {
+    setAdding(true);
+    setError(null);
+    try {
+      const r = await fetch(`/api/basket/${ownerUserId}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ productId: product.id, variantId, qty }),
+      });
+      if (!r.ok) {
+        const err = (await r.json().catch(() => null)) as { error?: string } | null;
+        setError(err?.error ?? `HTTP ${r.status}`);
+        return;
+      }
+      await onAdded();
+    } finally {
+      setAdding(false);
+    }
+  }
+
+  return (
+    <div className="flex flex-col">
+      <div className="px-3 pt-3">
+        <button onClick={onBack} className="text-xs text-ink-400 hover:text-ink-700">← Back to shop</button>
+      </div>
+      <div className="p-3 flex flex-col gap-3">
+        <div className="aspect-square bg-ink-50 rounded-xl overflow-hidden grid place-items-center text-ink-200 text-xs">
+          {image ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={image} alt={product.name} className="w-full h-full object-cover" />
+          ) : (
+            <span>no image</span>
+          )}
+        </div>
+        <div>
+          <h2 className="text-lg font-semibold text-ink-900">{product.name}</h2>
+          <div className="mt-0.5 text-sm">
+            <span className="font-semibold">{fmtPriceMinor(unitMinor, product.currency)}</span>
+            {product.condition && <span className="ml-2 text-xs text-ink-400">· {product.condition}</span>}
+            {sku && <span className="ml-2 text-[11px] text-ink-400 font-mono">· {sku}</span>}
+          </div>
+          <p className="mt-2 text-sm text-ink-700 whitespace-pre-wrap">{product.description}</p>
+        </div>
+
+        {product.specifications && product.specifications.length > 0 && (
+          <div className="rounded-xl border border-ink-100 divide-y divide-ink-100 text-sm">
+            {product.specifications.map((s, i) => (
+              <div key={i} className="flex justify-between px-3 py-1.5">
+                <span className="text-ink-400">{s.label}</span>
+                <span className="text-ink-900">{s.value}</span>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {variants.length > 0 && (
+          <div>
+            <div className="text-xs font-semibold uppercase tracking-wide text-ink-400 mb-1">Options</div>
+            <div className="flex flex-wrap gap-2">
+              {variants.map((v) => {
+                const selected = v.id === variantId;
+                return (
+                  <button
+                    key={v.id}
+                    onClick={() => setVariantId(v.id)}
+                    className={`text-xs rounded-full px-3 py-1 border transition ${selected ? 'bg-brand-500 text-white border-brand-500' : 'bg-white text-ink-700 border-ink-200 hover:border-brand-500/50'}`}
+                  >
+                    {v.label}
+                  </button>
+                );
+              })}
+            </div>
+            {selectedVariant && selectedVariant.attributes.length > 0 && (
+              <div className="mt-2 text-xs text-ink-400">
+                {selectedVariant.attributes.map((a, i) => (
+                  <span key={i} className="mr-3"><span className="text-ink-400">{a.name}:</span> <span className="text-ink-700">{a.value}</span></span>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        <div className="flex items-center gap-3">
+          <div className="text-xs font-semibold uppercase tracking-wide text-ink-400">Qty</div>
+          <div className="inline-flex items-center rounded-lg border border-ink-200">
+            <button onClick={() => setQty((q) => Math.max(1, q - 1))} className="px-3 py-1 text-ink-700">–</button>
+            <div className="min-w-[2.5rem] text-center text-sm">{qty}</div>
+            <button onClick={() => setQty((q) => Math.min(999, q + 1))} className="px-3 py-1 text-ink-700">+</button>
+          </div>
+        </div>
+
+        {error && <div className="text-xs text-off">Couldn&apos;t add to basket: {error}</div>}
+
+        <button
+          onClick={add}
+          disabled={adding}
+          className="rounded-xl bg-brand-500 text-white font-medium py-3 disabled:opacity-40"
+        >
+          {adding ? 'Adding…' : 'Add to basket'}
+        </button>
+        <button onClick={onBack} className="rounded-xl border border-ink-200 py-2 text-sm">Continue shopping</button>
+      </div>
+    </div>
+  );
+}
+
+function BasketScreen({
+  basket,
+  ownerUserId,
+  onBack,
+  onChanged,
+  onRequestQuote,
+}: {
+  basket: HydratedBasket | null;
+  ownerUserId: string;
+  onBack: () => void;
+  onChanged: () => void | Promise<void>;
+  onRequestQuote: () => void;
+}) {
+  async function updateQty(itemId: string, qty: number) {
+    if (qty <= 0) {
+      await fetch(`/api/basket/${ownerUserId}?itemId=${encodeURIComponent(itemId)}`, { method: 'DELETE', credentials: 'include' });
+    } else {
+      await fetch(`/api/basket/${ownerUserId}`, {
+        method: 'PATCH',
+        headers: { 'content-type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ itemId, qty }),
+      });
+    }
+    await onChanged();
+  }
+
+  async function removeLine(itemId: string) {
+    await fetch(`/api/basket/${ownerUserId}?itemId=${encodeURIComponent(itemId)}`, { method: 'DELETE', credentials: 'include' });
+    await onChanged();
+  }
+
+  const empty = !basket || basket.lines.length === 0;
+  const hasUnavailable = basket?.lines.some((l) => !l.available) ?? false;
+  const mixed = basket?.mixedCurrency ?? false;
+  const canRequest = !empty && !hasUnavailable && !mixed;
+
+  return (
+    <div className="flex flex-col">
+      <div className="px-3 pt-3 flex items-center justify-between">
+        <button onClick={onBack} className="text-xs text-ink-400 hover:text-ink-700">← Continue shopping</button>
+        <h2 className="text-sm font-semibold">Basket</h2>
+      </div>
+      <div className="p-3 flex flex-col gap-3">
+        {empty && <div className="text-sm text-ink-400 py-8 text-center">Your basket is empty.</div>}
+        {!empty && basket!.lines.map((l) => (
+          <div key={l.itemId} className="flex gap-3 rounded-xl border border-ink-100 p-2 bg-white">
+            <div className="w-16 h-16 bg-ink-50 rounded-lg overflow-hidden grid place-items-center text-ink-200 text-[10px]">
+              {l.image ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={l.image} alt={l.name} className="w-full h-full object-cover" />
+              ) : (
+                <span>no image</span>
+              )}
+            </div>
+            <div className="flex-1 min-w-0">
+              <div className="text-sm font-medium truncate">{l.name}</div>
+              {l.variantLabel && <div className="text-[11px] text-ink-400">{l.variantLabel}</div>}
+              {!l.available && <div className="text-[11px] text-off">No longer available — remove to continue.</div>}
+              <div className="flex items-center justify-between mt-1">
+                <div className="inline-flex items-center rounded-md border border-ink-200 text-xs">
+                  <button onClick={() => updateQty(l.itemId, l.qty - 1)} className="px-2 py-0.5">–</button>
+                  <div className="min-w-[1.75rem] text-center">{l.qty}</div>
+                  <button onClick={() => updateQty(l.itemId, l.qty + 1)} className="px-2 py-0.5">+</button>
+                </div>
+                <div className="text-sm font-semibold">{l.available ? fmtPriceMinor(l.lineSubtotalMinor, l.currency) : '—'}</div>
+              </div>
+              <button onClick={() => removeLine(l.itemId)} className="mt-1 text-[11px] text-ink-400 hover:text-off">Remove</button>
+            </div>
+          </div>
+        ))}
+
+        {!empty && (
+          <>
+            {mixed && (
+              <div className="rounded-lg bg-off/10 border border-off/30 text-off text-xs p-2">
+                Your basket mixes currencies. Please remove items so a single currency is used before requesting a quote.
+              </div>
+            )}
+            {hasUnavailable && (
+              <div className="rounded-lg bg-off/10 border border-off/30 text-off text-xs p-2">
+                One or more lines are no longer available. Remove them to continue.
+              </div>
+            )}
+            {!mixed && basket!.currency && (
+              <div className="flex justify-between text-sm pt-1 border-t border-ink-100">
+                <span className="text-ink-400">Subtotal</span>
+                <span className="font-semibold">{fmtPriceMinor(basket!.subtotalMinor, basket!.currency)}</span>
+              </div>
+            )}
+            <div className="text-[11px] text-ink-400">
+              Delivery is confirmed by {`the business`} directly in chat — this is a quote request, not a payment.
+            </div>
+            <button
+              onClick={onRequestQuote}
+              disabled={!canRequest}
+              className="rounded-xl bg-brand-500 text-white font-medium py-3 disabled:opacity-40"
+            >
+              Request a quote
+            </button>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+const EMAIL_RX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const PHONE_RX = /^\+?[0-9 ()\-.]{6,}$/;
+
+function validateDraft(d: QuoteDraft): Partial<Record<keyof QuoteDraft, string>> {
+  const errs: Partial<Record<keyof QuoteDraft, string>> = {};
+  if (d.fullName.trim().length < 1) errs.fullName = 'Required';
+  if (!EMAIL_RX.test(d.email.trim())) errs.email = 'Enter a valid email';
+  const digits = d.phone.replace(/\D/g, '');
+  if (!PHONE_RX.test(d.phone.trim()) || digits.length < 6) errs.phone = 'Enter a valid phone number';
+  if (d.street.trim().length < 1) errs.street = 'Required';
+  if (d.city.trim().length < 1) errs.city = 'Required';
+  if (d.country.trim().length < 1) errs.country = 'Required';
+  if (d.customerMessage.length > 2000) errs.customerMessage = 'Max 2000 chars';
+  return errs;
+}
+
+function QuoteForm({
+  draft,
+  setDraft,
+  basket,
+  onBack,
+  onNext,
+}: {
+  draft: QuoteDraft;
+  setDraft: (next: QuoteDraft) => void;
+  basket: HydratedBasket | null;
+  onBack: () => void;
+  onNext: () => void;
+}) {
+  const [touched, setTouched] = useState<Record<string, boolean>>({});
+  const errs = validateDraft(draft);
+  const canContinue = Object.keys(errs).length === 0 && basket && basket.lines.length > 0 && !basket.mixedCurrency;
+
+  function field<K extends keyof QuoteDraft>(name: K, label: string, type: 'text' | 'email' | 'tel' | 'textarea' = 'text', required = true) {
+    const id = `qf-${String(name)}`;
+    const err = touched[name] ? errs[name] : undefined;
+    const common = {
+      id,
+      value: draft[name],
+      onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setDraft({ ...draft, [name]: e.target.value }),
+      onBlur: () => setTouched((t) => ({ ...t, [name]: true })),
+      className: `w-full px-3 py-2 rounded-lg border bg-white outline-none text-sm ${err ? 'border-off' : 'border-ink-200 focus:border-brand-500'}`,
+    };
+    return (
+      <label htmlFor={id} className="block">
+        <div className="text-[11px] font-semibold uppercase tracking-wide text-ink-400 mb-0.5">
+          {label}{required && <span className="text-off"> *</span>}
+        </div>
+        {type === 'textarea' ? (
+          <textarea {...common} rows={4} />
+        ) : (
+          <input {...common} type={type} />
+        )}
+        {err && <div className="mt-0.5 text-[11px] text-off">{err}</div>}
+      </label>
+    );
+  }
+
+  return (
+    <div className="flex flex-col">
+      <div className="px-3 pt-3 flex items-center justify-between">
+        <button onClick={onBack} className="text-xs text-ink-400 hover:text-ink-700">← Back to basket</button>
+        <h2 className="text-sm font-semibold">Your details</h2>
+      </div>
+      <div className="p-3 flex flex-col gap-3">
+        {field('fullName', 'Full name')}
+        {field('email', 'Email', 'email')}
+        {field('phone', 'Phone', 'tel')}
+        {field('street', 'Street address')}
+        {field('city', 'City')}
+        <div className="grid grid-cols-2 gap-3">
+          {field('region', 'Region / state', 'text', false)}
+          {field('postcode', 'Postcode', 'text', false)}
+        </div>
+        {field('country', 'Country')}
+        {field('customerMessage', 'Message (optional)', 'textarea', false)}
+
+        <button
+          onClick={() => {
+            // Touch all fields so errors appear if user clicks early.
+            setTouched({ fullName: true, email: true, phone: true, street: true, city: true, country: true, customerMessage: true });
+            if (canContinue) onNext();
+          }}
+          className="rounded-xl bg-brand-500 text-white font-medium py-3 disabled:opacity-40"
+          disabled={!basket || basket.lines.length === 0 || (basket?.mixedCurrency ?? false)}
+        >
+          Review request
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function ReviewScreen({
+  draft,
+  basket,
+  submitting,
+  submitError,
+  onBack,
+  onSubmit,
+}: {
+  draft: QuoteDraft;
+  basket: HydratedBasket | null;
+  submitting: boolean;
+  submitError: string | null;
+  onBack: () => void;
+  onSubmit: () => void;
+}) {
+  return (
+    <div className="flex flex-col">
+      <div className="px-3 pt-3 flex items-center justify-between">
+        <button onClick={onBack} className="text-xs text-ink-400 hover:text-ink-700">← Edit details</button>
+        <h2 className="text-sm font-semibold">Review</h2>
+      </div>
+      <div className="p-3 flex flex-col gap-3 text-sm">
+        <div className="rounded-xl border border-ink-100 p-3">
+          <div className="text-[11px] font-semibold uppercase tracking-wide text-ink-400 mb-1">Customer</div>
+          <div>{draft.fullName}</div>
+          <div className="text-ink-700">{draft.email} · {draft.phone}</div>
+          <div className="text-ink-700">
+            {draft.street}, {draft.city}
+            {draft.region ? `, ${draft.region}` : ''}
+            {draft.postcode ? ` ${draft.postcode}` : ''}, {draft.country}
+          </div>
+        </div>
+        <div className="rounded-xl border border-ink-100 p-3">
+          <div className="text-[11px] font-semibold uppercase tracking-wide text-ink-400 mb-1">Items</div>
+          {basket?.lines.map((l) => (
+            <div key={l.itemId} className="flex justify-between py-0.5">
+              <span className="text-ink-700 truncate pr-2">
+                {l.qty} × {l.name}
+                {l.variantLabel ? ` — ${l.variantLabel}` : ''}
+              </span>
+              <span className="whitespace-nowrap">{l.available ? fmtPriceMinor(l.lineSubtotalMinor, l.currency) : '—'}</span>
+            </div>
+          ))}
+          {basket && !basket.mixedCurrency && (
+            <div className="flex justify-between pt-2 mt-2 border-t border-ink-100 font-semibold">
+              <span>Subtotal</span>
+              <span>{fmtPriceMinor(basket.subtotalMinor, basket.currency)}</span>
+            </div>
+          )}
+        </div>
+        {draft.customerMessage && (
+          <div className="rounded-xl border border-ink-100 p-3">
+            <div className="text-[11px] font-semibold uppercase tracking-wide text-ink-400 mb-1">Message</div>
+            <div className="whitespace-pre-wrap">{draft.customerMessage}</div>
+          </div>
+        )}
+        <div className="text-[11px] text-ink-400">
+          Submitting sends the request as a message in your chat with the business. There is no payment.
+        </div>
+        {submitError && <div className="text-xs text-off">Couldn&apos;t submit: {submitError}</div>}
+        <button
+          onClick={onSubmit}
+          disabled={submitting}
+          className="rounded-xl bg-brand-500 text-white font-medium py-3 disabled:opacity-40"
+        >
+          {submitting ? 'Submitting…' : 'Submit quote request'}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function ConfirmationScreen({ quote, ownerName, onBackToShop }: { quote: QuoteRequest; ownerName: string; onBackToShop: () => void }) {
+  return (
+    <div className="p-6 flex flex-col items-center text-center gap-3">
+      <div className="w-12 h-12 rounded-full bg-brand-500/15 text-brand-500 grid place-items-center">
+        <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+          <polyline points="20 6 9 17 4 12" />
+        </svg>
+      </div>
+      <div>
+        <h2 className="text-lg font-semibold">Request sent</h2>
+        <p className="text-sm text-ink-400 mt-1">
+          Your quote request <span className="font-mono text-ink-700">{quote.reference}</span> was delivered to {ownerName}&apos;s chat. They&apos;ll reply there.
+        </p>
+      </div>
+      <button onClick={onBackToShop} className="mt-2 rounded-xl border border-ink-200 px-4 py-2 text-sm">Back to shop</button>
     </div>
   );
 }
@@ -340,9 +1122,14 @@ function LocationView({ owner }: { owner: NexUser }) {
   );
 }
 
-function BurgerMenu({ shareUrl, owner, visitor, onClose }: { shareUrl: string; owner: NexUser; visitor: NexUser; onClose: () => void }) {
+function BurgerMenu({ owner, visitor, onClose }: { owner: NexUser; visitor: NexUser; onClose: () => void }) {
+  // Computed at click-time so this never participates in SSR/hydration.
+  function getShareUrl() {
+    return `${window.location.origin}/${owner.slug}`;
+  }
   async function copyShare() {
-    try { await navigator.clipboard.writeText(shareUrl); alert('Link copied'); } catch { alert(shareUrl); }
+    const url = getShareUrl();
+    try { await navigator.clipboard.writeText(url); alert('Link copied'); } catch { alert(url); }
     onClose();
   }
   function addToHomeScreen() {
@@ -350,7 +1137,7 @@ function BurgerMenu({ shareUrl, owner, visitor, onClose }: { shareUrl: string; o
       'To add this NEX destination to your home screen:\n\n' +
       '· iOS Safari: Share → Add to Home Screen\n' +
       '· Android Chrome: Menu → Install app / Add to Home screen\n\n' +
-      'The shortcut will open ' + shareUrl + ' directly.'
+      'The shortcut will open ' + getShareUrl() + ' directly.'
     );
     onClose();
   }

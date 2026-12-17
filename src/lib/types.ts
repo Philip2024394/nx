@@ -1,7 +1,14 @@
 // NEX domain types. One coherent identity architecture across three states.
 
-/** Three identity states — one coherent system, not three unrelated accounts. */
-export type IdentityState = 'guest' | 'claimed' | 'business';
+/**
+ * Identity lifecycle:
+ *   guest    → just-minted browser cookie, no persistent identity
+ *   claimed  → chose a handle, has a slug and displayName they own
+ *   deleted  → user removed their account. Row is retained in an
+ *              anonymised form so other people's conversation history
+ *              continues to render. PII fields cleared; slug released.
+ */
+export type IdentityState = 'guest' | 'claimed' | 'deleted';
 
 /** Core user — covers all three states. A claimed user may own a shop. */
 export interface NexUser {
@@ -15,6 +22,14 @@ export interface NexUser {
   displayName: string;
   /** ISO 3166-1 alpha-2, e.g. 'GB', 'ID'. */
   country: string | null;
+  /**
+   * Phone number as the user entered it, WITHOUT the country dial code.
+   * The dial code is derived at render time from `country`. Storing the
+   * raw digits lets the dial prefix change when the user changes country
+   * without ever mutating what they typed. Optional on legacy records
+   * from before the field was introduced.
+   */
+  phone?: string | null;
   /** Display currency preference, independent of country. */
   currencyPref: Currency;
   profileImage: string | null;
@@ -27,6 +42,69 @@ export interface NexUser {
   lastSeenAt: string;
   /** Present only when the guest claims — remembers original NG-id. */
   guestLineageNexId?: string;
+  /**
+   * Last-used customer details for quote requests. Prefilled on the
+   * Request-a-Quote form when a claimed user returns. Never surfaced
+   * publicly. Null for guests / first-time submitters.
+   */
+  savedQuoteDetails?: SavedQuoteDetails | null;
+  /**
+   * Saved contacts — other NEX users this user has deliberately added.
+   * Stored as a simple list of refs + timestamps, not an invitation/graph
+   * system. Guests can own contacts too (ephemeral until they claim).
+   */
+  contacts?: ContactLink[];
+}
+
+/**
+ * Legacy Stage-1 saved pointer. Retained on the user record only for
+ * forward-compatible JSON loading — new code reads/writes through the
+ * top-level ContactInvitation collection and treats this field as
+ * read-only history.
+ */
+export interface ContactLink {
+  userId: string;
+  addedAt: string;
+}
+
+/**
+ * A mutual-consent contact relationship between two NEX users.
+ *
+ * Model:
+ *  - requester adds recipient → record created with status 'pending'
+ *  - recipient accepts → status flips to 'accepted', acceptedAt set
+ *  - recipient declines → record deleted (allows later re-send)
+ *  - either party removes an accepted contact → record deleted
+ *
+ * Direction is preserved so the UI can distinguish "awaiting their reply"
+ * from "they want to connect". `cancel` by the requester is just a delete
+ * of a pending record.
+ */
+export type ContactInvitationStatus = 'pending' | 'accepted';
+
+export interface ContactInvitation {
+  id: string;
+  requesterUserId: string;
+  recipientUserId: string;
+  status: ContactInvitationStatus;
+  createdAt: string;
+  acceptedAt?: string | null;
+}
+
+/** Customer contact snapshot persisted on the user record for prefill only. */
+export interface SavedQuoteDetails {
+  fullName: string;
+  email: string;
+  phone: string;
+  address: QuoteAddress;
+}
+
+export interface QuoteAddress {
+  street: string;
+  city: string;
+  region: string | null;
+  postcode: string | null;
+  country: string;
 }
 
 export type Currency = 'GBP' | 'USD' | 'IDR' | 'EUR';
@@ -60,12 +138,115 @@ export interface Product {
   shopUserId: string;
   name: string;
   description: string;
-  priceMinor: number;      // smallest unit of currency
+  priceMinor: number;      // smallest unit of currency; variants may override
   currency: Currency;
-  images: string[];        // URLs or blob-store keys
+  images: string[];        // URLs or blob-store keys; variants may override images[0]
   published: boolean;
+  /** Seller SKU / product reference. Optional. */
+  sku?: string | null;
+  /** Product condition. Only shown when supplied. */
+  condition?: 'new' | 'used' | 'refurbished' | null;
+  /** Free-form spec rows — only displayed when the business configures them. */
+  specifications?: ProductSpec[];
+  /** Variants (colour/size/material/model/style/etc). Empty/absent → no picker. */
+  variants?: ProductVariant[];
   createdAt: string;
   updatedAt: string;
+}
+
+export interface ProductSpec {
+  label: string;
+  value: string;
+}
+
+/**
+ * Product variant — owner-defined option row. attributes are the
+ * dimensions (e.g. [{name:'Colour',value:'Oak'},{name:'Size',value:'L'}]).
+ * Optional priceMinor/sku/image override the parent product values when
+ * present. No invented availability/stock.
+ */
+export interface ProductVariant {
+  id: string;
+  label: string;
+  attributes: VariantAttribute[];
+  priceMinor?: number | null;
+  sku?: string | null;
+  image?: string | null;
+}
+
+export interface VariantAttribute {
+  name: string;
+  value: string;
+}
+
+// ---------------------------------------------------------------------------
+// Basket — per (ownerUserId, visitorUserId). Server-authoritative.
+// ---------------------------------------------------------------------------
+export interface Basket {
+  ownerUserId: string;    // business
+  visitorUserId: string;  // customer
+  items: BasketItem[];
+  updatedAt: string;
+}
+
+export interface BasketItem {
+  /** Stable row id — enables qty edits/removal by id. */
+  id: string;
+  productId: string;
+  variantId: string | null;
+  qty: number;
+}
+
+// ---------------------------------------------------------------------------
+// Quote request — persistent, snapshot-bearing enquiry delivered through chat.
+// ---------------------------------------------------------------------------
+export type QuoteRequestStatus = 'submitted' | 'viewed' | 'responded' | 'closed';
+
+export interface QuoteRequest {
+  id: string;
+  /** Human-visible reference like QR-A1B2C3. Unique per record. */
+  reference: string;
+  ownerUserId: string;
+  visitorUserId: string;
+  /** Conversation the quote was delivered into. */
+  conversationId: string;
+  /** The structured chat message carrying the quote on the business side. */
+  messageId: string;
+  status: QuoteRequestStatus;
+  customer: QuoteCustomer;
+  items: QuoteItemSnapshot[];
+  /** Sum of line subtotals, in minor units of `currency`. */
+  subtotalMinor: number;
+  currency: Currency;
+  /** Optional free-text message from customer. Length-capped. */
+  customerMessage: string | null;
+  /** Idempotency key supplied by client; dedupes accidental double-submits. */
+  idempotencyKey: string;
+  createdAt: string;
+}
+
+export interface QuoteCustomer {
+  fullName: string;
+  email: string;
+  phone: string;
+  address: QuoteAddress;
+}
+
+/**
+ * Immutable snapshot of a basket line at submission time. Never re-reads
+ * the current product — survives later product edits/removals.
+ */
+export interface QuoteItemSnapshot {
+  productId: string;
+  variantId: string | null;
+  name: string;
+  sku: string | null;
+  variantLabel: string | null;
+  variantAttributes: VariantAttribute[];
+  qty: number;
+  unitPriceMinor: number;
+  currency: Currency;
+  image: string | null;
 }
 
 export interface Conversation {

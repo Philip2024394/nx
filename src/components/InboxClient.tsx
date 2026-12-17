@@ -1,5 +1,11 @@
 'use client';
-import { useMemo, useState, useTransition } from 'react';
+import { useEffect, useMemo, useRef, useState, useTransition } from 'react';
+import CallCentre, { CallCentreTriggerButton } from './CallCentre';
+import ContactsDrawer, { type ContactRow } from './ContactsDrawer';
+import ContactsUnreadDot from './ContactsUnreadDot';
+import { QuoteRequestCard } from './PersonalDestination';
+import { useTranslatorActive } from './TranslatorDropdown';
+import HeaderMenu from './HeaderMenu';
 
 interface MeLite { id: string; nexId: string; displayName: string; state: string }
 interface Row {
@@ -10,9 +16,55 @@ interface Row {
 
 export default function InboxClient({ me, rows }: { me: MeLite; rows: Row[] }) {
   const [state, setState] = useState<Row[]>(rows);
+  const [contactsOpen, setContactsOpen] = useState(false);
+  const [contactsRefreshKey, setContactsRefreshKey] = useState(0);
+  const threadRefs = useRef<Record<string, HTMLDetailsElement | null>>({});
+  const [, setTranslatorActive] = useTranslatorActive();
+  const [translatorToast, setTranslatorToast] = useState(false);
+
+  // When the checkout stub returns with ?translator=on, flip the local
+  // flag, show a brief confirmation toast, and clean the URL so a
+  // refresh doesn't re-fire the toast.
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const sp = new URLSearchParams(window.location.search);
+    if (sp.get('translator') === 'on') {
+      setTranslatorActive(true);
+      setTranslatorToast(true);
+      sp.delete('translator');
+      const clean = window.location.pathname + (sp.toString() ? `?${sp}` : '');
+      window.history.replaceState({}, '', clean);
+      const t = setTimeout(() => setTranslatorToast(false), 3200);
+      return () => clearTimeout(t);
+    }
+  }, [setTranslatorActive]);
+
+  function closeContacts() {
+    setContactsOpen(false);
+    setContactsRefreshKey((k) => k + 1);
+  }
   const pending = useMemo(() => state.filter((r) => r.conversation.status === 'pending'), [state]);
   const active = useMemo(() => state.filter((r) => r.conversation.status === 'accepted'), [state]);
   const archived = useMemo(() => state.filter((r) => ['declined', 'blocked'].includes(r.conversation.status)), [state]);
+
+  function openChatWithContact(c: ContactRow) {
+    // If an existing conversation is in our inbox with this contact,
+    // scroll to it and ensure it's expanded. Otherwise close the drawer
+    // (we don't fabricate a conversation — Stage 1 scope).
+    const row = state.find(
+      (r) => r.visitor?.nexId === c.nexId ||
+             r.conversation.visitorUserId === c.userId ||
+             r.conversation.ownerUserId === c.userId
+    );
+    closeContacts();
+    if (row) {
+      const el = threadRefs.current[row.conversation.id];
+      if (el) {
+        el.open = true;
+        el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    }
+  }
 
   function updateStatus(id: string, next: 'accepted' | 'declined' | 'blocked') {
     fetch(`/api/conversations/${id}/status`, {
@@ -26,13 +78,48 @@ export default function InboxClient({ me, rows }: { me: MeLite; rows: Row[] }) {
 
   return (
     <main className="min-h-screen max-w-md mx-auto bg-white">
-      <header className="sticky top-0 bg-white border-b border-ink-100 px-4 py-3">
-        <div className="flex items-baseline justify-between">
-          <h1 className="text-lg font-bold">Your inbox</h1>
-          <a href="/" className="text-xs text-brand-500">Home</a>
+      {translatorToast && (
+        <div
+          role="status"
+          className="fixed top-3 left-1/2 -translate-x-1/2 z-50 rounded-full bg-ok text-white px-4 py-2 text-sm font-semibold shadow-lg flex items-center gap-2"
+        >
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="10" />
+            <path d="M2 12h20" />
+            <path d="M12 2a15 15 0 0 1 0 20M12 2a15 15 0 0 0 0 20" />
+          </svg>
+          Translator is active
         </div>
-        <div className="text-xs text-ink-400 font-mono">{me.nexId} · {me.state === 'guest' ? 'NEX Guest' : me.displayName}</div>
+      )}
+      <header className="sticky top-0 bg-white border-b border-ink-100 px-4 py-3 z-30">
+        <div className="flex items-center justify-between">
+          <h1 className="text-lg font-bold">Your inbox</h1>
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setContactsOpen(true)}
+              aria-label="Open contacts"
+              title="Contacts"
+              className="relative w-9 h-9 grid place-items-center rounded-full bg-brand-500 hover:bg-brand-600 text-white shadow-[0_4px_12px_rgba(255,114,0,0.35)] transition"
+            >
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M16 11a4 4 0 1 0-8 0 4 4 0 0 0 8 0Z" />
+                <path d="M4 21v-1a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v1" />
+              </svg>
+              <ContactsUnreadDot refreshKey={contactsRefreshKey} />
+            </button>
+            <a href="/" className="text-xs text-brand-500">Home</a>
+            <HeaderMenu returnTo="/inbox" />
+          </div>
+        </div>
+        <div className="mt-1 text-xs text-ink-400 font-mono">{me.nexId} · {me.state === 'guest' ? 'NEX Guest' : me.displayName}</div>
       </header>
+
+      <ContactsDrawer
+        open={contactsOpen}
+        onClose={closeContacts}
+        onOpenChat={openChatWithContact}
+      />
 
       {pending.length > 0 && (
         <Section title={`New requests (${pending.length})`}>
@@ -43,7 +130,15 @@ export default function InboxClient({ me, rows }: { me: MeLite; rows: Row[] }) {
       )}
 
       <Section title="Active conversations">
-        {active.length === 0 ? <Empty text="No accepted conversations yet." /> : active.map((r) => <Thread key={r.conversation.id} row={r} meId={me.id} onBlock={() => updateStatus(r.conversation.id, 'blocked')} />)}
+        {active.length === 0 ? <Empty text="No accepted conversations yet." /> : active.map((r) => (
+          <Thread
+            key={r.conversation.id}
+            row={r}
+            meId={me.id}
+            onBlock={() => updateStatus(r.conversation.id, 'blocked')}
+            detailsRef={(el) => { threadRefs.current[r.conversation.id] = el; }}
+          />
+        ))}
       </Section>
 
       {archived.length > 0 && (
@@ -93,14 +188,15 @@ function RequestBanner({ row, meId, onAccept, onDecline, onBlock }: { row: Row; 
   );
 }
 
-function Thread({ row, meId, onBlock }: { row: Row; meId: string; onBlock: () => void }) {
+function Thread({ row, meId, onBlock, detailsRef }: { row: Row; meId: string; onBlock: () => void; detailsRef?: (el: HTMLDetailsElement | null) => void }) {
   const [text, setText] = useState('');
   const [msgs, setMsgs] = useState(row.messages);
   const [isPending, startTransition] = useTransition();
-  function send() {
-    if (!text.trim()) return;
-    const body = text.trim();
-    setText('');
+  const [callOpen, setCallOpen] = useState(false);
+  function send(bodyOverride?: string) {
+    const body = (bodyOverride ?? text).trim();
+    if (!body) return;
+    if (!bodyOverride) setText('');
     startTransition(async () => {
       // Owner reply: simulate by hitting the messages endpoint as the owner.
       // Since our API uses the visitor (= caller) as sender, this works when
@@ -116,24 +212,58 @@ function Thread({ row, meId, onBlock }: { row: Row; meId: string; onBlock: () =>
       }
     });
   }
+  const photoPrefix = '[📷 photo]\n';
   return (
-    <details className="px-4 py-3 border-b border-ink-100" open>
+    <details ref={detailsRef} className="px-4 py-3 border-b border-ink-100" open>
       <summary className="cursor-pointer text-sm">
         <span className="font-semibold">{row.visitor?.displayName ?? 'NEX Guest'}</span>
         <span className="text-ink-400 ml-2 font-mono text-xs">{row.visitor?.nexId}</span>
       </summary>
       <div className="mt-2 flex flex-col gap-1 bg-ink-50 rounded-lg p-2 max-h-72 overflow-y-auto">
-        {msgs.map((m) => (
-          <div key={m.id} className={`max-w-[80%] px-2 py-1 rounded-lg text-sm ${m.senderUserId === meId ? 'self-end bg-brand-500 text-white' : 'self-start bg-white border border-ink-100'}`}>
-            {m.body}
-          </div>
-        ))}
+        {msgs.map((m) => {
+          const mine = m.senderUserId === meId;
+          if (m.body.startsWith(photoPrefix)) {
+            const dataUrl = m.body.slice(photoPrefix.length);
+            if (dataUrl.startsWith('data:image/')) {
+              return (
+                <div key={m.id} className={`max-w-[80%] rounded-lg overflow-hidden ${mine ? 'self-end' : 'self-start'}`}>
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={dataUrl} alt="Shared photo" className="block w-full h-auto" />
+                </div>
+              );
+            }
+          }
+          if (m.body.startsWith('[QUOTE_REQUEST]')) {
+            return <QuoteRequestCard key={m.id} mine={mine} body={m.body} />;
+          }
+          return (
+            <div key={m.id} className={`max-w-[80%] px-2 py-1 rounded-lg text-sm whitespace-pre-wrap ${mine ? 'self-end bg-brand-500 text-white' : 'self-start bg-white border border-ink-100'}`}>
+              {m.body}
+            </div>
+          );
+        })}
       </div>
-      <div className="mt-2 flex gap-2">
-        <input value={text} onChange={(e) => setText(e.target.value)} placeholder="Reply…" className="flex-1 px-2 py-1 rounded-md border border-ink-200 text-sm" />
-        <button onClick={send} disabled={isPending || !text.trim()} className="px-3 py-1 rounded-md bg-brand-500 text-white text-sm disabled:opacity-40">Send</button>
+      <div className="mt-2 flex items-center gap-2">
+        <CallCentreTriggerButton onClick={() => setCallOpen(true)} />
+        <input value={text} onChange={(e) => setText(e.target.value)} placeholder="Reply…" className="flex-1 px-2 py-2 rounded-md border border-ink-200 text-sm" />
+        <button onClick={() => send()} disabled={isPending || !text.trim()} className="px-3 py-1 rounded-md bg-brand-500 text-white text-sm disabled:opacity-40">Send</button>
         <button onClick={onBlock} className="px-2 py-1 rounded-md border border-ink-200 text-xs text-off">Block</button>
       </div>
+      {/* Inbox has multiple threads stacked, so render the panel as a fixed
+          overlay bound to this thread. Preserves the open conversation
+          underneath — thread state is retained in React state. */}
+      {callOpen && (
+        <div className="fixed inset-0 z-40 bg-black/30 grid place-items-stretch">
+          <div className="relative max-w-md w-full h-full mx-auto bg-white">
+            <CallCentre
+              open
+              onClose={() => setCallOpen(false)}
+              onCapture={(dataUrl) => { setCallOpen(false); send(`[📷 photo]\n${dataUrl}`); }}
+              peerName={row.visitor?.displayName ?? 'NEX Guest'}
+            />
+          </div>
+        </div>
+      )}
     </details>
   );
 }

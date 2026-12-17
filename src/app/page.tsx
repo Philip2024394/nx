@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { getOrCreateVisitor } from '@/lib/session/session';
+import HomeContactsLauncher from '@/components/HomeContactsLauncher';
 
 // Minting the guest identity here (if absent) means every NEX visitor leaves
 // the landing page already holding a guest cookie — share links then "just
@@ -7,7 +8,8 @@ import { getOrCreateVisitor } from '@/lib/session/session';
 export default async function Home() {
   const visitor = await getOrCreateVisitor();
   return (
-    <main className="min-h-screen flex flex-col items-center justify-center px-6 py-12 text-center">
+    <main className="relative min-h-screen flex flex-col items-center justify-center px-6 py-12 text-center">
+      <HomeContactsLauncher />
       <div className="max-w-md w-full">
         <div className="mx-auto w-16 h-16 rounded-2xl bg-brand-500 text-white grid place-items-center text-3xl font-black">
           N

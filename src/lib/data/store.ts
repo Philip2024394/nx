@@ -14,10 +14,17 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import type {
+  Basket,
+  BasketItem,
+  ContactInvitation,
   Conversation,
   Message,
   NexUser,
   Product,
+  QuoteCustomer,
+  QuoteItemSnapshot,
+  QuoteRequest,
+  QuoteRequestStatus,
   Session,
   ShopSubscription,
 } from '../types';
@@ -30,6 +37,16 @@ interface Store {
   messages: Record<string, Message>;
   products: Record<string, Product>;
   subscriptions: Record<string, ShopSubscription>; // keyed by userId
+  /** Baskets keyed by `${ownerUserId}:${visitorUserId}`. */
+  baskets: Record<string, Basket>;
+  /** Quote requests keyed by quote.id. */
+  quotes: Record<string, QuoteRequest>;
+  /** Contact invitations keyed by invitation.id. Direction-sensitive. */
+  contactInvitations: Record<string, ContactInvitation>;
+}
+
+function basketKey(ownerUserId: string, visitorUserId: string): string {
+  return `${ownerUserId}:${visitorUserId}`;
 }
 
 const DATA_FILE = path.join(process.cwd(), 'data', 'store.json');
@@ -46,6 +63,9 @@ function emptyStore(): Store {
     messages: {},
     products: {},
     subscriptions: {},
+    baskets: {},
+    quotes: {},
+    contactInvitations: {},
   };
 }
 
@@ -55,7 +75,22 @@ async function load(): Promise<Store> {
   loadPromise = (async () => {
     try {
       const raw = await fs.readFile(DATA_FILE, 'utf8');
-      store = JSON.parse(raw) as Store;
+      const parsed = JSON.parse(raw) as Partial<Store>;
+      // Forward-compatible normalisation: older store.json files may
+      // lack newer top-level buckets. Fill in missing ones rather than
+      // crashing.
+      store = {
+        users: parsed.users ?? {},
+        sessions: parsed.sessions ?? {},
+        conversations: parsed.conversations ?? {},
+        messages: parsed.messages ?? {},
+        products: parsed.products ?? {},
+        subscriptions: parsed.subscriptions ?? {},
+        baskets: parsed.baskets ?? {},
+        quotes: parsed.quotes ?? {},
+        contactInvitations: parsed.contactInvitations ?? {},
+      };
+      migrateLegacyContactPointers(store);
     } catch {
       store = emptyStore();
       await seed(store);
@@ -88,7 +123,7 @@ async function seed(s: Store): Promise<void> {
     id: internalId(),
     nexId: 'NX-100001',
     slug: 'alex',
-    state: 'business',
+    state: 'claimed',
     displayName: 'Alex Rivera',
     country: 'GB',
     currencyPref: 'GBP',
@@ -103,7 +138,7 @@ async function seed(s: Store): Promise<void> {
     id: internalId(),
     nexId: 'NX-100002',
     slug: 'maya',
-    state: 'business',
+    state: 'claimed',
     displayName: 'Maya Putri',
     country: 'ID',
     currencyPref: 'IDR',
@@ -132,10 +167,51 @@ async function seed(s: Store): Promise<void> {
     billingActive: false,
   };
 
-  // Seed a few demo products for Alex so the shop renders.
+  // Seed demo products for Alex with variants + specs + condition + SKU so
+  // the quote-request flow has something real to configure against.
   const products: Array<Omit<Product, 'id' | 'createdAt' | 'updatedAt'>> = [
-    { shopUserId: alex.id, name: 'Oak side table', description: 'Hand-finished oak, 45cm.', priceMinor: 18900, currency: 'GBP', images: [], published: true },
-    { shopUserId: alex.id, name: 'Walnut shelf', description: 'Floating walnut shelf, 80cm.', priceMinor: 12500, currency: 'GBP', images: [], published: true },
+    {
+      shopUserId: alex.id,
+      name: 'Oak side table',
+      description: 'Hand-finished solid oak side table. Finished in matt beeswax.',
+      priceMinor: 18900,
+      currency: 'GBP',
+      images: [],
+      published: true,
+      sku: 'OST-045',
+      condition: 'new',
+      specifications: [
+        { label: 'Height', value: '45 cm' },
+        { label: 'Diameter', value: '38 cm' },
+        { label: 'Material', value: 'Solid oak' },
+        { label: 'Finish', value: 'Matt beeswax' },
+      ],
+      variants: [
+        { id: 'ost-oak-natural', label: 'Oak · Natural', attributes: [{ name: 'Finish', value: 'Natural' }] },
+        { id: 'ost-oak-smoked', label: 'Oak · Smoked', attributes: [{ name: 'Finish', value: 'Smoked' }], priceMinor: 20900 },
+      ],
+    },
+    {
+      shopUserId: alex.id,
+      name: 'Walnut shelf',
+      description: 'Floating walnut shelf, finished edges, concealed brackets included.',
+      priceMinor: 12500,
+      currency: 'GBP',
+      images: [],
+      published: true,
+      sku: 'WSH-080',
+      condition: 'new',
+      specifications: [
+        { label: 'Length', value: '80 cm' },
+        { label: 'Depth', value: '22 cm' },
+        { label: 'Thickness', value: '3 cm' },
+        { label: 'Material', value: 'American black walnut' },
+      ],
+      variants: [
+        { id: 'wsh-80', label: '80 cm', attributes: [{ name: 'Length', value: '80 cm' }] },
+        { id: 'wsh-120', label: '120 cm', attributes: [{ name: 'Length', value: '120 cm' }], priceMinor: 16900, sku: 'WSH-120' },
+      ],
+    },
   ];
   for (const p of products) {
     const id = rid();
@@ -203,6 +279,419 @@ export async function updateUser(id: string, patch: Partial<NexUser>): Promise<N
   s.users[id] = next;
   void persistSoon();
   return next;
+}
+
+// ---------------------------------------------------------------------------
+// Contacts — mutual-consent invitations. Source of truth is a top-level
+// collection; the legacy NexUser.contacts field is read-only history
+// migrated into accepted rows on first load.
+// ---------------------------------------------------------------------------
+
+/**
+ * One-shot migration: any ContactLink[] still present on user records is
+ * converted into "accepted" invitations in the new collection. Idempotent:
+ * links that already resolve to an existing invitation are skipped, and
+ * the field is cleared after migration so subsequent loads are no-ops.
+ */
+function migrateLegacyContactPointers(s: Store): void {
+  let changed = false;
+  for (const user of Object.values(s.users)) {
+    const legacy = user.contacts;
+    if (!legacy || legacy.length === 0) continue;
+    for (const link of legacy) {
+      if (!s.users[link.userId]) continue;
+      const already = Object.values(s.contactInvitations).some(
+        (inv) => isBetween(inv, user.id, link.userId)
+      );
+      if (already) continue;
+      const inv: ContactInvitation = {
+        id: rid(),
+        requesterUserId: user.id,
+        recipientUserId: link.userId,
+        status: 'accepted',
+        createdAt: link.addedAt,
+        acceptedAt: link.addedAt,
+      };
+      s.contactInvitations[inv.id] = inv;
+      changed = true;
+    }
+    user.contacts = [];
+    changed = true;
+  }
+  if (changed) void persistSoon();
+}
+
+function isBetween(inv: ContactInvitation, a: string, b: string): boolean {
+  return (inv.requesterUserId === a && inv.recipientUserId === b)
+      || (inv.requesterUserId === b && inv.recipientUserId === a);
+}
+
+/** Case-insensitive NEX-ID lookup. Returns null for unknown codes. */
+export async function findUserByNexId(nexId: string): Promise<NexUser | null> {
+  const s = await load();
+  const needle = nexId.trim().toUpperCase();
+  if (!needle) return null;
+  return Object.values(s.users).find((u) => u.nexId.toUpperCase() === needle) ?? null;
+}
+
+/** Any invitation (pending or accepted) between the two users, either direction. */
+export async function findContactInvitationBetween(a: string, b: string): Promise<ContactInvitation | null> {
+  const s = await load();
+  return Object.values(s.contactInvitations).find((inv) => isBetween(inv, a, b)) ?? null;
+}
+
+/** Is there a conversation flagged 'blocked' between these two users (either direction)? */
+function isBlockedBetween(s: Store, a: string, b: string): boolean {
+  return Object.values(s.conversations).some(
+    (c) => c.status === 'blocked'
+      && ((c.ownerUserId === a && c.visitorUserId === b) || (c.ownerUserId === b && c.visitorUserId === a))
+  );
+}
+
+/**
+ * Accepted contacts for a user, in either direction. Returned with the
+ * counterparty NexUser resolved and the invitation record attached so
+ * callers can show acceptedAt timestamps.
+ */
+export async function listContacts(userId: string): Promise<Array<{ invitation: ContactInvitation; user: NexUser }>> {
+  const s = await load();
+  const out: Array<{ invitation: ContactInvitation; user: NexUser }> = [];
+  for (const inv of Object.values(s.contactInvitations)) {
+    if (inv.status !== 'accepted') continue;
+    const otherId = inv.requesterUserId === userId
+      ? inv.recipientUserId
+      : inv.recipientUserId === userId ? inv.requesterUserId : null;
+    if (!otherId) continue;
+    const other = s.users[otherId];
+    if (!other) continue;
+    out.push({ invitation: inv, user: other });
+  }
+  out.sort((a, b) => (b.invitation.acceptedAt ?? b.invitation.createdAt)
+    .localeCompare(a.invitation.acceptedAt ?? a.invitation.createdAt));
+  return out;
+}
+
+/** Incoming pending invitations — where this user is the recipient. */
+export async function listIncomingContactRequests(userId: string): Promise<Array<{ invitation: ContactInvitation; requester: NexUser }>> {
+  const s = await load();
+  const out: Array<{ invitation: ContactInvitation; requester: NexUser }> = [];
+  for (const inv of Object.values(s.contactInvitations)) {
+    if (inv.status !== 'pending') continue;
+    if (inv.recipientUserId !== userId) continue;
+    const requester = s.users[inv.requesterUserId];
+    if (!requester) continue;
+    out.push({ invitation: inv, requester });
+  }
+  out.sort((a, b) => b.invitation.createdAt.localeCompare(a.invitation.createdAt));
+  return out;
+}
+
+/** Outgoing pending invitations — where this user is the requester. */
+export async function listOutgoingContactRequests(userId: string): Promise<Array<{ invitation: ContactInvitation; recipient: NexUser }>> {
+  const s = await load();
+  const out: Array<{ invitation: ContactInvitation; recipient: NexUser }> = [];
+  for (const inv of Object.values(s.contactInvitations)) {
+    if (inv.status !== 'pending') continue;
+    if (inv.requesterUserId !== userId) continue;
+    const recipient = s.users[inv.recipientUserId];
+    if (!recipient) continue;
+    out.push({ invitation: inv, recipient });
+  }
+  out.sort((a, b) => b.invitation.createdAt.localeCompare(a.invitation.createdAt));
+  return out;
+}
+
+export type AddContactOutcome =
+  | { ok: true; outcome: 'invitation_sent' | 'auto_accepted' | 'already_pending' | 'already_contacts'; invitation: ContactInvitation; user: NexUser };
+
+export type AddContactError =
+  | { ok: false; error: 'self' | 'not_found' | 'user_missing' | 'blocked' };
+
+/**
+ * Preserves the Stage 1 name but now creates a PENDING invitation rather
+ * than a one-way save. Returns the resolved counterparty user so the UI
+ * can show a confirmation. Idempotent in both directions:
+ *   - Already-accepted → no-op, reports 'already_contacts'
+ *   - Pending in same direction → no-op, reports 'already_pending'
+ *   - Pending in reverse direction → auto-accepts (both sides wanted this),
+ *     reports 'auto_accepted'
+ *   - Blocked conversation exists either way → refuses with 'blocked'
+ */
+export async function addContact(userId: string, targetUserId: string): Promise<AddContactOutcome | AddContactError> {
+  if (userId === targetUserId) return { ok: false, error: 'self' };
+  const s = await load();
+  const me = s.users[userId];
+  if (!me) return { ok: false, error: 'user_missing' };
+  const target = s.users[targetUserId];
+  if (!target) return { ok: false, error: 'not_found' };
+  if (isBlockedBetween(s, userId, targetUserId)) return { ok: false, error: 'blocked' };
+
+  const existing = Object.values(s.contactInvitations).find((inv) => isBetween(inv, userId, targetUserId));
+  if (existing) {
+    if (existing.status === 'accepted') {
+      return { ok: true, outcome: 'already_contacts', invitation: existing, user: target };
+    }
+    if (existing.requesterUserId === userId) {
+      // Same direction already pending — no state change.
+      return { ok: true, outcome: 'already_pending', invitation: existing, user: target };
+    }
+    // Reverse pending — the other side already asked, we're accepting.
+    existing.status = 'accepted';
+    existing.acceptedAt = new Date().toISOString();
+    void persistSoon();
+    return { ok: true, outcome: 'auto_accepted', invitation: existing, user: target };
+  }
+
+  const inv: ContactInvitation = {
+    id: rid(),
+    requesterUserId: userId,
+    recipientUserId: targetUserId,
+    status: 'pending',
+    createdAt: new Date().toISOString(),
+    acceptedAt: null,
+  };
+  s.contactInvitations[inv.id] = inv;
+  void persistSoon();
+  return { ok: true, outcome: 'invitation_sent', invitation: inv, user: target };
+}
+
+/**
+ * Remove any contact link between the two users regardless of direction
+ * or status. Handles:
+ *   - accepted contact removal (either side)
+ *   - cancellation of own pending outgoing request
+ *   - rejection equivalent of pending incoming (callers normally use
+ *     declineContactRequest for clarity, but this is safe either way).
+ */
+export async function removeContact(userId: string, targetUserId: string): Promise<boolean> {
+  const s = await load();
+  let removed = false;
+  for (const [id, inv] of Object.entries(s.contactInvitations)) {
+    if (isBetween(inv, userId, targetUserId)) {
+      delete s.contactInvitations[id];
+      removed = true;
+    }
+  }
+  if (removed) void persistSoon();
+  return removed;
+}
+
+/** Recipient accepts — flips pending → accepted. Requester cannot accept their own. */
+export async function acceptContactRequest(invitationId: string, byUserId: string): Promise<
+  | { ok: true; invitation: ContactInvitation; requester: NexUser }
+  | { ok: false; error: 'not_found' | 'not_recipient' | 'not_pending' | 'user_missing' }
+> {
+  const s = await load();
+  const inv = s.contactInvitations[invitationId];
+  if (!inv) return { ok: false, error: 'not_found' };
+  if (inv.recipientUserId !== byUserId) return { ok: false, error: 'not_recipient' };
+  if (inv.status !== 'pending') return { ok: false, error: 'not_pending' };
+  const requester = s.users[inv.requesterUserId];
+  if (!requester) return { ok: false, error: 'user_missing' };
+  inv.status = 'accepted';
+  inv.acceptedAt = new Date().toISOString();
+  void persistSoon();
+  return { ok: true, invitation: inv, requester };
+}
+
+/**
+ * Recipient declines — row is deleted so a future re-send works cleanly.
+ * No "declined" tombstone is kept.
+ */
+export async function declineContactRequest(invitationId: string, byUserId: string): Promise<
+  | { ok: true }
+  | { ok: false; error: 'not_found' | 'not_recipient' | 'not_pending' }
+> {
+  const s = await load();
+  const inv = s.contactInvitations[invitationId];
+  if (!inv) return { ok: false, error: 'not_found' };
+  if (inv.recipientUserId !== byUserId) return { ok: false, error: 'not_recipient' };
+  if (inv.status !== 'pending') return { ok: false, error: 'not_pending' };
+  delete s.contactInvitations[invitationId];
+  void persistSoon();
+  return { ok: true };
+}
+
+/**
+ * Patch the editable profile fields on a claimed user. NEVER touches
+ * identity-defining fields (id, nexId, slug, state, guestLineageNexId)
+ * nor shop/billing fields. Caller must have verified the session
+ * belongs to this user.
+ */
+export async function updateProfile(
+  userId: string,
+  patch: {
+    displayName?: string;
+    country?: string | null;
+    phone?: string | null;
+    about?: string | null;
+    profileImage?: string | null;
+    hideOnline?: boolean;
+  }
+): Promise<NexUser | null> {
+  const s = await load();
+  const u = s.users[userId];
+  if (!u) return null;
+  if (u.state !== 'claimed') return null; // guests claim via /api/claim, deleted cannot edit
+  const next: NexUser = {
+    ...u,
+    displayName: patch.displayName ?? u.displayName,
+    country: patch.country === undefined ? u.country : patch.country,
+    phone: patch.phone === undefined ? (u.phone ?? null) : patch.phone,
+    about: patch.about === undefined ? u.about : patch.about,
+    profileImage: patch.profileImage === undefined ? u.profileImage : patch.profileImage,
+    hideOnline: patch.hideOnline ?? u.hideOnline,
+  };
+  s.users[userId] = next;
+  void persistSoon();
+  return next;
+}
+
+export interface DeleteAccountReport {
+  sessionsRevoked: number;
+  productsDeleted: number;
+  subscriptionsDeleted: number;
+  basketsDeleted: number;
+  invitationsDeleted: number;
+  quotesAnonymised: number;
+  conversationsRetained: number;
+  messagesRetained: number;
+}
+
+/**
+ * Permanently anonymise this user's account.
+ *
+ * What is removed (cannot be reconstructed afterwards):
+ *   - Every active session (immediate revocation — next request will be
+ *     unauthenticated and middleware will mint a fresh guest sid).
+ *   - All products this user shops.
+ *   - Their shop subscription.
+ *   - All baskets where they are owner or visitor.
+ *   - Every contact invitation touching them in either direction.
+ *
+ * What is retained but anonymised:
+ *   - Quote requests where this user is the customer: fullName becomes
+ *     "Deleted account"; email, phone, address are blanked. The quote
+ *     snapshot (items/subtotal) is preserved because the counter-party
+ *     business may still need the record for their own purposes.
+ *
+ * What is kept intact:
+ *   - Conversations and messages. The other party retains their copy of
+ *     the history. The deleted user's name renders as "Deleted account"
+ *     because the user row survives with state='deleted' + cleared PII.
+ *
+ * Caveat we DO NOT pretend to:
+ *   - This function does not reach any backup store or externally cached
+ *     copy. Callers must say so honestly in user-facing copy.
+ *
+ * Caller must have already verified that `userId` is the authenticated
+ * session's owner.
+ */
+export async function deleteAccount(userId: string): Promise<DeleteAccountReport | null> {
+  const s = await load();
+  const u = s.users[userId];
+  if (!u) return null;
+  if (u.state === 'deleted') return null; // idempotent guard
+
+  const report: DeleteAccountReport = {
+    sessionsRevoked: 0,
+    productsDeleted: 0,
+    subscriptionsDeleted: 0,
+    basketsDeleted: 0,
+    invitationsDeleted: 0,
+    quotesAnonymised: 0,
+    conversationsRetained: 0,
+    messagesRetained: 0,
+  };
+
+  // 1. Revoke every active session bound to this user.
+  for (const [sid, sess] of Object.entries(s.sessions)) {
+    if (sess.userId === userId) {
+      delete s.sessions[sid];
+      report.sessionsRevoked++;
+    }
+  }
+
+  // 2. Delete products this user shops.
+  for (const [pid, p] of Object.entries(s.products)) {
+    if (p.shopUserId === userId) {
+      delete s.products[pid];
+      report.productsDeleted++;
+    }
+  }
+
+  // 3. Delete subscription (keyed by userId directly).
+  if (s.subscriptions[userId]) {
+    delete s.subscriptions[userId];
+    report.subscriptionsDeleted++;
+  }
+
+  // 4. Delete baskets referencing this user (either owner or visitor).
+  //    Keys are `${ownerUserId}:${visitorUserId}`.
+  for (const key of Object.keys(s.baskets)) {
+    const parts = key.split(':');
+    if (parts.length === 2 && (parts[0] === userId || parts[1] === userId)) {
+      delete s.baskets[key];
+      report.basketsDeleted++;
+    }
+  }
+
+  // 5. Delete all contact invitations touching this user, either direction.
+  for (const [id, inv] of Object.entries(s.contactInvitations)) {
+    if (inv.requesterUserId === userId || inv.recipientUserId === userId) {
+      delete s.contactInvitations[id];
+      report.invitationsDeleted++;
+    }
+  }
+
+  // 6. Anonymise quote request customer PII where this user is the customer.
+  //    Business-side quote records are retained for the business's own history.
+  for (const q of Object.values(s.quotes)) {
+    if (q.visitorUserId === userId) {
+      q.customer = {
+        fullName: 'Deleted account',
+        email: '',
+        phone: '',
+        address: { street: '', city: '', region: null, postcode: null, country: q.customer.address.country },
+      };
+      report.quotesAnonymised++;
+    }
+  }
+
+  // 7. Conversations and messages are kept intact — count for the report.
+  for (const c of Object.values(s.conversations)) {
+    if (c.ownerUserId === userId || c.visitorUserId === userId) report.conversationsRetained++;
+  }
+  for (const m of Object.values(s.messages)) {
+    if (m.senderUserId === userId) report.messagesRetained++;
+  }
+
+  // 8. Anonymise the user row itself. Keep the id so foreign references
+  //    (conversations.ownerUserId, messages.senderUserId, quotes.*) still
+  //    resolve to a row that renders as "Deleted account".
+  const retiredNexId = `DEL-${u.id.slice(0, 6).toUpperCase()}`;
+  s.users[userId] = {
+    id: u.id,
+    nexId: retiredNexId,
+    slug: null,                 // release the handle
+    state: 'deleted',
+    displayName: 'Deleted account',
+    country: null,
+    phone: null,
+    currencyPref: u.currencyPref, // harmless; not PII
+    profileImage: null,
+    about: null,
+    location: null,
+    hideOnline: true,
+    createdAt: u.createdAt,
+    lastSeenAt: new Date().toISOString(),
+    guestLineageNexId: undefined,
+    savedQuoteDetails: null,
+    contacts: [],
+  };
+
+  void persistSoon();
+  return report;
 }
 
 export async function claimGuest(
@@ -386,4 +875,202 @@ export async function setSubscription(sub: ShopSubscription): Promise<ShopSubscr
   s.subscriptions[sub.userId] = sub;
   void persistSoon();
   return sub;
+}
+
+// ---------------------------------------------------------------------------
+// Baskets — per (owner, visitor). Server-authoritative; never trust client price.
+// ---------------------------------------------------------------------------
+
+/** Resolve the unit price + currency for a (product, variant) tuple, server-side. */
+export function resolveUnitPrice(
+  product: Product,
+  variantId: string | null
+): { priceMinor: number; currency: Product['currency'] } | null {
+  if (!variantId) return { priceMinor: product.priceMinor, currency: product.currency };
+  const v = (product.variants ?? []).find((x) => x.id === variantId);
+  if (!v) return null;
+  return { priceMinor: v.priceMinor ?? product.priceMinor, currency: product.currency };
+}
+
+export async function getBasket(ownerUserId: string, visitorUserId: string): Promise<Basket> {
+  const s = await load();
+  const key = basketKey(ownerUserId, visitorUserId);
+  const existing = s.baskets[key];
+  if (existing) return existing;
+  const created: Basket = { ownerUserId, visitorUserId, items: [], updatedAt: new Date().toISOString() };
+  s.baskets[key] = created;
+  return created;
+}
+
+/** Add an item; merges with an existing line on the same (productId, variantId). */
+export async function basketAddItem(
+  ownerUserId: string,
+  visitorUserId: string,
+  productId: string,
+  variantId: string | null,
+  qty: number
+): Promise<Basket | { error: 'product_not_found' | 'variant_not_found' | 'wrong_shop' | 'invalid_qty' }> {
+  if (!Number.isFinite(qty) || qty < 1 || qty > 999) return { error: 'invalid_qty' };
+  const s = await load();
+  const p = s.products[productId];
+  if (!p) return { error: 'product_not_found' };
+  if (p.shopUserId !== ownerUserId) return { error: 'wrong_shop' };
+  if (variantId) {
+    const v = (p.variants ?? []).find((x) => x.id === variantId);
+    if (!v) return { error: 'variant_not_found' };
+  }
+  const key = basketKey(ownerUserId, visitorUserId);
+  const basket = s.baskets[key] ?? { ownerUserId, visitorUserId, items: [], updatedAt: new Date().toISOString() };
+  const existing = basket.items.find((i) => i.productId === productId && i.variantId === variantId);
+  if (existing) {
+    existing.qty = Math.min(999, existing.qty + qty);
+  } else {
+    const item: BasketItem = { id: rid(), productId, variantId, qty };
+    basket.items.push(item);
+  }
+  basket.updatedAt = new Date().toISOString();
+  s.baskets[key] = basket;
+  void persistSoon();
+  return basket;
+}
+
+export async function basketUpdateQty(
+  ownerUserId: string,
+  visitorUserId: string,
+  itemId: string,
+  qty: number
+): Promise<Basket | { error: 'not_found' | 'invalid_qty' }> {
+  if (!Number.isFinite(qty) || qty < 1 || qty > 999) return { error: 'invalid_qty' };
+  const s = await load();
+  const key = basketKey(ownerUserId, visitorUserId);
+  const basket = s.baskets[key];
+  if (!basket) return { error: 'not_found' };
+  const row = basket.items.find((i) => i.id === itemId);
+  if (!row) return { error: 'not_found' };
+  row.qty = qty;
+  basket.updatedAt = new Date().toISOString();
+  void persistSoon();
+  return basket;
+}
+
+export async function basketRemoveItem(
+  ownerUserId: string,
+  visitorUserId: string,
+  itemId: string
+): Promise<Basket | { error: 'not_found' }> {
+  const s = await load();
+  const key = basketKey(ownerUserId, visitorUserId);
+  const basket = s.baskets[key];
+  if (!basket) return { error: 'not_found' };
+  const before = basket.items.length;
+  basket.items = basket.items.filter((i) => i.id !== itemId);
+  if (basket.items.length === before) return { error: 'not_found' };
+  basket.updatedAt = new Date().toISOString();
+  void persistSoon();
+  return basket;
+}
+
+export async function basketClear(ownerUserId: string, visitorUserId: string): Promise<void> {
+  const s = await load();
+  const key = basketKey(ownerUserId, visitorUserId);
+  const basket = s.baskets[key];
+  if (!basket) return;
+  basket.items = [];
+  basket.updatedAt = new Date().toISOString();
+  void persistSoon();
+}
+
+// ---------------------------------------------------------------------------
+// Quote requests — snapshot + idempotent create.
+// ---------------------------------------------------------------------------
+
+function quoteReference(): string {
+  // Short, human-readable. Collisions caught at the uniqueness retry below.
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let out = 'QR-';
+  for (let i = 0; i < 6; i++) out += alphabet[Math.floor(Math.random() * alphabet.length)];
+  return out;
+}
+
+export interface CreateQuoteInput {
+  ownerUserId: string;
+  visitorUserId: string;
+  customer: QuoteCustomer;
+  customerMessage: string | null;
+  idempotencyKey: string;
+  /** Delivered message id + conversation id — created by the API route. */
+  conversationId: string;
+  messageId: string;
+  /**
+   * Line snapshots already resolved by the API from the live basket +
+   * server-side price lookup. The caller does NOT trust client prices.
+   */
+  items: QuoteItemSnapshot[];
+  subtotalMinor: number;
+  currency: Product['currency'];
+}
+
+export async function findQuoteByIdempotencyKey(
+  visitorUserId: string,
+  idempotencyKey: string
+): Promise<QuoteRequest | null> {
+  const s = await load();
+  return (
+    Object.values(s.quotes).find(
+      (q) => q.visitorUserId === visitorUserId && q.idempotencyKey === idempotencyKey
+    ) ?? null
+  );
+}
+
+export async function createQuoteRequest(input: CreateQuoteInput): Promise<QuoteRequest> {
+  const s = await load();
+  const now = new Date().toISOString();
+  // Unique reference — retry a handful of times.
+  let reference = quoteReference();
+  let tries = 0;
+  while (Object.values(s.quotes).some((q) => q.reference === reference) && tries < 10) {
+    reference = quoteReference();
+    tries++;
+  }
+  const q: QuoteRequest = {
+    id: rid(),
+    reference,
+    ownerUserId: input.ownerUserId,
+    visitorUserId: input.visitorUserId,
+    conversationId: input.conversationId,
+    messageId: input.messageId,
+    status: 'submitted',
+    customer: input.customer,
+    customerMessage: input.customerMessage,
+    items: input.items,
+    subtotalMinor: input.subtotalMinor,
+    currency: input.currency,
+    idempotencyKey: input.idempotencyKey,
+    createdAt: now,
+  };
+  s.quotes[q.id] = q;
+  void persistSoon();
+  return q;
+}
+
+export async function getQuoteRequest(id: string): Promise<QuoteRequest | null> {
+  const s = await load();
+  return s.quotes[id] ?? null;
+}
+
+export async function getQuoteRequestByReference(reference: string): Promise<QuoteRequest | null> {
+  const s = await load();
+  return Object.values(s.quotes).find((q) => q.reference === reference) ?? null;
+}
+
+export async function setQuoteRequestStatus(
+  id: string,
+  status: QuoteRequestStatus
+): Promise<QuoteRequest | null> {
+  const s = await load();
+  const q = s.quotes[id];
+  if (!q) return null;
+  q.status = status;
+  void persistSoon();
+  return q;
 }

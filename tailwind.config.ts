@@ -17,10 +17,21 @@ const config: Config = {
           100: '#EEEFF3',
           50:  '#F7F8FA',
         },
+        // Brand — Call Centre palette. Primary = orange, deep burnt as accent.
         brand: {
-          500: '#4F46E5', // indigo — primary action
-          600: '#4338CA',
-          400: '#6366F1',
+          400: '#FF8A2E',
+          500: '#FF7200',
+          600: '#E66300',
+          700: '#B34D04',
+          900: '#66300A',
+        },
+        // Call-Centre surface tokens — beige tiles, deep-navy modal, fog text.
+        surface: {
+          dark:   '#0A1526',
+          beige:  '#EAE6DD',
+          beige2: '#E8E4DB',
+          fog:    '#AFC5B5',
+          mist:   '#F2F5F8',
         },
         ok:  '#22C55E',   // online (green rim)
         off: '#EF4444',   // offline (red rim)
