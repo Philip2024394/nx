@@ -4,7 +4,6 @@
 
 /* NEX design system — minimal, mobile-first. */
 :root {
-  --rim-color: transparent;
   color-scheme: light dark;
   /*
    * Safe-area variables — expose env() values as CSS custom properties
@@ -120,14 +119,43 @@ body {
   background-repeat: no-repeat;
 }
 
-/* Chat rim indicator — green/red/neutral around the conversation container. */
-.rim-online  { --rim-color: #22C55E; box-shadow: 0 0 0 2px var(--rim-color); }
-.rim-offline { --rim-color: #EF4444; box-shadow: 0 0 0 2px var(--rim-color); }
-.rim-unknown { --rim-color: #C7CAD3; box-shadow: 0 0 0 2px var(--rim-color); }
+/*
+ * Online rim for the destination owner's avatar — a gentle heartbeat
+ * pulse on the green ring (owner directive 2026-12-19). Replaces the
+ * previous chat-container rims (`.rim-online` / `.rim-offline` /
+ * `.rim-unknown`). The ring colour itself comes from Tailwind
+ * (`bg-emerald-500`) on the wrapping span; this keyframe adds the
+ * repeating glow + micro-scale so "online" reads as alive without
+ * being distracting.
+ */
+@keyframes rim-pulse {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(34, 197, 94, 0.55);
+    transform: scale(1);
+  }
+  40% {
+    box-shadow: 0 0 0 4px rgba(34, 197, 94, 0.0);
+    transform: scale(1.04);
+  }
+  60% {
+    transform: scale(1);
+  }
+}
+.rim-pulse {
+  animation: rim-pulse 1.6s ease-in-out infinite;
+}
 
-/* Keyboard-safe scroll area for chat. */
+/* Keyboard-safe scroll area for chat.
+ * Owner directive 2026-12-19: hide the scrollbar on chat threads — it adds
+ * visual noise and visitors don't need the chrome to know they can scroll
+ * (touch-drag + wheel both still work). Firefox honours `scrollbar-width:
+ * none`; WebKit/Blink needs the pseudo-element `display:none`. The div
+ * keeps `overflow-y:auto` so scrolling itself is unchanged. */
 .chat-scroll {
-  scrollbar-width: thin;
+  scrollbar-width: none;
+}
+.chat-scroll::-webkit-scrollbar {
+  display: none;
 }
 
 /*
@@ -156,4 +184,20 @@ body {
 }
 .dot-dance {
   animation: dot-dance 1.8s ease-in-out infinite;
+}
+
+/* "Verification sweep" — a soft orange gleam that slides left-to-right
+ * across claimable NEX Stat cards (the /you URL and the NEX ID) on the
+ * landing page. The sweep reads as a live availability check: the card
+ * looks "under scan", and the paired green "Available" pulse confirms
+ * the result, reinforcing the first-come-first-served feel of claiming
+ * a NEX URL. Pure visual; no real check runs. */
+@keyframes stat-sweep {
+  0%   { transform: translateX(-120%); opacity: 0; }
+  20%  { opacity: 1; }
+  80%  { opacity: 1; }
+  100% { transform: translateX(120%); opacity: 0; }
+}
+.animate-stat-sweep {
+  animation: stat-sweep 3.6s ease-in-out infinite;
 }

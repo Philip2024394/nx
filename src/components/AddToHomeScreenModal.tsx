@@ -18,6 +18,7 @@
  */
 import { useEffect, useState } from 'react';
 import { detectPlatform, writeInvite, type Platform } from '@/lib/homescreen';
+import { usePreviewMode } from '@/lib/preview-mode';
 
 export interface InviteContact {
   userId: string;
@@ -32,6 +33,13 @@ interface Props {
 }
 
 export default function AddToHomeScreenModal({ contact, onClose }: Props) {
+  // In the landing hero mock the chassis is a ~280 × 607 px box inside
+  // the page. `fixed inset-0` would cover the entire real viewport —
+  // breaking "all menu drop-down links must open inside the iPhone
+  // screen". `absolute inset-0` in preview keeps the modal bound to the
+  // nearest positioned ancestor (the chassis). Live route keeps
+  // `fixed inset-0` so real users still see a proper full-viewport modal.
+  const { preview } = usePreviewMode();
   const [phase, setPhase] = useState<'invite' | 'guide'>('invite');
   const [platform, setPlatform] = useState<Platform>('other');
 
@@ -61,6 +69,12 @@ export default function AddToHomeScreenModal({ contact, onClose }: Props) {
 
   function handleOpenContact() {
     if (!contact?.slug) return;
+    // Preview guard: in the landing-page hero mock we're already looking
+    // AT this contact's destination, and `window.open('_blank')` would
+    // open a real browser tab — escaping the iPhone chassis. Close the
+    // modal instead so the visitor returns to the destination behind
+    // it. Live route keeps the real new-tab behaviour.
+    if (preview) { onClose(); return; }
     // Open the contact's own destination so the user can use their
     // browser's "Add to Home Screen" from that URL. The per-contact
     // manifest linked from that page gives the shortcut the right name
@@ -73,7 +87,7 @@ export default function AddToHomeScreenModal({ contact, onClose }: Props) {
       role="dialog"
       aria-modal="true"
       aria-label="Add to home screen"
-      className="fixed inset-0 z-[60] grid place-items-center bg-black/50 px-4"
+      className={`${preview ? 'absolute' : 'fixed'} inset-0 z-[60] grid place-items-center bg-black/50 px-4`}
       onClick={(e) => { if (e.target === e.currentTarget) handleLater(); }}
     >
       <div className="max-w-sm w-full bg-white rounded-2xl shadow-xl p-5">

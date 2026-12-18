@@ -12,7 +12,8 @@ import ChatShopDiscovery from './ChatShopDiscovery';
 import { createDeviceStore, type DeliveryState, type DeviceMessageRecord } from '@/lib/device/idb';
 import { createDeviceMessages, unionDeviceAndServer, type ServerMessageEcho } from '@/lib/device/messages';
 import { isAbsorbableLegacyServerMessage } from '@/lib/device/retention';
-import { PreviewModeProvider, usePreviewMode } from '@/lib/preview-mode';
+import { PreviewModeProvider, usePreviewMode, type ScriptedMessage } from '@/lib/preview-mode';
+import type { ContactRow } from './ContactsDrawer';
 
 type Tab = 'chat' | 'shop' | 'profile' | 'about' | 'location' | 'translator';
 
@@ -113,6 +114,29 @@ interface Props {
    * Default: `'chat'` — matching the live destination.
    */
   initialTab?: Tab;
+  /**
+   * Pre-seeded chat messages for the preview surface. Only consumed
+   * when `preview === true` — the live `/[slug]` route never sets this
+   * and its behaviour is unchanged. Forwarded to the ChatView via the
+   * PreviewMode context so the existing BubbleShell + MessageBubble
+   * renderers paint the same markup as the live chat.
+   */
+  scriptedMessages?: ScriptedMessage[];
+  /**
+   * Pre-seeded contacts rendered in the ContactsDrawer when it opens
+   * in preview mode. Lets the landing-page Personal Destination section
+   * show a populated contacts page instead of the empty-state, so
+   * visitors "feel what it's like with contacts". Never consumed on the
+   * live `/[slug]` route — real contacts come from `/api/contacts`.
+   */
+  demoContacts?: ContactRow[];
+  /**
+   * Boots the ContactsDrawer open on first render. Only honoured in
+   * preview mode — a visitor landing on `/[slug]` always starts on the
+   * chat view with the drawer closed. Used by the landing-page Personal
+   * Destination section so the preview phone *is* the contacts page.
+   */
+  contactsOpenInitially?: boolean;
 }
 
 /**
@@ -126,10 +150,25 @@ export default function PersonalDestination({
   products,
   preview = false,
   initialTab = 'chat',
+  scriptedMessages,
+  demoContacts,
+  contactsOpenInitially = false,
 }: Props) {
   const [tab, setTab] = useState<Tab>(initialTab);
   const [currency, setCurrency] = useState<string>(owner.currencyPref);
   const [menuOpen, setMenuOpen] = useState(false);
+  /*
+   * Presence lives at the top level so the header's Avatar can render
+   * an "online" rim without caring which tab is active. ChatView reads
+   * + updates this via the ownerPresence / setOwnerPresence props
+   * below. In preview mode with scripted messages it's seeded to
+   * 'online'; on the live route the ChatView's presence effect sets
+   * it after contacting the server.
+   *
+   * Hidden when `owner.hideOnline` is true — the Avatar simply skips
+   * the rim in that case, matching the prior "rim-unknown" default.
+   */
+  const [ownerPresence, setOwnerPresence] = useState<'online' | 'offline' | 'unknown'>('unknown');
   // Incremented every time the SHOP nav icon is clicked; passed to ShopView
   // so a tap on SHOP while cart/detail/form is open reliably returns to the
   // product list.
@@ -139,11 +178,33 @@ export default function PersonalDestination({
   // Home-screen shortcut modal — opened from BurgerMenu for this owner.
   const [hsInvite, setHsInvite] = useState<InviteContact | null>(null);
   // Contacts drawer — floating 3-dot button on the chat view opens it.
-  const [contactsOpen, setContactsOpen] = useState(false);
+  // In preview mode the landing page can boot the drawer open to show
+  // visitors a populated contacts page (see `contactsOpenInitially`).
+  const [contactsOpen, setContactsOpen] = useState(preview && contactsOpenInitially);
   // Status viewer — opens the Stories-style stepper over the whole page.
   // Only populated when viewing Alex's demo profile.
   const statusFrames = owner.slug === 'alex' ? ALEX_MOCK_STATUSES : [];
   const [statusViewerOpen, setStatusViewerOpen] = useState(false);
+  /*
+   * Preview-only menu-page overlay. In the landing hero mock, burger-menu
+   * links that normally navigate to /me, /inbox, /claim would take the
+   * visitor OFF the landing page entirely — breaking the "everything
+   * stays inside the chassis" rule. In preview mode we intercept those
+   * clicks and open a chassis-contained mock-page view instead (rendered
+   * near the end of this component). Null on the live route — real page
+   * navigation still works on /[slug].
+   */
+  const [previewMenuPage, setPreviewMenuPage] = useState<'account' | 'inbox' | 'claim' | null>(null);
+  /*
+   * Preview-only replacement for browser alert()/confirm(). Native dialogs
+   * escape the iPhone chassis (they are rendered by the OS, not the DOM).
+   * On the live route these state setters are never called — components
+   * still call `alert(...)` directly and the user sees the normal OS
+   * dialog. In preview we show a chassis-contained info card instead.
+   * `title` is the bold heading; `body` the explanatory copy (\n is
+   * preserved via whitespace-pre-wrap).
+   */
+  const [previewAlert, setPreviewAlert] = useState<{ title: string; body: string } | null>(null);
 
   // Mirror InboxClient: when the checkout stub bounces back with
   // ?translator=on, flip the local flag, flash a confirmation toast,
@@ -163,7 +224,7 @@ export default function PersonalDestination({
   }, [setTranslatorActive]);
 
   return (
-    <PreviewModeProvider preview={preview}>
+    <PreviewModeProvider preview={preview} scriptedMessages={scriptedMessages}>
     <div
       className={
         preview
@@ -183,7 +244,16 @@ export default function PersonalDestination({
           lives INSIDE the chat container (see ChatView) rather than above
           the header, per owner directive. */}
       <header className="sticky top-0 z-10">
-        <div className="flex items-center gap-3 px-3 py-2.5">
+        {/*
+         * Top padding in preview is bumped from py-2.5 to pt-8 so the
+         * row sits CLEAR of the iPhone / Android chassis earpiece
+         * (dynamic island). The island in PhoneMock is `absolute top-2
+         * h-[22px]` → it occupies the top ~30 px of the chassis, so
+         * `pt-8` (32 px) guarantees the avatar + displayName + menu
+         * button never fall under it. The live `/[slug]` route keeps
+         * its original py-2.5 — there's no device chrome to clear.
+         */}
+        <div className={`flex items-center gap-3 px-3 ${preview ? 'pt-8 pb-2.5' : 'py-2.5'}`}>
           {statusFrames.length > 0 ? (
             // Square frame around the status badge — matches the house
             // rule that avatars are rounded-rectangles, never circles.
@@ -206,7 +276,21 @@ export default function PersonalDestination({
               </span>
             </button>
           ) : (
-            <Avatar name={owner.displayName} src={owner.profileImage} size={44} />
+            // Online rim — replaces the previous container rim (owner
+            // directive 2026-12-19). When the owner is reachable right
+            // now we draw a green ring with a gentle heartbeat pulse
+            // around the Avatar. Suppressed when `owner.hideOnline` is
+            // true so the setting still fully hides presence.
+            <span
+              className={
+                'relative inline-block rounded-xl ' +
+                (!owner.hideOnline && ownerPresence === 'online'
+                  ? 'p-[2px] bg-emerald-500 rim-pulse'
+                  : '')
+              }
+            >
+              <Avatar name={owner.displayName} src={owner.profileImage} size={44} />
+            </span>
           )}
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2 text-ink-900">
@@ -261,6 +345,14 @@ export default function PersonalDestination({
               });
               setMenuOpen(false);
             }}
+            onOpenPreviewPage={(which) => {
+              setPreviewMenuPage(which);
+              setMenuOpen(false);
+            }}
+            onPreviewAlert={(title, body) => {
+              setPreviewAlert({ title, body });
+              setMenuOpen(false);
+            }}
           />
         )}
 
@@ -284,17 +376,29 @@ export default function PersonalDestination({
          * dropdown, per owner directive 2026-12-18). Links out to the
          * standalone /terms and /privacy pages. Kept deliberately thin so
          * it does not compete with the primary navigation.
+         *
+         * Preview suppression (owner directive 2026-12-19): hidden on
+         * the landing-page hero mock so the home screen reads as a
+         * conversation surface, not a page with a legal footer. The
+         * strip remains on the live `/[slug]` route — unchanged.
          */}
-        <div className="px-4 pb-2 pt-0.5 text-center text-[11px] text-ink-400">
-          <a href="/terms" className="hover:text-ink-700 hover:underline">Terms</a>
-          <span className="mx-1.5" aria-hidden="true">·</span>
-          <a href="/privacy" className="hover:text-ink-700 hover:underline">Privacy</a>
-        </div>
+        {!preview && (
+          <div className="px-4 pb-2 pt-0.5 text-center text-[11px] text-ink-400">
+            <a href="/terms" className="hover:text-ink-700 hover:underline">Terms</a>
+            <span className="mx-1.5" aria-hidden="true">·</span>
+            <a href="/privacy" className="hover:text-ink-700 hover:underline">Privacy</a>
+          </div>
+        )}
       </header>
 
       {/* BODY */}
-      <section className="flex-1 flex flex-col">
-        {tab === 'chat' && <ChatView owner={owner} visitor={visitor} onOpenContacts={() => setContactsOpen(true)} />}
+      {/* `min-h-0` is REQUIRED on this flex-column child so that
+          downstream `flex-1` children (ChatView, chat container) honour
+          the chassis bounds. Without it, column flex-1 items default
+          to `min-height:auto`, overflow the chassis and the input
+          footer gets clipped by the iPhone frame. */}
+      <section className="flex-1 min-h-0 flex flex-col">
+        {tab === 'chat' && <ChatView owner={owner} visitor={visitor} onOpenContacts={() => setContactsOpen(true)} ownerPresence={ownerPresence} setOwnerPresence={setOwnerPresence} />}
         {tab === 'shop' && <ShopView products={products} currency={currency} owner={owner} visitor={visitor} resetKey={shopResetKey} />}
         {tab === 'profile' && <ProfileView owner={owner} />}
         {tab === 'about' && <AboutView owner={owner} />}
@@ -333,7 +437,46 @@ export default function PersonalDestination({
         </button>
       )}
 
-      <ContactsDrawer open={contactsOpen} onClose={() => setContactsOpen(false)} />
+      <ContactsDrawer
+        open={contactsOpen}
+        onClose={() => setContactsOpen(false)}
+        demoContacts={preview ? demoContacts : undefined}
+      />
+
+      {/* Preview-mode mock page overlay — covers the chassis interior
+          when the visitor taps Account settings / Your inbox / Claim my
+          NEX ID in the burger menu. Chassis-contained (absolute inset-0),
+          so navigation never escapes the iPhone frame. */}
+      {preview && previewMenuPage && (
+        <PreviewMenuPage which={previewMenuPage} onClose={() => setPreviewMenuPage(null)} />
+      )}
+
+      {/* Preview-mode chassis-contained alert — replaces browser alert()
+          dialogs that would otherwise be rendered by the OS outside the
+          iPhone frame. Anchored to the PersonalDestination preview root
+          (`relative overflow-hidden`), so `absolute inset-0` is clipped
+          to the chassis. Never rendered on the live route. */}
+      {preview && previewAlert && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={previewAlert.title}
+          className="absolute inset-0 z-50 grid place-items-center bg-black/50 px-4"
+          onClick={(e) => { if (e.target === e.currentTarget) setPreviewAlert(null); }}
+        >
+          <div className="max-w-[240px] w-full bg-white rounded-2xl shadow-xl p-4">
+            <h2 className="text-sm font-bold text-ink-900">{previewAlert.title}</h2>
+            <p className="mt-2 text-xs text-ink-700 whitespace-pre-wrap leading-relaxed break-words">{previewAlert.body}</p>
+            <button
+              type="button"
+              onClick={() => setPreviewAlert(null)}
+              className="mt-4 w-full rounded-xl bg-ink-900 text-white text-xs font-semibold px-3 py-2 hover:bg-ink-800 active:scale-[0.98] transition"
+            >
+              OK
+            </button>
+          </div>
+        </div>
+      )}
 
       <AddToHomeScreenModal contact={hsInvite} onClose={() => setHsInvite(null)} />
 
@@ -377,6 +520,11 @@ function StatusViewer({
   frames: StatusFrame[];
   onClose: () => void;
 }) {
+  // Chassis containment: on the live route this viewer is a true
+  // full-viewport overlay (OS-style stories). In preview we need it
+  // clipped to the iPhone frame, otherwise it paints over the entire
+  // landing page.
+  const { preview } = usePreviewMode();
   const [idx, setIdx] = useState(0);
   const FRAME_MS = 3200;
   const TICK_MS = 50;
@@ -428,7 +576,7 @@ function StatusViewer({
       role="dialog"
       aria-modal="true"
       aria-label={`${owner.displayName}'s status`}
-      className="fixed inset-0 z-50 bg-black/95 flex flex-col"
+      className={`${preview ? 'absolute' : 'fixed'} inset-0 z-50 bg-black/95 flex flex-col`}
       style={{
         // Full-bleed overlay with safe-area padding so the progress bar
         // never hides behind the notch and the footer never hides behind
@@ -553,12 +701,31 @@ function IconGlyph({ kind }: { kind: 'shop' | 'profile' | 'about' | 'location' }
 // ---------------------------------------------------------------------------
 // Chat view — the central conversation container.
 // ---------------------------------------------------------------------------
-function ChatView({ owner, visitor, onOpenContacts }: { owner: NexUser; visitor: NexUser; onOpenContacts: () => void }) {
+function ChatView({
+  owner,
+  visitor,
+  onOpenContacts,
+  ownerPresence: _ownerPresence,
+  setOwnerPresence,
+}: {
+  owner: NexUser;
+  visitor: NexUser;
+  onOpenContacts: () => void;
+  /** Presence hoisted to PersonalDestination so the header Avatar can show an online rim. */
+  ownerPresence: 'online' | 'offline' | 'unknown';
+  setOwnerPresence: (p: 'online' | 'offline' | 'unknown') => void;
+}) {
   // Preview mode — when true, every network fetch and every IndexedDB
   // read/write in this view is short-circuited. The UI still renders
   // identically to production so the landing-page preview shows the
   // real chat surface; only the side-effects are suppressed.
-  const { preview } = usePreviewMode();
+  //
+  // `scriptedMessages` is optional. When present AND preview is true,
+  // the ChatView seeds its initial messages state from this array
+  // instead of rendering an empty "first arrival" thread. No schema
+  // change — the scripted rows share the same shape the server /
+  // device layer returns, just loaded from props rather than fetched.
+  const { preview, scriptedMessages } = usePreviewMode();
   // Chat message as the UI knows it. Extended with delivery state so
   // each bubble can label itself honestly — "Saved on this device",
   // "Sending…", "Delivered", "Failed", "Offline". `serverMessageId` is
@@ -580,7 +747,9 @@ function ChatView({ owner, visitor, onOpenContacts }: { owner: NexUser; visitor:
   const [status, setStatus] = useState<'pending' | 'accepted' | 'declined' | 'blocked' | null>(null);
   const [text, setText] = useState('');
   const [isPending, startTransition] = useTransition();
-  const [presence, setPresence] = useState<'online' | 'offline' | 'unknown'>('unknown');
+  // Presence is hoisted — see `setOwnerPresence` prop. Local alias kept
+  // only so existing call sites below read naturally.
+  const setPresence = setOwnerPresence;
   const [callCentreOpen, setCallCentreOpen] = useState(false);
   // Last-send error for inline feedback. Cleared when the composer is edited
   // or a subsequent send succeeds. Short-lived; not persisted.
@@ -591,6 +760,31 @@ function ChatView({ owner, visitor, onOpenContacts }: { owner: NexUser; visitor:
   // their free-personal messages are sitting on NEX servers with no
   // device copy.
   const [idbStatus, setIdbStatus] = useState<'ok' | 'unavailable' | 'error'>('ok');
+
+  // Preview-only: when scripted messages are supplied via the
+  // PreviewMode context, seed them into the live `messages` state and
+  // flip the conversation `status` to 'accepted' so the real chat
+  // renders them with the same BubbleShell + MessageBubble markup it
+  // uses for real conversations. Runs once per mount; the two load
+  // effects below early-return in preview mode so nothing clobbers
+  // this seed.
+  useEffect(() => {
+    if (!preview) return;
+    if (!scriptedMessages || scriptedMessages.length === 0) return;
+    setMessages(scriptedMessages.map((m) => ({
+      id: m.id,
+      mine: m.senderUserId === visitor.id,
+      body: m.body,
+      createdAt: m.createdAt,
+      senderUserId: m.senderUserId,
+    })));
+    setStatus('accepted');
+    setPresence('online');
+    // Dependencies deliberately minimal — this is a one-shot seed and
+    // scriptedMessages is a stable reference supplied by the landing
+    // page server component.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   // Device-messages repo. Lazily initialised on first client render so
@@ -910,7 +1104,6 @@ function ChatView({ owner, visitor, onOpenContacts }: { owner: NexUser; visitor:
     reader.readAsDataURL(file);
   }
 
-  const rimClass = owner.hideOnline ? 'rim-unknown' : presence === 'online' ? 'rim-online' : presence === 'offline' ? 'rim-offline' : 'rim-unknown';
 
   if (viewingOwnDestination) {
     return (
@@ -922,8 +1115,8 @@ function ChatView({ owner, visitor, onOpenContacts }: { owner: NexUser; visitor:
   }
 
   return (
-    <div className="flex-1 flex flex-col p-3 gap-3">
-      <div className={`relative flex-1 flex flex-col rounded-xl2 bg-ink-50 ${rimClass} min-h-[55vh] overflow-hidden`}>
+    <div className="flex-1 min-h-0 flex flex-col gap-3 p-3">
+      <div className={`relative flex flex-col rounded-xl2 bg-ink-50 overflow-hidden ring-1 ring-ink-200/60 ${preview ? 'flex-1 min-h-0' : 'flex-1 min-h-[55vh]'}`}>
         {/*
          * Chat container background layer.
          *
@@ -981,7 +1174,7 @@ function ChatView({ owner, visitor, onOpenContacts }: { owner: NexUser; visitor:
             const isLastOfGroup = !sameAsNext;
             return (
               <div key={m.id} className="contents">
-                {showDate && <DateSeparator iso={m.createdAt} />}
+                {showDate && !preview && <DateSeparator iso={m.createdAt} />}
                 <BubbleShell
                   mine={m.mine}
                   createdAt={m.createdAt}
@@ -1084,6 +1277,13 @@ function ChatView({ owner, visitor, onOpenContacts }: { owner: NexUser; visitor:
           peerName={owner.displayName}
         />
       </div>
+      {/*
+       * Visitor-identity footer. Hidden in preview (landing page) — the
+       * marketing mock should not advertise the visitor's NEX ID / Guest
+       * state / claim link inside the chassis. The live `/[slug]` route
+       * keeps it, so claimed/guest visitors still see their identity.
+       */}
+      {!preview && (
       <div className="text-[11px] text-ink-400 text-center">
         You are <span className="font-mono">{visitor.nexId}</span> · {visitor.state === 'guest' ? 'NEX Guest' : visitor.displayName}
         {visitor.state === 'guest' && (
@@ -1093,6 +1293,7 @@ function ChatView({ owner, visitor, onOpenContacts }: { owner: NexUser; visitor:
           </>
         )}
       </div>
+      )}
     </div>
   );
 }
@@ -1137,8 +1338,25 @@ function formatDateChip(iso: string): string {
 }
 
 export function DateSeparator({ iso }: { iso: string }) {
+  // Night / day indicator — moon icon between 18:00 and 06:00 local time,
+  // sun icon otherwise. Based on the message timestamp, not the current
+  // wall clock, so historical chips stay meaningful.
+  const hour = new Date(iso).getHours();
+  const isNight = hour < 6 || hour >= 18;
   return (
-    <div className="self-center my-2 px-2.5 py-0.5 rounded-full bg-white/80 backdrop-blur-sm text-[10px] font-semibold uppercase tracking-wide text-ink-500 shadow-sm">
+    <div className="self-start sticky top-0 z-10 -ml-2 -mt-2 inline-flex items-center gap-1 px-2 py-0.5 rounded-br-md rounded-tl-md bg-white/85 backdrop-blur-sm text-[10px] font-semibold uppercase tracking-wide text-ink-500 shadow-sm">
+      {isNight ? (
+        // Moon
+        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+        </svg>
+      ) : (
+        // Sun
+        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="4" />
+          <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41" />
+        </svg>
+      )}
       {formatDateChip(iso)}
     </div>
   );
@@ -1274,7 +1492,7 @@ function MessageBubble({ mine, body, isLastOfGroup = true }: { mine: boolean; bo
     return <ConnectionStatusCard mine={mine} body={body} />;
   }
   return (
-    <div className={`px-3 py-2 rounded-2xl ${tail} text-sm whitespace-pre-wrap shadow-sm ${mine ? 'bg-brand-500 text-white' : 'bg-white border border-ink-100'}`}>
+    <div className={`px-3 py-2 rounded-2xl ${tail} text-sm whitespace-pre-wrap shadow-[0_2px_8px_rgba(10,11,16,0.07),0_1px_2px_rgba(10,11,16,0.05)] ${mine ? 'bg-brand-400 text-white' : 'bg-white border border-ink-100'}`}>
       {body}
     </div>
   );
@@ -2296,7 +2514,7 @@ function ProfileView({ owner }: { owner: NexUser }) {
   );
   return (
     <div className="flex-1 flex flex-col p-3 gap-3">
-      <div className="relative flex-1 flex flex-col rounded-xl2 bg-ink-50 rim-unknown min-h-[55vh] overflow-hidden">
+      <div className="relative flex-1 flex flex-col rounded-xl2 bg-ink-50 min-h-[55vh] overflow-hidden">
         {/* Shared chat-container background — same layered approach as
             ChatView so the Profile tab visually matches when the user
             switches tabs. See ChatView for the rationale behind using an
@@ -2391,6 +2609,11 @@ function ProfileView({ owner }: { owner: NexUser }) {
  * five platforms across the narrowest chassis width.
  */
 function SocialIconRow({ socials, displayName }: { socials: NonNullable<NexUser['socials']>; displayName: string }) {
+  // Preview mode: external social `<a target="_blank">` would open a new
+  // browser tab and escape the iPhone chassis. We render visually
+  // identical <button>s instead, which simply swallow the click. Live
+  // route is unchanged — real anchors with real external URLs.
+  const { preview } = usePreviewMode();
   const entries: Array<{ key: string; url: string; label: string; icon: React.ReactNode }> = [];
   if (socials.instagram) entries.push({ key: 'instagram', url: socials.instagram, label: 'Instagram', icon: <InstagramGlyph /> });
   if (socials.tiktok)    entries.push({ key: 'tiktok',    url: socials.tiktok,    label: 'TikTok',    icon: <TikTokGlyph /> });
@@ -2398,20 +2621,33 @@ function SocialIconRow({ socials, displayName }: { socials: NonNullable<NexUser[
   if (socials.facebook)  entries.push({ key: 'facebook',  url: socials.facebook,  label: 'Facebook',  icon: <FacebookGlyph /> });
   if (socials.youtube)   entries.push({ key: 'youtube',   url: socials.youtube,   label: 'YouTube',   icon: <YouTubeGlyph /> });
   if (entries.length === 0) return null;
+  const sharedClass = 'shrink-0 w-8 h-8 grid place-items-center rounded-full bg-brand-500 text-white hover:bg-brand-600 shadow-[0_3px_8px_rgba(255,114,0,0.30)] transition';
   return (
     <div className="mt-2 flex flex-nowrap gap-1.5 justify-center">
       {entries.map((e) => (
-        <a
-          key={e.key}
-          href={e.url}
-          target="_blank"
-          rel="noopener noreferrer"
-          aria-label={`${displayName} on ${e.label}`}
-          title={`${displayName} on ${e.label}`}
-          className="shrink-0 w-8 h-8 grid place-items-center rounded-full bg-brand-500 text-white hover:bg-brand-600 shadow-[0_3px_8px_rgba(255,114,0,0.30)] transition"
-        >
-          {e.icon}
-        </a>
+        preview ? (
+          <button
+            key={e.key}
+            type="button"
+            aria-label={`${displayName} on ${e.label}`}
+            title={`${displayName} on ${e.label}`}
+            className={sharedClass}
+          >
+            {e.icon}
+          </button>
+        ) : (
+          <a
+            key={e.key}
+            href={e.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label={`${displayName} on ${e.label}`}
+            title={`${displayName} on ${e.label}`}
+            className={sharedClass}
+          >
+            {e.icon}
+          </a>
+        )
       ))}
     </div>
   );
@@ -2465,7 +2701,7 @@ function YouTubeGlyph() {
 function AboutView({ owner }: { owner: NexUser }) {
   return (
     <div className="flex-1 flex flex-col p-3 gap-3">
-      <div className="relative flex-1 flex flex-col rounded-xl2 bg-ink-50 rim-unknown min-h-[55vh] overflow-hidden">
+      <div className="relative flex-1 flex flex-col rounded-xl2 bg-ink-50 min-h-[55vh] overflow-hidden">
         {/* Shared chat-container background (see ChatView). */}
         <div
           aria-hidden="true"
@@ -2502,7 +2738,7 @@ function LocationView({ owner }: { owner: NexUser }) {
   const region = owner.location?.region ?? '';
   return (
     <div className="flex-1 flex flex-col p-3 gap-3">
-      <div className="relative flex-1 flex flex-col rounded-xl2 bg-ink-50 rim-unknown min-h-[55vh] overflow-hidden">
+      <div className="relative flex-1 flex flex-col rounded-xl2 bg-ink-50 min-h-[55vh] overflow-hidden">
         {/* Shared chat-container background (see ChatView). */}
         <div
           aria-hidden="true"
@@ -2547,7 +2783,7 @@ function LocationView({ owner }: { owner: NexUser }) {
 function TranslatorView({ onClose, returnTo }: { onClose: () => void; returnTo: string }) {
   return (
     <div className="flex-1 flex flex-col p-3 gap-3">
-      <div className="relative flex-1 flex flex-col rounded-xl2 bg-ink-50 rim-unknown min-h-[55vh] overflow-hidden">
+      <div className="relative flex-1 flex flex-col rounded-xl2 bg-ink-50 min-h-[55vh] overflow-hidden">
         <div className="flex-1 overflow-y-auto p-3">
           <TranslatorPanel onClose={onClose} returnTo={returnTo} />
         </div>
@@ -2631,19 +2867,128 @@ function CurrencyFlagButton({ value, onChange }: { value: string; onChange: (v: 
   );
 }
 
+// ---------------------------------------------------------------------------
+// PreviewMenuPage — a chassis-contained mock page that opens when the
+// burger-menu's /me, /inbox or /claim link is tapped inside the landing
+// hero mock. Covers the iPhone chassis interior (absolute inset-0),
+// shows a honest "preview" placard explaining what the live page would
+// do, and offers a Back button to close. Purely visual — no real
+// account / inbox / claim actions run here.
+// ---------------------------------------------------------------------------
+function PreviewMenuPage({
+  which,
+  onClose,
+}: {
+  which: 'account' | 'inbox' | 'claim';
+  onClose: () => void;
+}) {
+  const copy = {
+    account: {
+      title: 'Account settings',
+      sub: 'Your preferences, identity and privacy controls',
+      body: 'Your NEX ID, profile photo, display name, country, currency, online-visibility toggle and notification preferences live here on the real app.',
+      cta: 'This is a preview — open the live app to edit your account.',
+    },
+    inbox: {
+      title: 'Your inbox',
+      sub: 'Every conversation you hold across NEX',
+      body: 'All conversations with people you\u2019ve messaged — across every NEX destination — gather here. Threaded, searchable, with the same bubbles you see in chat.',
+      cta: 'This is a preview — open the live app to see your inbox.',
+    },
+    claim: {
+      title: 'Claim your NEX ID',
+      sub: 'Keep your messages, contacts and NEX ID forever',
+      body: 'Set a passkey, add an email or phone recovery, and upgrade from NEX Guest to a permanent identity. All your current conversations, contacts and basket come with you.',
+      cta: 'This is a preview — open the live app to claim your ID.',
+    },
+  }[which];
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={copy.title}
+      className="absolute inset-0 z-40 flex flex-col bg-white"
+    >
+      <div className="flex items-center gap-2 px-3 py-2 border-b border-ink-100">
+        <button
+          onClick={onClose}
+          aria-label="Back"
+          className="p-2 rounded-md text-ink-700 hover:bg-ink-50"
+        >
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M19 12H5M12 19l-7-7 7-7" />
+          </svg>
+        </button>
+        <div className="flex-1 text-center text-sm font-semibold text-ink-900 truncate">
+          {copy.title}
+        </div>
+        <span className="w-9" aria-hidden="true" />
+      </div>
+      <div className="flex-1 min-h-0 overflow-y-auto px-5 py-5 flex flex-col items-center gap-4 text-center">
+        <div className="w-14 h-14 rounded-full bg-brand-500/10 text-brand-600 grid place-items-center">
+          {which === 'account' && (
+            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <circle cx="12" cy="8" r="4" /><path d="M4 21c0-4 4-6 8-6s8 2 8 6" />
+            </svg>
+          )}
+          {which === 'inbox' && (
+            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M22 12h-6l-2 3h-4l-2-3H2" /><path d="M5.45 5.11L2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z" />
+            </svg>
+          )}
+          {which === 'claim' && (
+            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <rect x="3" y="11" width="18" height="11" rx="2" ry="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" />
+            </svg>
+          )}
+        </div>
+        <div>
+          <h2 className="text-base font-semibold text-ink-900">{copy.title}</h2>
+          <p className="mt-1 text-xs text-ink-500">{copy.sub}</p>
+        </div>
+        <p className="text-sm text-ink-700 leading-relaxed max-w-[240px]">
+          {copy.body}
+        </p>
+        <div className="mt-2 px-3 py-1.5 rounded-full bg-ink-50 border border-ink-100 text-[11px] text-ink-500">
+          {copy.cta}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function BurgerMenu({
   owner,
   visitor,
   onClose,
   onAddToHomeScreen,
   onOpenTranslator,
+  onOpenPreviewPage,
+  onPreviewAlert,
 }: {
   owner: NexUser;
   visitor: NexUser;
   onClose: () => void;
   onAddToHomeScreen: () => void;
   onOpenTranslator: () => void;
+  /**
+   * Preview-mode interceptor for links that would otherwise navigate the
+   * visitor OFF the landing page (`/me`, `/inbox`, `/claim`). On the live
+   * route this is undefined — the plain `<a href>` still fires and real
+   * navigation happens. In preview we open a chassis-contained mock
+   * page view instead.
+   */
+  onOpenPreviewPage?: (which: 'account' | 'inbox' | 'claim') => void;
+  /**
+   * Preview-mode replacement for browser alert(). On the live route this
+   * is undefined — alert() still fires and the OS dialog appears. In
+   * preview we render a chassis-contained info card instead so the
+   * dialog can never paint outside the iPhone frame.
+   */
+  onPreviewAlert?: (title: string, body: string) => void;
 }) {
+  const { preview } = usePreviewMode();
   const [translatorActive] = useTranslatorActive();
   // Computed at click-time so this never participates in SSR/hydration.
   function getShareUrl() {
@@ -2651,12 +2996,23 @@ function BurgerMenu({
   }
   async function copyShare() {
     const url = getShareUrl();
-    try { await navigator.clipboard.writeText(url); alert('Link copied'); } catch { alert(url); }
+    try {
+      await navigator.clipboard.writeText(url);
+      if (preview) onPreviewAlert?.('Link copied', url);
+      else alert('Link copied');
+    } catch {
+      if (preview) onPreviewAlert?.('Share link', url);
+      else alert(url);
+    }
     onClose();
   }
   return (
     <div className="absolute right-2 top-14 z-20 w-60 rounded-xl bg-white shadow-soft border border-ink-100 py-1 text-sm">
-      <a className="block px-3 py-2 hover:bg-ink-50" href="/me">Account settings</a>
+      <a
+        className="block px-3 py-2 hover:bg-ink-50"
+        href="/me"
+        onClick={preview ? (e) => { e.preventDefault(); onOpenPreviewPage?.('account'); } : undefined}
+      >Account settings</a>
       <button
         className="w-full text-left px-3 py-2 hover:bg-ink-50 flex items-center justify-between gap-3"
         onClick={onOpenTranslator}
@@ -2670,8 +3026,18 @@ function BurgerMenu({
       </button>
       <button className="w-full text-left block px-3 py-2 hover:bg-ink-50" onClick={copyShare}>Share this NEX link</button>
       <button className="w-full text-left block px-3 py-2 hover:bg-ink-50" onClick={onAddToHomeScreen}>Add to home screen</button>
-      <a className="block px-3 py-2 hover:bg-ink-50" href="/inbox">Your inbox</a>
-      {visitor.state === 'guest' && <a className="block px-3 py-2 hover:bg-ink-50 text-brand-500 font-medium" href="/claim">Claim my NEX ID</a>}
+      <a
+        className="block px-3 py-2 hover:bg-ink-50"
+        href="/inbox"
+        onClick={preview ? (e) => { e.preventDefault(); onOpenPreviewPage?.('inbox'); } : undefined}
+      >Your inbox</a>
+      {visitor.state === 'guest' && (
+        <a
+          className="block px-3 py-2 hover:bg-ink-50 text-brand-500 font-medium"
+          href="/claim"
+          onClick={preview ? (e) => { e.preventDefault(); onOpenPreviewPage?.('claim'); } : undefined}
+        >Claim my NEX ID</a>
+      )}
       <div className="border-t border-ink-100 my-1" />
       {/*
        * Footer — three honest labels:
@@ -2695,12 +3061,13 @@ function BurgerMenu({
       <button
         type="button"
         onClick={() => {
-          alert(
-            'Sign out is being finalised.\n\n' +
+          const title = 'Sign out is being finalised';
+          const body =
             'The sign-back-in flow needs to work without exposing another ' +
             'user\u2019s details on a shared device. Until that design is ' +
-            'approved, use "Account settings" to manage your identity.',
-          );
+            'approved, use "Account settings" to manage your identity.';
+          if (preview) onPreviewAlert?.(title, body);
+          else alert(`${title}.\n\n${body}`);
         }}
         className="w-full text-left flex items-center gap-2 px-3 py-2 hover:bg-ink-50 text-ink-700"
       >

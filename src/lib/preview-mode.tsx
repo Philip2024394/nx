@@ -29,21 +29,55 @@
  */
 import { createContext, useContext, type ReactNode } from 'react';
 
+/**
+ * Scripted message row used only by the landing-page hero preview.
+ *
+ * Same shape as the real `Message` type (`src/lib/types.ts`) so no new
+ * schema is introduced — the ChatView just seeds its initial state
+ * from this array instead of fetching from the server/device. See
+ * `ChatView` in `PersonalDestination.tsx` for the single consumer.
+ *
+ * `senderUserId` must match either the viewing visitor's id (→ right-
+ * aligned "mine" bubble) or any other id (→ left-aligned incoming
+ * bubble). The displayed sender name comes from `owner.displayName`
+ * (via the real BubbleShell), so point incoming messages at the
+ * destination owner for them to label correctly.
+ */
+export type ScriptedMessage = {
+  id: string;
+  senderUserId: string;
+  body: string;
+  createdAt: string;
+};
+
 type PreviewModeValue = {
   preview: boolean;
+  /**
+   * Optional pre-seeded conversation. When present AND `preview` is
+   * true, the chat view renders these messages as the initial state —
+   * no network, no device read, no writes. Only consumed by the
+   * landing-page hero mock so visitors immediately see a friends-and-
+   * family conversation in the real NEX chat UI.
+   *
+   * Undefined on the live `/[slug]` route and on every other preview
+   * variant (shop / profile / about) → zero behaviour change there.
+   */
+  scriptedMessages?: ScriptedMessage[];
 };
 
 const PreviewModeContext = createContext<PreviewModeValue>({ preview: false });
 
 export function PreviewModeProvider({
   preview,
+  scriptedMessages,
   children,
 }: {
   preview: boolean;
+  scriptedMessages?: ScriptedMessage[];
   children: ReactNode;
 }) {
   return (
-    <PreviewModeContext.Provider value={{ preview }}>
+    <PreviewModeContext.Provider value={{ preview, scriptedMessages }}>
       {children}
     </PreviewModeContext.Provider>
   );

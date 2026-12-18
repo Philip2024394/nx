@@ -17,6 +17,7 @@
 import { useEffect, useRef, useState, useTransition } from 'react';
 import AddToHomeScreenModal, { type InviteContact } from './AddToHomeScreenModal';
 import { shouldInvite } from '@/lib/homescreen';
+import { usePreviewMode } from '@/lib/preview-mode';
 
 /**
  * Canonical NEX IDs — kept in sync with the server regex in /api/contacts.
@@ -38,6 +39,35 @@ export interface ContactRow {
   state: string;
   profileImage: string | null;
   acceptedAt: string;
+  /**
+   * Unread message count for this conversation — owner directive
+   * 2026-12-19: show a dark-red count pill overlaid on the contact's
+   * avatar so unread counts read at a glance. Optional; real server
+   * rows currently omit it (server contract unchanged — a follow-up
+   * endpoint will populate it per conversation). Rendered as a pill
+   * only when `> 0`; zero / undefined means no overlay.
+   */
+  unreadCount?: number;
+  /**
+   * Whether this contact owns a published NEX Shop — owner directive
+   * 2026-12-19: contacts with a shop get a small cart icon on the
+   * right side of their row so visitors can jump straight to the shop
+   * instead of opening the chat first. Optional; real server rows
+   * currently omit it (follow-up work to surface this from the user
+   * record / shop subscription). When true, `shopSlug` carries the
+   * destination the cart icon navigates to.
+   */
+  hasShop?: boolean;
+  /** Slug used by the cart icon when `hasShop` is true. */
+  shopSlug?: string | null;
+  /**
+   * Presence flag — owner directive 2026-12-19: online contacts get a
+   * green rim-glow around the (square) avatar, and online rows sort
+   * above offline rows. Optional; real server rows currently omit
+   * this (follow-up work to surface presence per contact). Treated
+   * as `false` when undefined.
+   */
+  isOnline?: boolean;
 }
 
 export interface PendingRow {
@@ -83,9 +113,22 @@ interface Props {
    * persisted. Remove/Add-to-home-screen are hidden for demo rows.
    */
   demoContact?: ContactRow | null;
+  /**
+   * Multiple synthetic contacts for the landing-page Personal
+   * Destination preview — so visitors can "feel what it's like with
+   * contacts". Rendered as the whole accepted list (no server fetch
+   * runs in chassis-preview mode). Each row is non-interactive beyond
+   * the tap-to-open-chat affordance; Remove / Add-to-home-screen are
+   * suppressed because these aren't real contacts.
+   */
+  demoContacts?: ContactRow[];
 }
 
-export default function ContactsDrawer({ open, onClose, onOpenChat, demoContact }: Props) {
+export default function ContactsDrawer({ open, onClose, onOpenChat, demoContact, demoContacts }: Props) {
+  // Chassis-containment flag (preview-mode = landing-page phone mock).
+  // Local state variable `preview` below is the lookup identity confirmation
+  // step, unrelated to this; aliased here to avoid the shadow.
+  const { preview: inChassisPreview } = usePreviewMode();
   const [loaded, setLoaded] = useState(false);
   const [contacts, setContacts] = useState<ContactRow[]>([]);
   const [incoming, setIncoming] = useState<PendingRow[]>([]);
@@ -158,6 +201,16 @@ export default function ContactsDrawer({ open, onClose, onOpenChat, demoContact 
   // Load on first open.
   useEffect(() => {
     if (!open || loaded) return;
+    // Chassis-preview mode (landing page): no network fetches. Seed
+    // the accepted-list straight from `demoContacts` so the landing
+    // visitor sees a populated contacts page instead of the empty-
+    // state card. Invitations stay empty — no inbound/outbound rows
+    // exist for a mock session.
+    if (inChassisPreview) {
+      setContacts(demoContacts ?? []);
+      setLoaded(true);
+      return;
+    }
     let cancelled = false;
     (async () => {
       try {
@@ -177,7 +230,7 @@ export default function ContactsDrawer({ open, onClose, onOpenChat, demoContact 
     return () => {
       cancelled = true;
     };
-  }, [open, loaded]);
+  }, [open, loaded, inChassisPreview, demoContacts]);
 
   // Escape to close; focus search on open.
   useEffect(() => {
@@ -193,11 +246,21 @@ export default function ContactsDrawer({ open, onClose, onOpenChat, demoContact 
     };
   }, [open, onClose]);
 
-  const filtered = contacts.filter((c) => {
-    if (!query.trim()) return true;
-    const q = query.trim().toLowerCase();
-    return c.displayName.toLowerCase().includes(q) || c.nexId.toLowerCase().includes(q);
-  });
+  const filtered = contacts
+    .filter((c) => {
+      if (!query.trim()) return true;
+      const q = query.trim().toLowerCase();
+      return c.displayName.toLowerCase().includes(q) || c.nexId.toLowerCase().includes(q);
+    })
+    // Online-first ordering — owner directive 2026-12-19. Stable
+    // within each bucket so contacts don't visually re-shuffle when
+    // the drawer re-renders with the same presence values.
+    .sort((a, b) => {
+      const aOn = a.isOnline ? 1 : 0;
+      const bOn = b.isOnline ? 1 : 0;
+      if (aOn !== bOn) return bOn - aOn;
+      return 0;
+    });
   // Demo contact: only shown when the parent passed one in (preview
   // mode). Still subject to the search filter so it can be dismissed
   // visually by typing a non-matching query.
@@ -393,9 +456,11 @@ export default function ContactsDrawer({ open, onClose, onOpenChat, demoContact 
 
   return (
     <>
-      {/* Scrim */}
+      {/* Scrim — in chassis-preview, anchor to the preview-root (`absolute`)
+          so the scrim is clipped to the iPhone frame instead of covering
+          the real browser viewport. Live route unchanged. */}
       <div
-        className={`fixed inset-0 z-40 bg-black/50 transition-opacity ${open ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'}`}
+        className={`${inChassisPreview ? 'absolute' : 'fixed'} inset-0 z-40 bg-black/50 transition-opacity ${open ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'}`}
         onClick={onClose}
         aria-hidden="true"
       />
@@ -413,7 +478,7 @@ export default function ContactsDrawer({ open, onClose, onOpenChat, demoContact 
           backgroundPosition: 'center',
           backgroundRepeat: 'no-repeat',
         }}
-        className={`fixed top-0 right-0 bottom-0 z-50 w-full max-w-md text-ink-900 shadow-2xl flex flex-col transition-transform duration-200 ease-out ${open ? 'translate-x-0' : 'translate-x-full'}`}
+        className={`${inChassisPreview ? 'absolute' : 'fixed'} top-0 right-0 bottom-0 z-50 w-full ${inChassisPreview ? '' : 'max-w-md'} text-ink-900 shadow-2xl flex flex-col transition-transform duration-200 ease-out ${open ? 'translate-x-0' : 'translate-x-full'}`}
       >
         {/* Header */}
         <header className="shrink-0 px-4 py-3 flex items-center justify-between">
@@ -551,43 +616,83 @@ export default function ContactsDrawer({ open, onClose, onOpenChat, demoContact 
                       onClick={() => onOpenChat?.(c)}
                       className="flex items-center gap-3 flex-1 min-w-0 text-left rounded-lg px-1 py-1 hover:bg-black/5"
                     >
-                      <Avatar name={c.displayName} image={c.profileImage} />
+                      <Avatar name={c.displayName} image={c.profileImage} unreadCount={c.unreadCount} isOnline={c.isOnline} />
                       <span className="flex-1 min-w-0">
                         <span className="block text-sm font-medium text-ink-900 truncate">{c.displayName}</span>
                         <span className="block text-[11px] font-mono text-ink-400 truncate">{c.nexId}</span>
                       </span>
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        // Force-show the invite even if it was previously
-                        // dismissed — the user is explicitly asking.
-                        setHsInvite({
-                          userId: c.userId,
-                          slug: c.slug,
-                          displayName: c.displayName,
-                          profileImage: c.profileImage,
-                        });
-                      }}
-                      aria-label={`Add ${c.displayName} to home screen`}
-                      title="Add to home screen"
-                      className="shrink-0 w-8 h-8 grid place-items-center rounded-md text-ink-400 hover:text-ink-900 hover:bg-black/5"
-                    >
-                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                        <path d="M12 3v12" />
-                        <path d="m7 8 5-5 5 5" />
-                        <path d="M20 21H4a1 1 0 0 1-1-1v-6" />
-                        <path d="M21 14v6a1 1 0 0 1-1 1" />
-                      </svg>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleRemove(c.userId)}
-                      aria-label={`Remove ${c.displayName}`}
-                      className="shrink-0 text-xs text-ink-400 hover:text-off px-2 py-1 rounded-md"
-                    >
-                      Remove
-                    </button>
+                    {/* Cart shortcut — only for contacts who own a shop.
+                        Opens the contact's NEX destination straight on the
+                        SHOP tab, bypassing the chat. Owner directive
+                        2026-12-19: "user can select the cart image and it
+                        will open direct the contacts shop". In chassis-
+                        preview mode the cart is visible but inert (the
+                        mock rows aren't real destinations) so a tap
+                        doesn't escape the phone frame. */}
+                    {c.hasShop && (
+                      inChassisPreview ? (
+                        <span
+                          aria-label={`${c.displayName}'s shop`}
+                          title="Open shop"
+                          className="shrink-0 w-8 h-8 grid place-items-center rounded-md text-brand-600 bg-brand-500/10"
+                        >
+                          <CartIcon />
+                        </span>
+                      ) : c.shopSlug ? (
+                        <a
+                          href={`/${c.shopSlug}?tab=shop`}
+                          aria-label={`Open ${c.displayName}'s shop`}
+                          title="Open shop"
+                          className="shrink-0 w-8 h-8 grid place-items-center rounded-md text-brand-600 bg-brand-500/10 hover:bg-brand-500/20"
+                        >
+                          <CartIcon />
+                        </a>
+                      ) : null
+                    )}
+                    {/* Row actions (Add-to-home-screen / Remove) fire real
+                        fetches. In chassis-preview mode the rows are mock
+                        contacts rendered just to show the visitor what a
+                        populated contacts page looks like, so the actions
+                        are suppressed entirely — matches the owner rule
+                        that preview actions must be stopped, not merely
+                        hidden-but-operational (here both: no button, no
+                        handler attached). */}
+                    {!inChassisPreview && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            // Force-show the invite even if it was previously
+                            // dismissed — the user is explicitly asking.
+                            setHsInvite({
+                              userId: c.userId,
+                              slug: c.slug,
+                              displayName: c.displayName,
+                              profileImage: c.profileImage,
+                            });
+                          }}
+                          aria-label={`Add ${c.displayName} to home screen`}
+                          title="Add to home screen"
+                          className="shrink-0 w-8 h-8 grid place-items-center rounded-md text-ink-400 hover:text-ink-900 hover:bg-black/5"
+                        >
+                          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                            <path d="M12 3v12" />
+                            <path d="m7 8 5-5 5 5" />
+                            <path d="M20 21H4a1 1 0 0 1-1-1v-6" />
+                            <path d="M21 14v6a1 1 0 0 1-1 1" />
+                          </svg>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleRemove(c.userId)}
+                          aria-label={`Remove ${c.displayName}`}
+                          className="shrink-0 text-xs text-ink-400 hover:text-off px-2 py-1 rounded-md"
+                        >
+                          Remove
+                        </button>
+                      </>
+                    )}
                   </li>
                 ))}
               </ul>
@@ -645,7 +750,13 @@ export default function ContactsDrawer({ open, onClose, onOpenChat, demoContact 
           )}
         </div>
 
-        {/* Footer — connect by NEX ID (transparent, sits on wallpaper) */}
+        {/* Footer — connect by NEX ID (transparent, sits on wallpaper).
+            Suppressed in chassis-preview mode: the whole form submits
+            against `/api/contacts/lookup` + `/api/contacts` which would
+            leak out of the landing-page preview. Visitors see the
+            populated list only — the real invite flow lives behind
+            Claim your NEX. */}
+        {!inChassisPreview && (
         <div className="shrink-0 px-4 py-3">
           {preview ? (
             <div className="space-y-2">
@@ -721,6 +832,7 @@ export default function ContactsDrawer({ open, onClose, onOpenChat, demoContact 
             </form>
           )}
         </div>
+        )}
 
       </aside>
       <AddToHomeScreenModal contact={hsInvite} onClose={() => setHsInvite(null)} />
@@ -739,20 +851,57 @@ function Section({ title, children }: { title?: string; children: React.ReactNod
   );
 }
 
-function Avatar({ name, image }: { name: string; image: string | null }) {
+function Avatar({ name, image, unreadCount, isOnline }: { name: string; image: string | null; unreadCount?: number; isOnline?: boolean }) {
   const initials = name
     .split(/\s+/)
     .filter(Boolean)
     .slice(0, 2)
     .map((p) => p[0]!.toUpperCase())
     .join('') || '?';
-  if (image) {
-    // eslint-disable-next-line @next/next/no-img-element
-    return <img src={image} alt="" className="w-10 h-10 rounded-full object-cover bg-white/10" />;
-  }
+  // Unread-message pill — owner directive 2026-12-19: overlay on the
+  // profile image, dark-red fill, white text, count number (not a
+  // bare dot). Rendered only when > 0 so quiet threads stay quiet.
+  // Caps at 99+ so the pill never widens unreasonably.
+  const showPill = typeof unreadCount === 'number' && unreadCount > 0;
+  const pillLabel = showPill ? (unreadCount! > 99 ? '99+' : String(unreadCount)) : '';
+  // Shape + presence — owner directive 2026-12-19: profile images are
+  // always SQUARE (slight corner rounding so they don't read as hard-
+  // edged tiles), and online contacts get a green rim glow. Offline
+  // rows have no rim at all so the contrast between presence states
+  // stays legible without a legend.
+  const shape = 'rounded-md';
+  const onlineRim = isOnline
+    ? 'ring-2 ring-emerald-500 shadow-[0_0_0_2px_rgba(16,185,129,0.25),0_0_10px_1px_rgba(16,185,129,0.45)]'
+    : '';
   return (
-    <span className="w-10 h-10 rounded-full grid place-items-center bg-brand-500/90 text-white text-sm font-semibold">
-      {initials}
+    <span className="relative inline-block shrink-0">
+      {image ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={image} alt="" className={`w-10 h-10 ${shape} object-cover bg-white/10 ${onlineRim}`} />
+      ) : (
+        <span className={`w-10 h-10 ${shape} grid place-items-center bg-brand-500/90 text-white text-sm font-semibold ${onlineRim}`}>
+          {initials}
+        </span>
+      )}
+      {showPill && (
+        <span
+          aria-label={`${pillLabel} unread message${unreadCount === 1 ? '' : 's'}`}
+          className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-red-800 text-white text-[10px] font-bold grid place-items-center ring-2 ring-white shadow-sm"
+        >
+          {pillLabel}
+        </span>
+      )}
     </span>
+  );
+}
+
+/** Small shop-cart glyph for contact rows that own a NEX Shop. */
+function CartIcon() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <circle cx="9" cy="21" r="1" />
+      <circle cx="20" cy="21" r="1" />
+      <path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6" />
+    </svg>
   );
 }

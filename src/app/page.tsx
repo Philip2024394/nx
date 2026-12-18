@@ -3,6 +3,8 @@ import { getOrCreateVisitor } from '@/lib/session/session';
 import { getUserBySlug, listProductsByShop } from '@/lib/data/store';
 import LandingNav from '@/components/landing/LandingNav';
 import PhoneMock from '@/components/landing/PhoneMock';
+import type { ScriptedMessage } from '@/lib/preview-mode';
+import type { ContactRow } from '@/components/ContactsDrawer';
 import WhatsNext from '@/components/landing/WhatsNext';
 
 /**
@@ -40,6 +42,203 @@ export default async function Home() {
     ? await listProductsByShop(alex.id, { onlyPublished: true })
     : [];
 
+  /*
+   * Hero chat script — owner-authored friends-and-family conversation
+   * (2026-12-19). Rendered INSIDE the real NEX chat UI by seeding the
+   * preview-mode ChatView's initial messages state. The real `Message`
+   * schema is unchanged — these rows share the same shape the server
+   * returns, so the existing BubbleShell + MessageBubble renderers
+   * paint the hero bubbles identically to any live conversation.
+   *
+   * `senderUserId` points at either the visitor (→ right-aligned
+   * "mine" bubble, labelled "You") or the destination owner (→ left-
+   * aligned incoming bubble, labelled with `owner.displayName`). To
+   * make the hero read as "Clare → You" we temporarily substitute the
+   * owner's displayName via an owner-override below.
+   */
+  const heroChatBaseIso = Date.now() - 2 * 60 * 1000; // ~2 min ago
+  const heroChatScript: ScriptedMessage[] = alex
+    ? [
+        // Earlier, scroll-only context so the container clearly has
+        // "more above" when the visitor first lands — demonstrates
+        // that the chat container scrolls up/down inside the standard
+        // size (owner directive 2026-12-19).
+        {
+          id: 'hero-m0a',
+          senderUserId: visitor.id,
+          body: 'Morning! \u2600\uFE0F',
+          createdAt: new Date(heroChatBaseIso - 11 * 60 * 1000).toISOString(),
+        },
+        {
+          id: 'hero-m0b',
+          senderUserId: alex.id,
+          body: 'Morning you \uD83D\uDE0A How was the run yesterday?',
+          createdAt: new Date(heroChatBaseIso - 10 * 60 * 1000).toISOString(),
+        },
+        {
+          id: 'hero-m0c',
+          senderUserId: visitor.id,
+          body: 'Good! A bit soggy though haha. Finished the loop by the canal.',
+          createdAt: new Date(heroChatBaseIso - 9 * 60 * 1000).toISOString(),
+        },
+        {
+          id: 'hero-m0d',
+          senderUserId: alex.id,
+          body: 'Nice one. I keep meaning to join you \uD83D\uDE05',
+          createdAt: new Date(heroChatBaseIso - 8 * 60 * 1000).toISOString(),
+        },
+        {
+          id: 'hero-m0e',
+          senderUserId: visitor.id,
+          body: 'Saturday? I\u2019ll bring coffee after \u2615',
+          createdAt: new Date(heroChatBaseIso - 7 * 60 * 1000).toISOString(),
+        },
+        {
+          id: 'hero-m0f',
+          senderUserId: alex.id,
+          body: 'Deal \uD83E\uDD1D',
+          createdAt: new Date(heroChatBaseIso - 6 * 60 * 1000).toISOString(),
+        },
+        // Owner-authored opening pair — the content specifically asked
+        // for. Lives at the BOTTOM so it\u2019s what\u2019s visible without
+        // scrolling, with the rest reachable by scrolling up.
+        {
+          id: 'hero-m1',
+          senderUserId: alex.id,
+          body: 'Hey! You up for a bite to eat later? Or maybe a little shopping at the mall? I need a new outfit for next week \uD83D\uDE02',
+          createdAt: new Date(heroChatBaseIso - 90_000).toISOString(),
+        },
+        {
+          id: 'hero-m2',
+          senderUserId: visitor.id,
+          body: 'Love to! \u2764\uFE0F But Mum\u2019s just popped over. Maybe later?',
+          createdAt: new Date(heroChatBaseIso - 60_000).toISOString(),
+        },
+        {
+          id: 'hero-m3',
+          senderUserId: alex.id,
+          body: 'No worries! Have a look at the NEX Shop though \u2014 you can find some lovely outfits and order food nearby too. \uD83D\uDE0D',
+          createdAt: new Date(heroChatBaseIso - 30_000).toISOString(),
+        },
+        {
+          id: 'hero-m4',
+          senderUserId: visitor.id,
+          body: 'Oh nice! Send me the link \uD83D\uDC40',
+          createdAt: new Date(heroChatBaseIso).toISOString(),
+        },
+      ]
+    : [];
+
+  /*
+   * Mock contact list for the Personal Destination section's PhoneMock.
+   * Shown only inside the preview chassis so landing visitors can
+   * "feel what it's like with contacts" (owner directive 2026-12-19).
+   * Not persisted anywhere; the whole array lives in server-rendered
+   * markup and is handed to the ContactsDrawer via `demoContacts`.
+   * Names/IDs are illustrative — no real user is referenced.
+   *
+   * `userId` carries a `demo-` prefix so a future engineer can grep for
+   * it and confirm these rows never reached a production code path.
+   * `acceptedAt` uses offsets from "now" so the recency sort feels
+   * natural rather than frozen in time.
+   */
+  const now = Date.now();
+  const since = (mins: number) => new Date(now - mins * 60 * 1000).toISOString();
+  const personalDestinationDemoContacts: ContactRow[] = [
+    {
+      userId: 'demo-contact-clare',
+      nexId: 'NX-104827',
+      slug: null,
+      displayName: 'Clare Davies',
+      state: 'claimed',
+      // Preset avatars from `/public/avatar-presets/` give the preview
+      // contacts real faces instead of initials — owner directive
+      // 2026-12-19. These are the same presets a claimed user can pick
+      // during claim, so the mock list reads like real NEX community.
+      profileImage: '/avatar-presets/av1.png',
+      acceptedAt: since(45),
+      // Online, two unread, no shop — "friend who messaged you".
+      isOnline: true,
+      unreadCount: 2,
+    },
+    {
+      userId: 'demo-contact-marco',
+      nexId: 'NX-291043',
+      slug: 'marco',
+      displayName: 'Marco Rossi',
+      state: 'claimed',
+      profileImage: '/avatar-presets/av2.png',
+      acceptedAt: since(180),
+      // Online shop-owner with unread — shows both the green rim AND
+      // the cart icon, demonstrating the two row affordances together.
+      isOnline: true,
+      unreadCount: 5,
+      hasShop: true,
+      shopSlug: 'marco',
+    },
+    {
+      userId: 'demo-contact-aisha',
+      nexId: 'NX-367218',
+      slug: 'aisha',
+      displayName: 'Aisha Patel',
+      state: 'claimed',
+      profileImage: '/avatar-presets/av3.png',
+      acceptedAt: since(60 * 24),
+      // Offline shop-owner — cart visible, no rim, no unread. Shows a
+      // visitor they can jump straight to a shop even when the owner
+      // is away.
+      isOnline: false,
+      hasShop: true,
+      shopSlug: 'aisha',
+    },
+    {
+      userId: 'demo-contact-jin',
+      nexId: 'NX-458190',
+      slug: null,
+      displayName: 'Jin Park',
+      state: 'claimed',
+      profileImage: '/avatar-presets/av4.png',
+      acceptedAt: since(60 * 24 * 2),
+      // Offline, no shop — baseline resting state.
+      isOnline: false,
+    },
+    {
+      userId: 'demo-contact-sophie',
+      nexId: 'NG-612355',
+      slug: null,
+      displayName: 'Sophie Laurent',
+      state: 'guest',
+      profileImage: '/avatar-presets/av5.png',
+      acceptedAt: since(60 * 24 * 3),
+      // Offline guest with one unread — demonstrates the pill on a
+      // guest row (no shop, no rim, dark-red count only).
+      isOnline: false,
+      unreadCount: 1,
+    },
+  ];
+
+  /*
+   * Hero-only display override: present the destination owner as
+   * "Clare" so the real ChatView labels incoming bubbles with Clare's
+   * name (BubbleShell reads `owner.displayName`). Only the DISPLAY
+   * fields are overridden — `id`, `slug`, etc. all remain Alex's so
+   * the preview continues to run against Alex's real seed data for
+   * every tab the visitor explores.
+   */
+  const heroOwner = alex
+    ? {
+        ...alex,
+        displayName: 'Clare',
+        // Override the avatar too — Alex's seed profile uses `preset:nex-01`
+        // (a male-presenting portrait). For the hero's Clare ↔ You chat we
+        // swap in `preset:nex-05`, the smiling female-presenting portrait
+        // from /public/avatar-presets. Only the DISPLAY field changes;
+        // `id`, `slug`, etc. still point at Alex's seed record so the
+        // preview's shop / profile / about tabs continue to hydrate.
+        profileImage: 'preset:nex-05',
+      }
+    : null;
+
   return (
     <>
       <LandingNav />
@@ -64,7 +263,7 @@ export default async function Home() {
               <div className="hero-shade mt-4 text-xl sm:text-2xl font-semibold text-ink-700 tracking-tight">
                 Chat. Shop. Connect.
               </div>
-              <div className="mt-5 inline-block max-w-xl lg:max-w-none rounded-2xl bg-ink-900/85 backdrop-blur-sm text-white/90 text-[15px] sm:text-base leading-relaxed px-5 py-4 shadow-[0_20px_60px_-30px_rgba(10,11,16,0.55)] space-y-3 text-left">
+              <div className="relative mt-5 inline-block max-w-xl lg:max-w-none rounded-2xl bg-ink-900/85 backdrop-blur-sm text-white/90 text-[15px] sm:text-base leading-relaxed px-5 py-4 md:pr-[150px] lg:pr-[180px] shadow-[0_20px_60px_-30px_rgba(10,11,16,0.55)] space-y-3 text-left">
                 <p>Your world moves faster with NEX.</p>
                 <p>The secret to great communities is keeping your inner circle just a fingertip away.</p>
                 <p>
@@ -75,7 +274,19 @@ export default async function Home() {
                 </p>
                 <p>One personal destination. One simple link. Your people, your conversations, your world.</p>
                 <p>Experience connection as it should be — seamless, effortless and a step ahead of its time.</p>
-                <p className="font-semibold text-white">This is NEX. A whole new way to connect.</p>
+                <h2 className="whitespace-nowrap text-sm sm:text-lg md:text-xl lg:text-2xl font-bold text-brand-500 tracking-tight">This is NEX. A whole new way to connect.</h2>
+                {/* Decorative streetwear character in the lower-right corner
+                    of the dark hero card. Hidden on narrow screens where
+                    there isn't room; the `md:pr-[150px]` gutter on the
+                    parent reserves space for the figure at md+ so copy
+                    doesn't flow underneath it. Transparent PNG, fully
+                    aria-hidden since it carries no information. */}
+                <img
+                  src="/whatsnext-skater-coding.png"
+                  alt=""
+                  aria-hidden="true"
+                  className="hidden md:block absolute bottom-0 right-2 w-[130px] lg:w-[160px] pointer-events-none select-none drop-shadow-[0_10px_20px_rgba(0,0,0,0.45)]"
+                />
               </div>
 
               <div className="mt-8 flex flex-col sm:flex-row items-stretch sm:items-center gap-3 sm:justify-start justify-center">
@@ -109,21 +320,32 @@ export default async function Home() {
             <div className="relative">
               <div className="absolute inset-0 -z-10 blur-3xl opacity-40 bg-gradient-to-br from-brand-400 to-transparent rounded-full" aria-hidden="true" />
               {/*
-               * Hero mock boots on the PROFILE / destination tab so the
-               * sharable-link card is the first thing visitors see — it
-               * carries the hero's core message ("share one link"). The
-               * other three sections' mocks each open on a different
-               * tab, so no two PhoneMocks demonstrate the same thing.
-               * Taps on SHOP / PROFILE / ABOUT / LOCATION switch INSIDE
-               * the frame — see PhoneMock.tsx.
+               * Hero mock shows a SCRIPTED friends-and-family chat
+               * (owner directive 2026-12-19) rendered INSIDE the REAL
+               * NEX chat UI. The outer screen / chat container / tab
+               * bar / header / composer all match every other page —
+               * only the message bodies are supplied up front via
+               * `scriptedMessages`, which seeds the real ChatView's
+               * initial state in preview mode.
+               *
+               * No change to the Message schema, chat behaviour,
+               * database, migrations, or authentication — see the
+               * `PreviewModeProvider` + ChatView useEffect in
+               * `PersonalDestination.tsx`.
+               *
+               * `heroOwner` is Alex's real record with a display-name
+               * override to "Clare" so incoming bubbles label as Clare
+               * — the id / slug / everything else stays Alex's so the
+               * preview still exercises real seed data for every tab.
                */}
-              {alex && (
+              {heroOwner && (
                 <PhoneMock
-                  variant="destination"
-                  ariaLabel="Interactive preview — Alex's NEX destination card with sharable link"
-                  owner={alex}
+                  variant="chat"
+                  ariaLabel="Interactive preview — a friendly NEX chat between Clare and you"
+                  owner={heroOwner}
                   visitor={visitor}
                   products={alexProducts}
+                  scriptedMessages={heroChatScript}
                 />
               )}
               {/*
@@ -180,6 +402,7 @@ export default async function Home() {
                   d: 'Pick a slug. Your destination lives at a URL people can remember and share.',
                   l: 'Claim yours →',
                   href: '/claim',
+                  img: '/how-step-01-claim.png',
                 },
                 {
                   n: '02',
@@ -187,20 +410,53 @@ export default async function Home() {
                   d: 'Drop your NEX link in a bio, a card, an SMS. Anyone can open it on any device.',
                   l: 'See a live NEX →',
                   href: '/alex',
+                  img: '/how-step-02-share.png',
                 },
                 {
                   n: '03',
                   t: 'People reach you',
                   d: 'Visitors chat, browse your shop and connect — without signing up for anything.',
-                  l: 'Open your inbox →',
-                  href: '/inbox',
+                  /* Step 3 CTA used to be "Open your inbox" but a landing
+                     visitor doesn't have an inbox yet — owner directive
+                     2026-12-19. Pointing to /claim instead makes the end
+                     of the funnel land on the conversion action. */
+                  l: 'Claim your NEX →',
+                  href: '/claim',
+                  img: '/how-step-03-connect.png',
                 },
               ].map((s) => (
-                <div key={s.n} className="group relative rounded-2xl bg-white/90 backdrop-blur border border-ink-100 p-6 shadow-soft hover:shadow-[0_20px_60px_-30px_rgba(10,11,16,0.35)] hover:-translate-y-0.5 transition">
-                  <div className="text-brand-500 font-mono text-xs font-bold tracking-wider">{s.n}</div>
-                  <div className="mt-3 text-lg font-bold tracking-tight text-ink-900">{s.t}</div>
-                  <div className="mt-2 text-[14px] text-ink-400 leading-relaxed">{s.d}</div>
-                  <Link href={s.href} className="mt-5 inline-flex items-center gap-1 text-[13px] font-semibold text-ink-900 hover:text-brand-600 transition">
+                <div key={s.n} className="group relative rounded-2xl overflow-hidden aspect-[9/16] bg-ink-100 shadow-soft hover:shadow-[0_20px_60px_-30px_rgba(10,11,16,0.35)] hover:-translate-y-0.5 transition">
+                  {/*
+                   * The poster image is the complete step card — step
+                   * number, headline and body copy are baked into the
+                   * artwork (owner-approved tall posters 2026-12-19,
+                   * supersedes the landscape + gradient overlay). The
+                   * HTML overlay that used to render s.n / s.t / s.d
+                   * is intentionally removed so we don't double-print
+                   * the same words on top of their painted versions.
+                   */}
+                  {/*
+                   * Accessibility: the poster IS an image-of-text, so
+                   * the alt attribute carries the full semantic content
+                   * (WCAG 1.1.1 — images of text must expose the text).
+                   * This keeps the headline + body searchable and read
+                   * aloud by assistive tech without a duplicate sr-only
+                   * span fighting the alt for the same words.
+                   */}
+                  <img
+                    src={s.img}
+                    alt={`Step ${s.n}. ${s.t}. ${s.d}`}
+                    className="absolute inset-0 w-full h-full object-cover select-none"
+                    loading="lazy"
+                    decoding="async"
+                  />
+                  {/* CTA button pinned to the lower-right of the banner.
+                      Owner directive 2026-12-19. Orange brand pill with
+                      heavy shadow for separation from the photo. */}
+                  <Link
+                    href={s.href}
+                    className="absolute bottom-4 right-4 inline-flex items-center gap-1 px-4 py-2 rounded-xl bg-brand-500 text-white text-[13px] font-semibold hover:bg-brand-600 active:scale-[0.98] transition shadow-[0_8px_24px_-6px_rgba(10,11,16,0.55)]"
+                  >
                     {s.l}
                   </Link>
                 </div>
@@ -220,6 +476,19 @@ export default async function Home() {
                   owner={alex}
                   visitor={visitor}
                   products={alexProducts}
+                  /*
+                   * Seed the chat view with the same owner-authored
+                   * "bite to eat / little shopping / order food nearby"
+                   * conversation the hero uses — without this prop the
+                   * real ChatView falls through to the empty first-
+                   * arrival thread and the mock reads as a blank screen
+                   * next to a headline that talks about chat bubbles.
+                   * Owner is Alex here (not the hero's "Clare" alias),
+                   * so the visitor sees a different correspondent name
+                   * than the hero, reinforcing that NEX Chat is a real
+                   * surface that works with any owner.
+                   */
+                  scriptedMessages={heroChatScript}
                 />
               )}
             </div>
@@ -230,26 +499,25 @@ export default async function Home() {
                 <br />
                 <span className="text-brand-500">Order food while you&rsquo;re at it.</span>
               </h2>
-              <p className="mt-5 text-[15px] text-ink-400 leading-relaxed max-w-lg">
-                NEX Chat is for the people in your life — mates planning a night out,
-                family across time zones, the restaurant down the road taking your
-                order, a maker you want to commission. All in one conversation
-                surface, not a contact form. Guests already have an identity, so
-                the first message doesn&rsquo;t need an account.
-              </p>
-              <ul className="mt-6 space-y-3 text-[14px] text-ink-700">
-                <FeatureBullet>Hang out, plan, laugh — then switch to shop or order food without leaving the chat</FeatureBullet>
-                <FeatureBullet>Guest-first identity — a NEX ID is minted the moment someone arrives</FeatureBullet>
-                <FeatureBullet>Online, typing and delivery state right on the conversation rim</FeatureBullet>
-                <FeatureBullet>Your inbox follows you across devices once you claim the guest</FeatureBullet>
-              </ul>
+              <BodyCard>
+                <p>
+                  NEX Chat is for the people in your life — mates planning a night out,
+                  family across time zones, the restaurant down the road taking your
+                  order, a maker you want to commission. All in one conversation
+                  surface, not a contact form. Guests already have an identity, so
+                  the first message doesn&rsquo;t need an account.
+                </p>
+                <ul className="space-y-3 text-[14px]">
+                  <FeatureBullet>Hang out, plan, laugh — then switch to shop or order food without leaving the chat</FeatureBullet>
+                  <FeatureBullet>Guest-first identity — a NEX ID is minted the moment someone arrives</FeatureBullet>
+                  <FeatureBullet>Online, typing and delivery state right on the conversation rim</FeatureBullet>
+                  <FeatureBullet>Your inbox follows you across devices once you claim the guest</FeatureBullet>
+                </ul>
+              </BodyCard>
               <div className="mt-8 flex flex-wrap gap-3">
                 <Link href="/alex" className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-ink-900 text-white text-[14px] font-semibold hover:bg-ink-800 transition">
                   Start a chat on /alex
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
-                </Link>
-                <Link href="/inbox" className="inline-flex items-center gap-2 px-5 py-3 rounded-xl border border-ink-200 text-ink-900 bg-white/80 backdrop-blur text-[14px] font-semibold hover:bg-white transition">
-                  Open your inbox
                 </Link>
               </div>
             </div>
@@ -264,20 +532,30 @@ export default async function Home() {
               <h2 className="hero-shade mt-3 text-4xl sm:text-5xl font-black tracking-tight text-ink-900 leading-[1.05]">
                 Browse the maker.
                 <br />
-                <span className="text-brand-500">Order the dinner.</span>
+                Find the local business.
+                <br />
+                <span className="text-brand-500">Discover the world.</span>
               </h2>
-              <p className="mt-5 text-[15px] text-ink-400 leading-relaxed max-w-lg">
-                A NEX Shop is not a storefront in a marketplace. It&rsquo;s the
-                owner&rsquo;s own destination — a restaurant taking orders, a maker
-                showing pieces, a friend sharing what they bake on weekends. You
-                see what they offer, and the person behind it is one tap away in
-                the same conversation.
-              </p>
-              <ul className="mt-6 space-y-3 text-[14px] text-ink-700">
-                <FeatureBullet>Owner-direct — no intermediary holds your conversation or your relationship</FeatureBullet>
-                <FeatureBullet>One destination carries the catalogue, the menu and the inbox</FeatureBullet>
-                <FeatureBullet>Ask before you order — a message is always next to the item</FeatureBullet>
-              </ul>
+              <BodyCard>
+                <p>
+                  A NEX Shop isn&rsquo;t a storefront buried inside a marketplace.
+                  It&rsquo;s the owner&rsquo;s own destination — a restaurant taking
+                  orders, a maker showcasing their work, a local business serving its
+                  community, or a creator sharing something with the world.
+                </p>
+                <p>
+                  Discover businesses nearby or explore makers and shops anywhere in
+                  the world. Wherever you find them, the experience stays the same:
+                  see what they offer, connect directly with the owner, and continue
+                  the conversation inside NEX.
+                </p>
+                <ul className="space-y-3 text-[14px]">
+                  <FeatureBullet>Discover without borders — find local businesses or explore shops anywhere in the world</FeatureBullet>
+                  <FeatureBullet>Owner-direct — no intermediary owns your conversation or your relationship</FeatureBullet>
+                  <FeatureBullet>One destination — the catalogue, menu, products and inbox arrive together</FeatureBullet>
+                  <FeatureBullet>Ask before you order — a message is always next to the item</FeatureBullet>
+                </ul>
+              </BodyCard>
               <div className="mt-8 flex flex-wrap gap-3">
                 <Link href="/alex" className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-brand-500 hover:bg-brand-600 text-white text-[14px] font-semibold transition">
                   Browse Alex&rsquo;s shop
@@ -318,10 +596,8 @@ export default async function Home() {
                     <span className="w-1.5 h-1.5 rounded-full bg-brand-500" aria-hidden="true" />
                     Your personal destination
                   </div>
-                  <h2 className="mt-5 text-4xl sm:text-5xl font-black tracking-tight leading-[1.05]">
-                    One destination.
-                    <br />
-                    <span className="text-brand-500">Your choice who connects.</span>
+                  <h2 className="mt-5 text-3xl sm:text-4xl font-black tracking-tight leading-[1.05] whitespace-nowrap">
+                    A destination. <span className="text-brand-500">Your choice who connects.</span>
                   </h2>
                   <p className="mt-5 text-[15px] text-white/70 leading-relaxed max-w-lg">
                     Your NEX brings your chat, shop and personal profile together in one place.
@@ -340,12 +616,12 @@ export default async function Home() {
                    * NEX ID — plus three operational facts (getting
                    * started, who can find you, where it works). Four
                    * cards arranged in a 2-column grid on wide
-                   * viewports. Values stay literal: `nex.app/you` and
+                   * viewports. Values stay literal: `nex.com/you` and
                    * `0000` are illustrative placeholders, not promises.
                    */}
                   <div className="mt-8 grid grid-cols-2 gap-3 max-w-md">
-                    <Stat label="Your destination" value="nex.app/you" mono />
-                    <Stat label="Your NEX ID" value="0000" mono />
+                    <Stat label="Your destination" value="nex.com/you" mono claimable />
+                    <Stat label="Your NEX ID" value="0000" mono claimable />
                     <Stat label="Getting started" value="guest-first · no signup for visitors" />
                     <Stat label="Who can find you" value="people you share your link or ID with" />
                     <Stat label="Where it works" value="browser · PWA" />
@@ -365,11 +641,21 @@ export default async function Home() {
                 <div>
                   {alex && (
                     <PhoneMock
-                      variant="about"
-                      ariaLabel="Personal destination preview — ABOUT tab showing who the owner is"
+                      /* Profile tab sits behind the Contacts drawer so
+                         there's a real owner-identity surface visible if
+                         the visitor closes the drawer. The drawer boots
+                         open on first render (preview only) so the
+                         visitor lands straight on the contacts page —
+                         owner directive 2026-12-19: "show some mock
+                         contacts on the contacts page so user can feel
+                         what it's like with contacts". */
+                      variant="destination"
+                      ariaLabel="Personal destination preview — contacts page showing a populated contact list"
                       owner={alex}
                       visitor={visitor}
                       products={alexProducts}
+                      contactsOpenInitially
+                      demoContacts={personalDestinationDemoContacts}
                     />
                   )}
                 </div>
@@ -382,20 +668,70 @@ export default async function Home() {
         <section className="relative py-20 sm:py-28 px-5 sm:px-8">
           <div className="max-w-6xl mx-auto">
             <SectionHeading
-              eyebrow="Make it yours"
-              title={<>Personalisation that feels like <span className="text-brand-500">you.</span></>}
-              lede="Your NEX is a surface, not a template. Choose a theme, pick a preset avatar, set your country, write your about. Every visit lands on your identity — not ours."
+              eyebrow="Built around you"
+              title={<>The features <span className="text-brand-500">that actually matter.</span></>}
+              lede="Everyday NEX, not window dressing. Translate as you chat, pin favourites to your home screen, share to social in one tap, and keep your NEX ID for the people you actually trust."
             />
-            <div className="mt-14 grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            {/* items-start stops the grid from stretching every card to
+                the tallest row — the four posters differ by a few px in
+                height (761 / 756 / 748 / 743), and without items-start
+                the three shorter cards showed the container's bg-ink-100
+                fill below the image. With items-start each card is only
+                as tall as its poster — no white footer. */}
+            <div className="mt-14 grid sm:grid-cols-2 lg:grid-cols-4 gap-4 items-start">
               {[
-                { t: 'Chat themes', d: 'Pick a conversation palette that matches your identity.' },
-                { t: 'Preset avatars', d: 'A library of ready-to-wear NEX avatars — or your own.' },
-                { t: 'Country & currency', d: 'The right flag and the right prices for your region.' },
-                { t: 'About panel', d: 'A few lines, a location pin, your socials. No noise.' },
+                {
+                  t: 'Auto-translate',
+                  d: 'Chat across languages. Messages translate on the fly, so you write once and they read in theirs.',
+                  img: '/feature-auto-translate.png',
+                },
+                {
+                  t: 'Pin to home screen',
+                  d: 'Keep the NEX destinations you love one tap away — add them to your phone like an app.',
+                  img: '/feature-pin-home.png',
+                },
+                {
+                  t: 'Share in one tap',
+                  d: 'Push a product straight to Instagram, TikTok or WhatsApp. Every link brings people back to your NEX.',
+                  img: '/feature-share-tap.png',
+                },
+                {
+                  t: 'NEX ID is friends-only',
+                  d: 'Share the link with the world. Share the ID only with the people you actually want in your circle.',
+                  img: '/feature-nex-id-friends.png',
+                },
               ].map((p) => (
-                <div key={p.t} className="rounded-2xl bg-white/90 backdrop-blur border border-ink-100 p-5 shadow-soft">
-                  <div className="text-[13px] font-bold text-ink-900">{p.t}</div>
-                  <div className="mt-1.5 text-[13px] text-ink-400 leading-relaxed">{p.d}</div>
+                /*
+                 * Feature card = poster only. Owner directive 2026-12-19:
+                 * the title + body copy are already baked into the poster
+                 * artwork, so rendering them again as HTML text underneath
+                 * double-prints the same words. Matches the How-it-works
+                 * step posters above.
+                 *
+                 * Accessibility: because the poster IS an image-of-text,
+                 * the alt attribute carries the full semantic content
+                 * (WCAG 1.1.1). This keeps the headline + body searchable
+                 * and read aloud by assistive tech without a duplicate
+                 * sr-only span fighting the alt for the same words.
+                 */
+                /*
+                 * Container has NO forced aspect ratio — the posters are
+                 * roughly 2:3 and `aspect-[3/4] + object-cover` was
+                 * cropping top/bottom off every card. The image is shown
+                 * at its natural aspect: `h-auto w-full` lets it fill
+                 * the grid column width and set its own height, so the
+                 * whole poster (including bottom-edge copy baked into
+                 * the artwork) is visible. All four posters are near-
+                 * identical ratios so the cards still line up visually.
+                 */
+                <div key={p.t} className="rounded-2xl overflow-hidden shadow-soft bg-ink-100">
+                  <img
+                    src={p.img}
+                    alt={`${p.t}. ${p.d}`}
+                    className="block w-full h-auto select-none"
+                    loading="lazy"
+                    decoding="async"
+                  />
                 </div>
               ))}
             </div>
@@ -446,29 +782,32 @@ export default async function Home() {
         {/* ============ FINAL CTA ============ */}
         <section className="relative py-20 sm:py-28 px-5 sm:px-8">
           <div className="max-w-4xl mx-auto text-center">
-            <div className="rounded-3xl bg-white/90 backdrop-blur border border-ink-100 p-10 sm:p-14 shadow-[0_40px_120px_-40px_rgba(10,11,16,0.35)]">
-              <div className="mx-auto w-14 h-14 rounded-2xl bg-brand-500 text-white grid place-items-center text-2xl font-black shadow-[0_10px_30px_-10px_rgba(255,114,0,0.6)]">
-                N
-              </div>
-              <h2 className="hero-shade mt-6 text-4xl sm:text-5xl font-black tracking-tight text-ink-900 leading-[1.05]">
-                Your world. <span className="text-brand-500">One NEX.</span>
-              </h2>
-              <p className="mt-4 text-[15px] text-ink-400 max-w-xl mx-auto">
-                Explore a live destination, open your inbox, or claim your own NEX URL and start sharing.
-              </p>
-              <div className="mt-8 flex flex-col sm:flex-row items-stretch sm:items-center sm:justify-center gap-3">
-                <Link href="/alex" className="inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-xl bg-brand-500 hover:bg-brand-600 text-white text-[15px] font-semibold shadow-[0_10px_30px_-10px_rgba(255,114,0,0.6)] transition">
-                  Explore /alex
-                </Link>
-                <Link href="/claim" className="inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-xl bg-ink-900 hover:bg-ink-800 text-white text-[15px] font-semibold transition">
-                  Claim your NEX
-                </Link>
-                <Link href="/inbox" className="inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-xl bg-white border border-ink-200 text-ink-900 text-[15px] font-semibold hover:bg-ink-50 transition">
-                  Your inbox
-                </Link>
-              </div>
-              <div className="mt-6 text-[12px] text-ink-400">
-                Visiting as <span className="font-mono text-ink-900">{visitor.nexId}</span> · {visitor.state === 'guest' ? 'guest — no registration needed' : visitor.state}
+            {/*
+             * Final-CTA = owner-supplied "NEX — Your World, One
+             * Destination" artwork as the whole surface (headline,
+             * subtitle and N-logo are baked into the image).
+             * Container is a 16:9 frame (matches the 1672×941 source).
+             * Veil removed — image shows at full contrast. The CTA
+             * buttons + visitor line are pinned to the lower-right
+             * corner so they sit over the image's quieter area without
+             * covering the painted text (owner directive 2026-12-19).
+             */}
+            <div
+              className="relative overflow-hidden rounded-3xl border border-ink-100 shadow-[0_40px_120px_-40px_rgba(10,11,16,0.35)] bg-cover bg-center bg-no-repeat aspect-[1672/941]"
+              style={{ backgroundImage: "url('/final-cta-bg.png')" }}
+            >
+              <div className="absolute bottom-6 right-6 sm:bottom-8 sm:right-8 flex flex-col items-end gap-3">
+                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+                  <Link href="/alex" className="inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-xl bg-brand-500 hover:bg-brand-600 text-white text-[15px] font-semibold shadow-[0_10px_30px_-10px_rgba(255,114,0,0.6)] transition">
+                    Explore /alex
+                  </Link>
+                  <Link href="/claim" className="inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-xl bg-ink-900 hover:bg-ink-800 text-white text-[15px] font-semibold transition">
+                    Claim your NEX
+                  </Link>
+                </div>
+                <div className="text-[12px] text-white bg-ink-900/70 backdrop-blur-sm rounded-md px-2.5 py-1 shadow-sm">
+                  Visiting as <span className="font-mono">{visitor.nexId}</span> · {visitor.state === 'guest' ? 'guest — no registration needed' : visitor.state}
+                </div>
               </div>
             </div>
           </div>
@@ -497,13 +836,7 @@ export default async function Home() {
               { label: 'Offers', href: '/offers' },
             ]}/>
           </div>
-          {/* Centered Terms · Privacy — always present in the footer area. */}
-          <div className="max-w-6xl mx-auto mt-10 flex items-center justify-center gap-2 text-[13px] font-semibold text-ink-700">
-            <Link href="/terms" className="hover:text-brand-600 transition">Terms</Link>
-            <span aria-hidden="true" className="text-ink-300">·</span>
-            <Link href="/privacy" className="hover:text-brand-600 transition">Privacy</Link>
-          </div>
-          <div className="max-w-6xl mx-auto mt-6 pt-6 border-t border-ink-100/70 flex flex-col sm:flex-row items-center justify-between gap-3 text-[11px] text-ink-400">
+          <div className="max-w-6xl mx-auto mt-10 pt-6 border-t border-ink-100/70 flex flex-col sm:flex-row items-center justify-between gap-3 text-[11px] text-ink-400">
             <div>© {new Date().getFullYear()} NEX. All rights reserved.</div>
             <div className="font-mono">
               You: <span className="text-ink-700">{visitor.nexId}</span> · {visitor.state}
@@ -554,11 +887,95 @@ function FeatureBullet({ children }: { children: React.ReactNode }) {
   );
 }
 
-function Stat({ label, value, mono = false }: { label: string; value: string; mono?: boolean }) {
+/*
+ * Dark tinted container used around NEX section body copy + bullet
+ * lists so the paragraphs read against the orange graffiti wallpaper
+ * the way the hero's dark card does. Owner directive 2026-12-19:
+ * "the text must be on container tinted black — same for all text
+ * paragraphes". Matches the hero card's chrome (same rounded-2xl,
+ * same bg-ink-900/85, same backdrop-blur-sm, same drop shadow) so
+ * the dark cards read as a shared design element down the page.
+ */
+function BodyCard({ children }: { children: React.ReactNode }) {
   return (
-    <div className="rounded-xl bg-white/5 border border-white/10 px-3 py-2.5">
-      <div className="text-[9px] uppercase tracking-wider text-white/50 font-bold">{label}</div>
-      <div className={'mt-0.5 text-[13px] font-semibold text-white ' + (mono ? 'font-mono' : '')}>{value}</div>
+    <div className="mt-5 max-w-lg rounded-2xl bg-ink-900/85 backdrop-blur-sm text-white/90 text-[15px] leading-relaxed px-5 py-4 space-y-4 shadow-[0_20px_60px_-30px_rgba(10,11,16,0.55)]">
+      {children}
+    </div>
+  );
+}
+
+/*
+ * NEX stat card — used in the Personal Destination section to list the
+ * literal "ways to connect" (nex.com/you, NEX ID, where it works etc.).
+ *
+ * Owner directive 2026-12-19: these cards must feel colourful and
+ * exciting with orange headers, and the two "first come, first served"
+ * entries (URL + NEX ID) should visually hint at live verification so
+ * visitors feel the urgency of claiming a slug before someone else does.
+ *
+ * Variants:
+ *   claimable=false  — understated info chip (unchanged intent, warmer
+ *                      border + orange label as per the "more colourful"
+ *                      directive).
+ *   claimable=true   — brand-orange border + glow, pulsing green
+ *                      "Available" pill, and a slow orange sweep across
+ *                      the card that reads as a live availability scan.
+ *                      Pure visual demo — no real reachability check.
+ */
+function Stat({
+  label,
+  value,
+  mono = false,
+  claimable = false,
+}: {
+  label: string;
+  value: string;
+  mono?: boolean;
+  claimable?: boolean;
+}) {
+  return (
+    <div
+      className={
+        'relative rounded-xl overflow-hidden px-3 py-2.5 ' +
+        (claimable
+          ? 'bg-ink-800/80 border border-brand-500/50 shadow-[0_0_28px_-10px_rgba(255,114,0,0.55)]'
+          : 'bg-white/5 border border-brand-500/20')
+      }
+    >
+      {claimable && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-y-0 left-0 w-1/3 bg-gradient-to-r from-transparent via-brand-500/25 to-transparent animate-stat-sweep"
+        />
+      )}
+      <div className="relative flex items-center justify-between gap-2">
+        <div className="text-[10px] uppercase tracking-wider font-bold text-brand-500">
+          {label}
+        </div>
+        {claimable && (
+          <div className="flex items-center gap-1 text-[9px] font-bold text-ok uppercase tracking-wider">
+            <span className="relative flex h-1.5 w-1.5" aria-hidden="true">
+              <span className="absolute inline-flex h-full w-full rounded-full bg-ok opacity-75 animate-ping" />
+              <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-ok" />
+            </span>
+            Available
+          </div>
+        )}
+      </div>
+      <div
+        className={
+          'relative mt-0.5 font-semibold text-white ' +
+          (claimable ? 'text-[15px]' : 'text-[13px]') +
+          (mono ? ' font-mono' : '')
+        }
+      >
+        {value}
+      </div>
+      {claimable && (
+        <div className="relative mt-1 text-[10px] font-mono text-white/55">
+          first come · first served
+        </div>
+      )}
     </div>
   );
 }

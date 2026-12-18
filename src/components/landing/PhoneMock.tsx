@@ -30,6 +30,8 @@
  */
 
 import type { NexUser, Product } from '@/lib/types';
+import type { ScriptedMessage } from '@/lib/preview-mode';
+import type { ContactRow } from '@/components/ContactsDrawer';
 import PersonalDestination from '@/components/PersonalDestination';
 
 type Variant = 'chat' | 'shop' | 'destination' | 'about';
@@ -41,6 +43,9 @@ export default function PhoneMock({
   owner,
   visitor,
   products,
+  scriptedMessages,
+  demoContacts,
+  contactsOpenInitially,
   linkToDemo: _linkToDemo = true,
 }: {
   variant: Variant;
@@ -51,6 +56,22 @@ export default function PhoneMock({
   visitor: NexUser;
   /** Owner's real published products — same query as the live `/[slug]` route. */
   products: Product[];
+  /**
+   * Optional scripted chat conversation. When provided AND variant is
+   * 'chat', the real ChatView inside PersonalDestination seeds its
+   * initial messages from this array instead of showing the empty
+   * first-arrival thread. Used only by the landing-page hero mock.
+   */
+  scriptedMessages?: ScriptedMessage[];
+  /**
+   * Optional mock contacts rendered inside the ContactsDrawer when it
+   * opens. Paired with `contactsOpenInitially` on the Personal
+   * Destination section so the preview phone shows a populated contacts
+   * page, letting landing visitors "feel what it's like with contacts".
+   */
+  demoContacts?: ContactRow[];
+  /** Boots the ContactsDrawer open on first render in preview mode. */
+  contactsOpenInitially?: boolean;
   /** Preserved for API compatibility. Currently unused — the caller renders its own "Open live demo" affordance beside the mock. */
   linkToDemo?: boolean;
 }) {
@@ -64,25 +85,42 @@ export default function PhoneMock({
     <div
       role="group"
       aria-label={ariaLabel}
-      className="relative mx-auto w-[280px] sm:w-[300px] rounded-[2.4rem] bg-ink-900 p-[7px] shadow-[0_30px_80px_-20px_rgba(10,11,16,0.45),0_12px_32px_-12px_rgba(255,114,0,0.25)]"
+      /* Mobile (< 640px, owner directive 2026-12-19): the iPhone chrome
+         is dropped — a phone user doesn't need a picture-of-a-phone
+         around the preview. From sm: upward the full chassis shell is
+         restored (black bezel, rounded corners, device shadow). The
+         positioned `relative` wrapper is kept on every size because
+         the chassis-containment work (see PersonalDestination preview
+         overlays) relies on it as a positioned ancestor for the
+         `absolute inset-0` overlays. */
+      className="relative mx-auto w-[280px] sm:w-[300px] sm:rounded-[2.4rem] sm:bg-ink-900 sm:p-[7px] sm:shadow-[0_30px_80px_-20px_rgba(10,11,16,0.45),0_12px_32px_-12px_rgba(255,114,0,0.25)]"
     >
-      {/* iPhone side buttons — device chrome, not NEX chrome. */}
-      <div className="absolute left-[-3px] top-24 w-[3px] h-10 rounded-l bg-ink-800" aria-hidden="true" />
-      <div className="absolute left-[-3px] top-40 w-[3px] h-16 rounded-l bg-ink-800" aria-hidden="true" />
-      <div className="absolute right-[-3px] top-32 w-[3px] h-14 rounded-r bg-ink-800" aria-hidden="true" />
+      {/* iPhone side buttons — device chrome, not NEX chrome.
+          Hidden on mobile per owner directive — same reason as the
+          outer bezel: redundant on a device that IS a phone. */}
+      <div className="hidden sm:block absolute left-[-3px] top-24 w-[3px] h-10 rounded-l bg-ink-800" aria-hidden="true" />
+      <div className="hidden sm:block absolute left-[-3px] top-40 w-[3px] h-16 rounded-l bg-ink-800" aria-hidden="true" />
+      <div className="hidden sm:block absolute right-[-3px] top-32 w-[3px] h-14 rounded-r bg-ink-800" aria-hidden="true" />
 
       {/* Chassis screen. The REAL `PersonalDestination` renders inside.
           Aspect ratio + overflow-hidden clip anything the live app
-          would otherwise paint beyond the device bounds. */}
+          would otherwise paint beyond the device bounds.
+          On mobile the aggressive `rounded-[2rem]` iPhone-screen
+          curve relaxes to a plain rounded-xl — matches the dropped
+          outer bezel. Containment behaviour is unchanged (still
+          `relative overflow-hidden`), so the chassis-contained
+          overlays (sign-out dialog, contacts drawer, status viewer)
+          continue to attach to this element. */}
       <div
-        className="relative overflow-hidden rounded-[2rem] aspect-[9/19.5] flex flex-col bg-cover bg-center bg-no-repeat"
+        className="relative overflow-hidden rounded-xl sm:rounded-[2rem] aspect-[9/19.5] flex flex-col bg-cover bg-center bg-no-repeat"
         style={{ backgroundImage: "url('/nex-wallpaper-phone.png')" }}
       >
         {/* iPhone dynamic island (device chrome, not NEX chrome).
             Sits on top of the destination so it reads like a device
-            notch rather than part of the UI below it. */}
+            notch rather than part of the UI below it.
+            Hidden on mobile — same reason as the rest of the frame. */}
         <div
-          className="absolute top-2 left-1/2 -translate-x-1/2 z-30 w-[88px] h-[22px] rounded-full bg-ink-900"
+          className="hidden sm:block absolute top-2 left-1/2 -translate-x-1/2 z-30 w-[88px] h-[22px] rounded-full bg-ink-900"
           aria-hidden="true"
         />
 
@@ -95,6 +133,9 @@ export default function PhoneMock({
           products={products}
           preview
           initialTab={initialTab}
+          scriptedMessages={scriptedMessages}
+          demoContacts={demoContacts}
+          contactsOpenInitially={contactsOpenInitially}
         />
       </div>
     </div>

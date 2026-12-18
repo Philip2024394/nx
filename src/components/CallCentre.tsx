@@ -82,7 +82,7 @@ export default function CallCentre({ open, onClose, onCapture, peerName }: Props
 // ---------------------------------------------------------------------------
 function MenuView({ onPick, peerName }: { onPick: (v: View) => void; peerName?: string }) {
   return (
-    <div className="flex-1 overflow-hidden px-4 py-3 flex flex-col">
+    <div className="flex-1 min-h-0 overflow-hidden px-3 py-2 flex flex-col">
       <style>{`
         [data-cc-tile] { transition: transform 180ms ease, box-shadow 180ms ease, border-color 180ms ease, background 180ms ease; }
         [data-cc-tile]:hover { transform: translateY(-2px); border-color: rgba(255,114,0,0.6); background: #FFF5EC; box-shadow: 0 10px 28px rgba(255,114,0,0.18), 0 2px 6px rgba(0,0,0,0.06); }
@@ -96,23 +96,26 @@ function MenuView({ onPick, peerName }: { onPick: (v: View) => void; peerName?: 
         }
       `}</style>
 
-      {/* Hero — tighter, no bottom scroll. Solid brand-500 to match the
-          Auto-translate modal palette (same shadow + hue). */}
-      <div style={{ textAlign: 'center', margin: '2px 0 8px' }}>
+      {/* Hero — compacted to fit the chat container without scrolling.
+          Icon 46→36, margins tightened, h2 17→15. Original sizing lived
+          on full-viewport call-centre page where height wasn't a
+          constraint; inside the chat container we have ~440 px to work
+          with, so every row has to earn its space. */}
+      <div style={{ textAlign: 'center', margin: '0 0 6px' }}>
         <div
           aria-hidden
           style={{
             display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
-            width: 46, height: 46, marginBottom: 4, borderRadius: '50%',
+            width: 36, height: 36, marginBottom: 2, borderRadius: '50%',
             background: '#FF7200', color: '#FFF',
             boxShadow: '0 4px 12px rgba(255,114,0,0.35)',
           }}
         >
           <PhoneIcon />
         </div>
-        <h2 style={{ margin: 0, fontSize: 17, fontWeight: 800, letterSpacing: '-0.01em', color: '#1F2430' }}>Call Centre</h2>
+        <h2 style={{ margin: 0, fontSize: 15, fontWeight: 800, letterSpacing: '-0.01em', color: '#1F2430' }}>Call Centre</h2>
         {peerName && (
-          <p style={{ margin: '2px auto 0', maxWidth: 380, fontSize: 12, color: '#6B7280', lineHeight: 1.35 }}>
+          <p style={{ margin: '1px auto 0', maxWidth: 380, fontSize: 11, color: '#6B7280', lineHeight: 1.3 }}>
             Connect with {peerName}
           </p>
         )}
@@ -123,8 +126,8 @@ function MenuView({ onPick, peerName }: { onPick: (v: View) => void; peerName?: 
       <div
         role="list"
         aria-label="Call Centre choices"
-        className="rounded-xl bg-brand-500/5 border border-brand-500/20 p-2"
-        style={{ display: 'flex', flexDirection: 'column', gap: 8 }}
+        className="rounded-xl bg-brand-500/5 border border-brand-500/20 p-1.5"
+        style={{ display: 'flex', flexDirection: 'column', gap: 6 }}
       >
         <Tile icon={<PhoneIcon />} label="Voice call" subtitle="Preview your microphone" onClick={() => onPick('voice')} />
         <Tile icon={<VideoIcon />} label="Video call" subtitle="Preview your camera" onClick={() => onPick('video')} />
@@ -132,7 +135,7 @@ function MenuView({ onPick, peerName }: { onPick: (v: View) => void; peerName?: 
       </div>
 
       {/* Single-line footer so the panel never needs to scroll */}
-      <div className="mt-auto pt-2 text-center text-[10px] text-ink-400 leading-tight">
+      <div className="mt-auto pt-1.5 text-center text-[9px] text-ink-400 leading-tight">
         Preview of local devices only — peer-to-peer calling is not wired in this build.
       </div>
     </div>
@@ -148,16 +151,16 @@ function Tile({ icon, label, subtitle, onClick }: { icon: React.ReactNode; label
       role="listitem"
       aria-label={`${label} · ${subtitle}`}
       style={{
-        display: 'flex', alignItems: 'center', gap: 12, padding: '11px 14px',
-        borderRadius: 16, background: '#FFFFFF', border: '1.5px solid #E5E7EB',
-        color: '#1F2430', textAlign: 'left', minHeight: 62, boxShadow: '0 2px 8px rgba(0,0,0,0.04)',
+        display: 'flex', alignItems: 'center', gap: 10, padding: '8px 12px',
+        borderRadius: 14, background: '#FFFFFF', border: '1.5px solid #E5E7EB',
+        color: '#1F2430', textAlign: 'left', minHeight: 48, boxShadow: '0 2px 8px rgba(0,0,0,0.04)',
       }}
     >
       <span
         data-cc-tile-icon
         aria-hidden
         style={{
-          display: 'grid', placeItems: 'center', width: 42, height: 42,
+          display: 'grid', placeItems: 'center', width: 34, height: 34,
           borderRadius: '50%', flexShrink: 0,
           background: '#FF7200', color: '#FFF',
           boxShadow: '0 4px 12px rgba(255,114,0,0.35)',
@@ -165,11 +168,11 @@ function Tile({ icon, label, subtitle, onClick }: { icon: React.ReactNode; label
       >
         {icon}
       </span>
-      <span style={{ display: 'flex', flexDirection: 'column', gap: 2, flex: 1, minWidth: 0 }}>
-        <span style={{ fontSize: 15, fontWeight: 800, letterSpacing: '-0.01em', color: '#1F2430', lineHeight: 1.15 }}>{label}</span>
-        <span style={{ fontSize: 12, color: '#6B7280', lineHeight: 1.35 }}>{subtitle}</span>
+      <span style={{ display: 'flex', flexDirection: 'column', gap: 1, flex: 1, minWidth: 0 }}>
+        <span style={{ fontSize: 13, fontWeight: 800, letterSpacing: '-0.01em', color: '#1F2430', lineHeight: 1.15 }}>{label}</span>
+        <span style={{ fontSize: 11, color: '#6B7280', lineHeight: 1.3 }}>{subtitle}</span>
       </span>
-      <span aria-hidden style={{ color: '#FF7200', fontSize: 22, fontWeight: 700, flexShrink: 0 }}>→</span>
+      <span aria-hidden style={{ color: '#FF7200', fontSize: 18, fontWeight: 700, flexShrink: 0 }}>→</span>
     </button>
   );
 }
@@ -442,7 +445,7 @@ export function CallCentreTriggerButton({ onClick, ariaLabel = 'Open Call Centre
       type="button"
       onClick={onClick}
       aria-label={ariaLabel}
-      className="shrink-0 w-10 h-10 grid place-items-center rounded-full bg-brand-500 hover:bg-brand-600 text-white shadow-[0_4px_12px_rgba(255,114,0,0.35)] transition"
+      className="shrink-0 w-10 h-10 grid place-items-center rounded-full bg-ink-900 hover:bg-ink-800 text-white shadow-[0_4px_12px_rgba(10,11,16,0.25)] transition"
       title="Call Centre"
     >
       <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
