@@ -61,6 +61,27 @@ export interface NexUser {
    * or iframe these URLs — they are click-out targets only.
    */
   socials?: NexSocials | null;
+  /**
+   * Terms-of-Service + Privacy-Policy acceptance snapshot recorded at
+   * claim time. All four fields are set together by the /api/claim
+   * handler using server-controlled values — they are never written
+   * from client-supplied strings. Absent on guests and on claimed
+   * rows that pre-date the acceptance flow.
+   *
+   *   acceptedTermsVersion   — exact version constant from
+   *                            `src/lib/legal/versions.ts` at claim time.
+   *   acceptedPrivacyVersion — same, for the privacy policy.
+   *   acceptedAt             — server-generated ISO timestamp.
+   *   acceptedFromVisitorId  — the internal user id read from the trusted
+   *                            session cookie. Equals the guestId being
+   *                            claimed; stored explicitly so the audit
+   *                            trail does not rely on "the caller must be
+   *                            the subject" being inferred.
+   */
+  acceptedTermsVersion?: string;
+  acceptedPrivacyVersion?: string;
+  acceptedAt?: string;
+  acceptedFromVisitorId?: string;
 }
 
 /**
@@ -200,6 +221,20 @@ export interface Product {
   specifications?: ProductSpec[];
   /** Variants (colour/size/material/model/style/etc). Empty/absent → no picker. */
   variants?: ProductVariant[];
+  /**
+   * Whole-percent discount from the WHITELIST (`DISCOUNT_OPTIONS` in
+   * `@/lib/promo/pricing`). Zero or absent means "no promotion".
+   * The promotional price is NEVER stored — it is always derived
+   * from `priceMinor` + `discountPct` on read, so changing the
+   * original price recalculates the promo cleanly.
+   */
+  discountPct?: number | null;
+  /**
+   * Optional ISO timestamp at which the promotion expires. Absent
+   * or null means open-ended. An expired promotion must not surface
+   * in the promotional carousel — see `isPromoActive`.
+   */
+  discountEndsAt?: string | null;
   createdAt: string;
   updatedAt: string;
 }

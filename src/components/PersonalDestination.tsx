@@ -8,13 +8,111 @@ import { useTranslatorActive, TranslatorPanel } from './TranslatorDropdown';
 import AddToHomeScreenModal, { type InviteContact } from './AddToHomeScreenModal';
 import ContactsDrawer from './ContactsDrawer';
 import ContactsUnreadDot from './ContactsUnreadDot';
+import ChatShopDiscovery from './ChatShopDiscovery';
+import { createDeviceStore, type DeliveryState, type DeviceMessageRecord } from '@/lib/device/idb';
+import { createDeviceMessages, unionDeviceAndServer, type ServerMessageEcho } from '@/lib/device/messages';
+import { isAbsorbableLegacyServerMessage } from '@/lib/device/retention';
+import { PreviewModeProvider, usePreviewMode } from '@/lib/preview-mode';
 
 type Tab = 'chat' | 'shop' | 'profile' | 'about' | 'location' | 'translator';
+
+/**
+ * Mocked NEX Status frames for the demo owner "alex".
+ *
+ * This is a FLOW mock, not a wired feature: no persistence, no server
+ * route, no per-viewer tracking. It renders a Stories-style stepper
+ * so the owner can see the proposed flow (ring-on-avatar → tap →
+ * segmented progress → auto-advance → tap-advance → close).
+ *
+ * Only shown when the visited profile is Alex's seed account
+ * (`slug === 'alex'`). Every other profile's avatar renders without
+ * the ring and the viewer never mounts.
+ */
+type StatusFrame = {
+  id: string;
+  text: string;
+  bgClass: string;
+  postedAgo: string;
+  expiresIn: string;
+};
+// Proposed NEX Status rules (not yet implemented — see mock comment
+// above): up to FIVE active status frames per owner, each with a
+// SEVEN-DAY expiry enforced on the record. The mock below stays
+// within those bounds (3 of 5 frames shown) and labels expiry in
+// day units to match the proposed rule.
+const ALEX_MOCK_STATUSES: StatusFrame[] = [
+  {
+    id: 's1',
+    text: 'New pieces live in the shop today — come have a look →',
+    bgClass: 'bg-gradient-to-br from-brand-500 to-brand-600',
+    postedAgo: '2h ago',
+    expiresIn: 'expires in 7d',
+  },
+  {
+    id: 's2',
+    text: 'Finishing a walnut sideboard this morning. Quietly satisfying work. ☕',
+    bgClass: 'bg-gradient-to-br from-slate-700 to-slate-900',
+    postedAgo: '1d ago',
+    expiresIn: 'expires in 6d',
+  },
+  {
+    id: 's3',
+    text: 'Studio open Saturday 10 – 5. Swing by for a brew if you are in Bristol.',
+    bgClass: 'bg-gradient-to-br from-emerald-600 to-emerald-800',
+    postedAgo: '3d ago',
+    expiresIn: 'expires in 4d',
+  },
+];
+
+/**
+ * Resolve an ISO 3166-1 alpha-2 country code (e.g. 'GB', 'ID') to a
+ * human-readable English country name. Uses the standard Intl API so
+ * no library is required. Falls back to the raw code if the browser
+ * does not support Intl.DisplayNames or the code is not recognised.
+ *
+ * Deliberately English-only here — the header is a small UI label and
+ * swapping to a user-locale lookup would introduce SSR/CSR drift that
+ * isn't worth the complexity for a 11-pixel caption.
+ */
+function countryName(iso2: string): string {
+  if (!iso2) return '';
+  try {
+    const dn = new Intl.DisplayNames(['en'], { type: 'region' });
+    return dn.of(iso2.toUpperCase()) ?? iso2;
+  } catch {
+    return iso2;
+  }
+}
 
 interface Props {
   owner: NexUser;
   visitor: NexUser;
   products: Product[];
+  /**
+   * When `true` the destination renders read-only:
+   *
+   *  - no outgoing fetches of any kind (conversation, presence, basket)
+   *  - no IndexedDB reads or writes
+   *  - no POST / PATCH / DELETE from any action handler (send, add to
+   *    basket, update quantity, submit quote, accept/reject invite)
+   *
+   * Used by the public landing page's `<PhoneMock>` so marketing
+   * visitors see the real NEX UI without their taps leaking into
+   * Alex's production data. See `src/lib/preview-mode.tsx`.
+   *
+   * Default: `false`. The `/[slug]` route never sets this — it keeps
+   * the live, writable destination exactly as it was.
+   */
+  preview?: boolean;
+  /**
+   * Starting tab. Only consumed on first render; subsequent nav taps
+   * use the component's own `useState`. Allows the landing page to
+   * open different preview instances on CHAT / SHOP / PROFILE / ABOUT
+   * / LOCATION so each one demonstrates a different surface.
+   *
+   * Default: `'chat'` — matching the live destination.
+   */
+  initialTab?: Tab;
 }
 
 /**
@@ -22,8 +120,14 @@ interface Props {
  * The chat tab is the default. SHOP / PROFILE / ABOUT / LOCATION switch the
  * body only; the header and the owner's identity stay fixed.
  */
-export default function PersonalDestination({ owner, visitor, products }: Props) {
-  const [tab, setTab] = useState<Tab>('chat');
+export default function PersonalDestination({
+  owner,
+  visitor,
+  products,
+  preview = false,
+  initialTab = 'chat',
+}: Props) {
+  const [tab, setTab] = useState<Tab>(initialTab);
   const [currency, setCurrency] = useState<string>(owner.currencyPref);
   const [menuOpen, setMenuOpen] = useState(false);
   // Incremented every time the SHOP nav icon is clicked; passed to ShopView
@@ -36,6 +140,10 @@ export default function PersonalDestination({ owner, visitor, products }: Props)
   const [hsInvite, setHsInvite] = useState<InviteContact | null>(null);
   // Contacts drawer — floating 3-dot button on the chat view opens it.
   const [contactsOpen, setContactsOpen] = useState(false);
+  // Status viewer — opens the Stories-style stepper over the whole page.
+  // Only populated when viewing Alex's demo profile.
+  const statusFrames = owner.slug === 'alex' ? ALEX_MOCK_STATUSES : [];
+  const [statusViewerOpen, setStatusViewerOpen] = useState(false);
 
   // Mirror InboxClient: when the checkout stub bounces back with
   // ?translator=on, flip the local flag, flash a confirmation toast,
@@ -55,52 +163,76 @@ export default function PersonalDestination({ owner, visitor, products }: Props)
   }, [setTranslatorActive]);
 
   return (
-    <div className="min-h-screen max-w-md mx-auto flex flex-col md:min-h-[calc(100vh-3rem)] md:my-6 md:rounded-2xl md:overflow-hidden md:shadow-2xl">
+    <PreviewModeProvider preview={preview}>
+    <div
+      className={
+        preview
+          // Preview: fill the parent (an iPhone chassis). The parent
+          // already sets aspect ratio + overflow:hidden, so a plain
+          // `h-full w-full flex flex-col` is enough. No viewport
+          // measurements, no responsive breakpoints — the chassis
+          // IS the viewport inside the mock.
+          ? 'h-full w-full flex flex-col overflow-hidden relative'
+          // Live destination: the original responsive shell.
+          : 'min-h-screen max-w-md mx-auto flex flex-col md:min-h-[calc(100vh-3rem)] md:my-6 md:rounded-2xl md:overflow-hidden md:shadow-2xl'
+      }
+    >
       {/* HEADER — transparent so the body wallpaper reaches the very top of
           the app; header controls carry their own opaque pills/buttons so
-          they remain legible against the image. */}
+          they remain legible against the image. The shop discovery arrow
+          lives INSIDE the chat container (see ChatView) rather than above
+          the header, per owner directive. */}
       <header className="sticky top-0 z-10">
         <div className="flex items-center gap-3 px-3 py-2.5">
-          <Avatar name={owner.displayName} src={owner.profileImage} size={44} />
+          {statusFrames.length > 0 ? (
+            // Square frame around the status badge — matches the house
+            // rule that avatars are rounded-rectangles, never circles.
+            // The gradient ring and white backdrop use the same
+            // rounded-xl / rounded-lg pair as the inner Avatar's default.
+            <button
+              type="button"
+              onClick={() => setStatusViewerOpen(true)}
+              aria-label={`View ${owner.displayName}'s status`}
+              className="relative rounded-xl p-[2px] bg-gradient-to-tr from-brand-500 via-brand-600 to-pink-500 hover:brightness-110 active:scale-[0.97] transition"
+            >
+              <span className="block rounded-lg p-[2px] bg-white">
+                <Avatar name={owner.displayName} src={owner.profileImage} size={40} />
+              </span>
+              <span
+                aria-hidden="true"
+                className="absolute -bottom-0.5 -right-0.5 min-w-[18px] h-[18px] grid place-items-center px-1 rounded-full bg-brand-500 text-white text-[10px] font-semibold ring-2 ring-white"
+              >
+                {statusFrames.length}
+              </span>
+            </button>
+          ) : (
+            <Avatar name={owner.displayName} src={owner.profileImage} size={44} />
+          )}
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2 text-ink-900">
               <span className="font-semibold truncate">{owner.displayName}</span>
-              <span aria-label={`Country ${owner.country ?? ''}`}>{flagEmoji(owner.country)}</span>
             </div>
-            {(() => {
-              // Header shows the country only (no city/region) — the
-              // profile page carries the full area, region and country.
-              if (!owner.country) return null;
-              let name = owner.country;
-              try {
-                name = new Intl.DisplayNames(['en'], { type: 'region' }).of(owner.country) || owner.country;
-              } catch { /* fall back to code */ }
-              return (
-                <div className="flex items-center gap-1 text-xs text-ink-400">
-                  <span className="relative inline-grid place-items-center w-4 h-4">
-                    <span className="absolute inset-0 rounded-full border-2 border-off animate-ping" aria-hidden="true" />
-                    <span className="absolute inset-0 rounded-full border-2 border-off opacity-60 animate-ping" style={{ animationDelay: '0.6s' }} aria-hidden="true" />
-                    <svg width="12" height="12" viewBox="0 0 24 24" fill="#EF4444" stroke="#EF4444" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="relative">
-                      <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0118 0z" />
-                      <circle cx="12" cy="10" r="3" fill="#ffffff" stroke="#ffffff" />
-                    </svg>
-                  </span>
-                  <span className="truncate">{name}</span>
-                </div>
-              );
-            })()}
+            {owner.country && (
+              // Country line — map pin + resolved country name. Only
+              // rendered when owner.country is populated; falls back
+              // silently to the raw ISO code if Intl.DisplayNames is
+              // not available (older browsers).
+              <div className="flex items-center gap-1 text-[11px] text-ink-500 mt-0.5">
+                <svg
+                  width="11" height="11" viewBox="0 0 24 24"
+                  fill="none" stroke="currentColor" strokeWidth="2"
+                  strokeLinecap="round" strokeLinejoin="round"
+                  aria-hidden="true"
+                  className="flex-none"
+                >
+                  <path d="M12 21s-7-6.5-7-12a7 7 0 1 1 14 0c0 5.5-7 12-7 12z" />
+                  <circle cx="12" cy="9" r="2.5" />
+                </svg>
+                <span className="truncate">{countryName(owner.country)}</span>
+              </div>
+            )}
           </div>
-          <select
-            aria-label="Display currency"
-            value={currency}
-            onChange={(e) => setCurrency(e.target.value)}
-            className="text-xs border border-ink-200 rounded-md px-2 py-1 bg-white outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 transition"
-          >
-            <option value="GBP">GBP</option>
-            <option value="USD">USD</option>
-            <option value="IDR">IDR</option>
-            <option value="EUR">EUR</option>
-          </select>
+          <CurrencyFlagButton value={currency} onChange={setCurrency} />
           <button
             onClick={() => setMenuOpen((v) => !v)}
             aria-label="Menu"
@@ -147,6 +279,17 @@ export default function PersonalDestination({ owner, visitor, products }: Props)
           <NavIcon label="ABOUT" active={tab === 'about'} onClick={() => setTab('about')} icon="about" />
           <NavIcon label="LOCATION" active={tab === 'location'} onClick={() => setTab('location')} icon="location" />
         </nav>
+        {/*
+         * Legal footer strip — rendered under the nav container (not in the
+         * dropdown, per owner directive 2026-12-18). Links out to the
+         * standalone /terms and /privacy pages. Kept deliberately thin so
+         * it does not compete with the primary navigation.
+         */}
+        <div className="px-4 pb-2 pt-0.5 text-center text-[11px] text-ink-400">
+          <a href="/terms" className="hover:text-ink-700 hover:underline">Terms</a>
+          <span className="mx-1.5" aria-hidden="true">·</span>
+          <a href="/privacy" className="hover:text-ink-700 hover:underline">Privacy</a>
+        </div>
       </header>
 
       {/* BODY */}
@@ -167,10 +310,23 @@ export default function PersonalDestination({ owner, visitor, products }: Props)
         </div>
       )}
 
-      {/* Persistent "chat" switch so visitors can jump back to the conversation. */}
+      {/* Persistent "chat" switch so visitors can jump back to the conversation.
+          `fixed` positions relative to the viewport, so body-level safe-area
+          padding does NOT reach it — we add the home-indicator inset here
+          explicitly so the button never sits under the iOS home bar. */}
       {tab !== 'chat' && (
         <button
-          className="fixed bottom-4 right-4 bg-brand-500 text-white rounded-full px-4 py-3 shadow-soft font-medium z-20 hover:bg-brand-600 active:scale-[0.97] transition"
+          // Preview: position the "back to chat" affordance relative
+          // to the iPhone chassis instead of the viewport, otherwise
+          // a landing visitor would see the button pinned to their
+          // real browser corner, miles from the mock.
+          className={
+            (preview
+              ? 'absolute right-4 bottom-4'
+              : 'fixed right-4') +
+            ' bg-brand-500 text-white rounded-full px-4 py-3 shadow-soft font-medium z-20 hover:bg-brand-600 active:scale-[0.97] transition'
+          }
+          style={preview ? undefined : { bottom: 'calc(1rem + env(safe-area-inset-bottom))' }}
           onClick={() => setTab('chat')}
         >
           Chat
@@ -180,6 +336,178 @@ export default function PersonalDestination({ owner, visitor, products }: Props)
       <ContactsDrawer open={contactsOpen} onClose={() => setContactsOpen(false)} />
 
       <AddToHomeScreenModal contact={hsInvite} onClose={() => setHsInvite(null)} />
+
+      {statusViewerOpen && statusFrames.length > 0 && (
+        <StatusViewer
+          owner={owner}
+          frames={statusFrames}
+          onClose={() => setStatusViewerOpen(false)}
+        />
+      )}
+    </div>
+    </PreviewModeProvider>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// NEX Status — mocked Stories-style stepper.
+//
+// This is a flow mock only. Real implementation would add:
+//   - a persisted frame store (likely device-local + opt-in server echo)
+//   - per-viewer "seen" tracking with the same honesty rules as message
+//     delivery state (saved / accepted / seen; never claim seen until
+//     the viewer's client actually opened the frame)
+//   - SEVEN-DAY expiry enforced on the record, not just the label
+//   - a cap of FIVE active frames per owner (oldest-wins eviction when
+//     a new frame would push the active count above the limit)
+//   - owner-side composer (text, photo, background colour)
+//
+// Deliberate scope-limits for the mock:
+//   - no persistence — refreshing the page re-shows the same frames
+//   - no network calls
+//   - no owner composer (view-only)
+//   - progress ring auto-advances but never persists "seen" state
+// ---------------------------------------------------------------------------
+function StatusViewer({
+  owner,
+  frames,
+  onClose,
+}: {
+  owner: NexUser;
+  frames: StatusFrame[];
+  onClose: () => void;
+}) {
+  const [idx, setIdx] = useState(0);
+  const FRAME_MS = 3200;
+  const TICK_MS = 50;
+  const [progress, setProgress] = useState(0);
+
+  // Advance progress every TICK_MS and move to the next frame when full.
+  // Closes the viewer after the last frame to mirror the Stories pattern.
+  useEffect(() => {
+    setProgress(0);
+    const start = Date.now();
+    const timer = window.setInterval(() => {
+      const pct = Math.min(1, (Date.now() - start) / FRAME_MS);
+      setProgress(pct);
+      if (pct >= 1) {
+        window.clearInterval(timer);
+        if (idx < frames.length - 1) setIdx((i) => i + 1);
+        else onClose();
+      }
+    }, TICK_MS);
+    return () => window.clearInterval(timer);
+  }, [idx, frames.length, onClose]);
+
+  // Keyboard flow — Esc closes, arrows step. Nice for desktop verification
+  // without taking away from the tap-first design.
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if (e.key === 'Escape') onClose();
+      if (e.key === 'ArrowRight') setIdx((i) => Math.min(frames.length - 1, i + 1));
+      if (e.key === 'ArrowLeft') setIdx((i) => Math.max(0, i - 1));
+    }
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [frames.length, onClose]);
+
+  const frame = frames[idx]!;
+
+  // Tap-left goes back, tap-right advances. Centre of the frame has no
+  // handler so long-press gestures (future feature) stay reachable.
+  function onLeftTap() {
+    if (idx > 0) setIdx(idx - 1);
+  }
+  function onRightTap() {
+    if (idx < frames.length - 1) setIdx(idx + 1);
+    else onClose();
+  }
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={`${owner.displayName}'s status`}
+      className="fixed inset-0 z-50 bg-black/95 flex flex-col"
+      style={{
+        // Full-bleed overlay with safe-area padding so the progress bar
+        // never hides behind the notch and the footer never hides behind
+        // the home indicator in standalone PWA mode.
+        paddingTop: 'env(safe-area-inset-top)',
+        paddingBottom: 'env(safe-area-inset-bottom)',
+        paddingLeft: 'env(safe-area-inset-left)',
+        paddingRight: 'env(safe-area-inset-right)',
+      }}
+    >
+      {/* Segmented progress bar — one segment per frame. The active segment
+          fills based on the auto-advance timer; prior segments are full,
+          later segments are empty. */}
+      <div className="px-3 pt-3 flex gap-1.5">
+        {frames.map((f, i) => (
+          <div key={f.id} className="flex-1 h-0.5 bg-white/25 rounded overflow-hidden">
+            <div
+              className="h-full bg-white"
+              style={{
+                width: i < idx ? '100%' : i === idx ? `${Math.round(progress * 100)}%` : '0%',
+              }}
+            />
+          </div>
+        ))}
+      </div>
+
+      {/* Header — avatar, name, "mock" tag, posted-ago, close. */}
+      <div className="px-4 pt-3 pb-2 flex items-center gap-3 text-white">
+        <Avatar name={owner.displayName} src={owner.profileImage} size={32} />
+        <div className="min-w-0 flex-1">
+          <div className="text-sm font-semibold truncate flex items-center gap-2">
+            <span className="truncate">{owner.displayName}</span>
+            <span className="text-[9px] uppercase tracking-wide bg-white/20 border border-white/30 rounded-full px-1.5 py-0.5">
+              mock
+            </span>
+          </div>
+          <div className="text-[11px] text-white/70">
+            {frame.postedAgo} · {frame.expiresIn}
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Close status"
+          className="w-9 h-9 grid place-items-center rounded-full hover:bg-white/10"
+        >
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+            <line x1="6" y1="6" x2="18" y2="18" /><line x1="18" y1="6" x2="6" y2="18" />
+          </svg>
+        </button>
+      </div>
+
+      {/* Frame body — centred text on a coloured gradient. Tap zones split
+          the frame left/right for prev/next. */}
+      <div className="flex-1 relative">
+        <div className={`absolute inset-0 ${frame.bgClass} flex items-center justify-center px-8 text-center`}>
+          <p className="text-white text-xl font-semibold leading-snug whitespace-pre-wrap max-w-sm">
+            {frame.text}
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={onLeftTap}
+          aria-label="Previous"
+          className="absolute inset-y-0 left-0 w-1/3 focus:outline-none"
+        />
+        <button
+          type="button"
+          onClick={onRightTap}
+          aria-label="Next"
+          className="absolute inset-y-0 right-0 w-1/3 focus:outline-none"
+        />
+      </div>
+
+      {/* Footer — flow hint. In the real feature this will become a reply
+          composer for the viewer and a "viewed by N" strip for the owner. */}
+      <div className="px-5 py-4 text-center text-white/70 text-xs">
+        {idx + 1} of {frames.length} · tap the right edge for next · press Esc to close
+      </div>
     </div>
   );
 }
@@ -226,38 +554,174 @@ function IconGlyph({ kind }: { kind: 'shop' | 'profile' | 'about' | 'location' }
 // Chat view — the central conversation container.
 // ---------------------------------------------------------------------------
 function ChatView({ owner, visitor, onOpenContacts }: { owner: NexUser; visitor: NexUser; onOpenContacts: () => void }) {
-  const [messages, setMessages] = useState<{ id: string; mine: boolean; body: string; createdAt: string }[]>([]);
+  // Preview mode — when true, every network fetch and every IndexedDB
+  // read/write in this view is short-circuited. The UI still renders
+  // identically to production so the landing-page preview shows the
+  // real chat surface; only the side-effects are suppressed.
+  const { preview } = usePreviewMode();
+  // Chat message as the UI knows it. Extended with delivery state so
+  // each bubble can label itself honestly — "Saved on this device",
+  // "Sending…", "Delivered", "Failed", "Offline". `serverMessageId` is
+  // only present once the transitional mediator has accepted the
+  // message; its presence does NOT upgrade state — the state field is
+  // the single source of truth.
+  type ChatMessage = {
+    id: string;
+    mine: boolean;
+    body: string;
+    createdAt: string;
+    readAt?: string;
+    senderUserId: string;
+    deliveryState?: DeliveryState;
+    serverMessageId?: string;
+  };
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [conversationId, setConversationId] = useState<string | null>(null);
   const [status, setStatus] = useState<'pending' | 'accepted' | 'declined' | 'blocked' | null>(null);
   const [text, setText] = useState('');
   const [isPending, startTransition] = useTransition();
   const [presence, setPresence] = useState<'online' | 'offline' | 'unknown'>('unknown');
   const [callCentreOpen, setCallCentreOpen] = useState(false);
+  // Last-send error for inline feedback. Cleared when the composer is edited
+  // or a subsequent send succeeds. Short-lived; not persisted.
+  const [sendError, setSendError] = useState<string | null>(null);
+  // Honest banner when the device-local layer is unavailable (private
+  // browsing, quota exceeded, corrupted store). We NEVER silently fall
+  // back to "server only" without telling the user — that would mean
+  // their free-personal messages are sitting on NEX servers with no
+  // device copy.
+  const [idbStatus, setIdbStatus] = useState<'ok' | 'unavailable' | 'error'>('ok');
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  // Device-messages repo. Lazily initialised on first client render so
+  // SSR never touches `indexedDB`. The ref holds either a repo or null
+  // (null = IDB unavailable this session — surface via idbStatus).
+  const deviceRepoRef = useRef<ReturnType<typeof createDeviceMessages> | null>(null);
+  // Stable per-pair conversation key used on the device. The server's
+  // conversation id is a separate identifier (lives in `conversationId`
+  // state); the device does not need it to key its own records.
+  const deviceConvId = `pair:${visitor.id}:${owner.id}`;
 
   const viewingOwnDestination = visitor.id === owner.id;
 
-  // Load existing conversation state + presence.
+  // Lazily create the device repo once per mount. Any failure here
+  // (private browsing, SecurityError, old browser) sets idbStatus so
+  // the UI can surface an honest banner instead of pretending
+  // everything is persisted.
+  //
+  // Preview guard: in preview mode the landing page must not touch the
+  // visitor's IndexedDB — a visitor arriving at `/` has not opted in
+  // to a NEX destination yet. We skip init entirely (repo stays null,
+  // idbStatus stays 'ok' as the default state).
   useEffect(() => {
+    if (preview) return;
+    try {
+      const store = createDeviceStore();
+      deviceRepoRef.current = createDeviceMessages(store);
+      setIdbStatus('ok');
+    } catch {
+      deviceRepoRef.current = null;
+      setIdbStatus('unavailable');
+    }
+  }, [preview]);
+
+  // Load existing conversation state + presence.
+  //
+  // Order:
+  //   1. Read device-local messages FIRST (so refresh renders the
+  //      sender's own history even if the network is down).
+  //   2. Fetch the server (transitional mediator) in parallel.
+  //   3. Absorb any legacy server rows into the device repo so the
+  //      user owns them (one-shot — see retention.ts).
+  //   4. Union device + server for the final UI list.
+  useEffect(() => {
+    // Preview guard: in preview mode we never contact the server and
+    // never read device-local records. The landing visitor sees the
+    // chat view's empty / first-arrival state exactly as it would
+    // render for a real new visitor whose device has no history yet.
+    if (preview) return;
     if (viewingOwnDestination) return;
+    let cancelled = false;
     (async () => {
-      const r = await fetch(`/api/conversations/for-owner/${owner.id}`, { credentials: 'include' });
-      if (r.ok) {
-        const data = await r.json() as { conversation: { id: string; status: string } | null; messages: { id: string; senderUserId: string; body: string; createdAt: string }[] };
-        if (data.conversation) {
-          setConversationId(data.conversation.id);
-          setStatus(data.conversation.status as 'pending' | 'accepted' | 'declined' | 'blocked');
-          setMessages(data.messages.map((m) => ({ id: m.id, mine: m.senderUserId === visitor.id, body: m.body, createdAt: m.createdAt })));
+      // Step 1 — device-local.
+      let deviceRows: DeviceMessageRecord[] = [];
+      const repo = deviceRepoRef.current;
+      if (repo) {
+        try {
+          deviceRows = await repo.listByConversation(deviceConvId);
+        } catch {
+          if (!cancelled) setIdbStatus('error');
         }
       }
+
+      // Step 2 — server (transitional).
+      let serverConversation: { id: string; status: string } | null = null;
+      let serverRows: ServerMessageEcho[] = [];
+      try {
+        const r = await fetch(`/api/conversations/for-owner/${owner.id}`, { credentials: 'include' });
+        if (r.ok) {
+          const data = await r.json() as {
+            conversation: { id: string; status: string } | null;
+            messages: { id: string; senderUserId: string; body: string; createdAt: string; readAt?: string }[];
+          };
+          serverConversation = data.conversation;
+          serverRows = data.messages.map((m) => ({
+            id: m.id, conversationId: deviceConvId,
+            senderUserId: m.senderUserId, body: m.body,
+            createdAt: m.createdAt, readAt: m.readAt ?? null,
+          }));
+        }
+      } catch { /* network offline — device rows still render */ }
+
+      // Step 3 — absorb unseen legacy server rows into device.
+      if (repo) {
+        const haveServerId = new Set(deviceRows.map((d) => d.serverMessageId).filter(Boolean) as string[]);
+        for (const sr of serverRows) {
+          if (haveServerId.has(sr.id)) continue;
+          if (!isAbsorbableLegacyServerMessage(sr)) continue;
+          try {
+            await repo.saveFromServer({
+              serverMessageId: sr.id,
+              conversationId: deviceConvId,
+              senderUserId: sr.senderUserId,
+              body: sr.body,
+              createdAt: sr.createdAt,
+            });
+          } catch { /* best-effort; keep rendering from union */ }
+        }
+        try {
+          deviceRows = await repo.listByConversation(deviceConvId);
+        } catch { /* fall back to pre-absorb list */ }
+      }
+
+      if (cancelled) return;
+
+      // Step 4 — union.
+      const unified = unionDeviceAndServer(deviceRows, serverRows);
+      setMessages(unified.map((m) => ({
+        id: m.id,
+        mine: m.senderUserId === visitor.id,
+        body: m.body,
+        createdAt: m.createdAt,
+        readAt: m.readAt ?? undefined,
+        senderUserId: m.senderUserId,
+        deliveryState: m.deliveryState,
+        serverMessageId: m.source === 'server' ? m.id : undefined,
+      })));
+
+      if (serverConversation) {
+        setConversationId(serverConversation.id);
+        setStatus(serverConversation.status as 'pending' | 'accepted' | 'declined' | 'blocked');
+      }
+
       const p = await fetch(`/api/presence/${owner.id}`, { credentials: 'include' });
       if (p.ok) {
         const pd = await p.json() as { state: 'online' | 'offline' | 'unknown' };
-        setPresence(pd.state);
+        if (!cancelled) setPresence(pd.state);
       }
     })();
-  }, [owner.id, visitor.id, viewingOwnDestination]);
+    return () => { cancelled = true; };
+  }, [owner.id, visitor.id, viewingOwnDestination, deviceConvId, preview]);
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' });
@@ -269,23 +733,149 @@ function ChatView({ owner, visitor, onOpenContacts }: { owner: NexUser; visitor:
     const body = (bodyOverride ?? text).trim();
     if (!body) return;
     if (!bodyOverride && (!canSend)) return;
-    if (!bodyOverride) setText('');
-    startTransition(async () => {
-      const r = await fetch('/api/messages', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify({ ownerUserId: owner.id, body }),
+    setSendError(null);
+
+    // Preview guard: in preview mode we still clear the composer so
+    // the visitor sees the input reset — but no message is ever saved
+    // to the device, no POST /api/messages fires, and no optimistic
+    // bubble is appended. The landing visitor's tap on "Send" is a
+    // visual demo only.
+    if (preview) {
+      if (!bodyOverride) setText('');
+      return;
+    }
+
+    // 1. Save on device FIRST. This is the owner directive: free
+    //    personal content must be device-local before any transport
+    //    attempt. The optimistic UI append comes from the saved
+    //    record so a refresh (even offline) brings the message back.
+    const createdAt = new Date().toISOString();
+    const repo = deviceRepoRef.current;
+    let localId: string | null = null;
+    const appendOptimistic = (id: string, state: DeliveryState) => {
+      setMessages((prev) => [...prev, {
+        id, mine: true, body, createdAt, senderUserId: visitor.id, deliveryState: state,
+      }]);
+    };
+
+    const beginTransport = () => {
+      // Clear the composer only after we have at least persisted
+      // locally (or chosen to continue in volatile mode). A failed
+      // transport does NOT re-populate the composer — the saved
+      // record still holds the body on the device.
+      if (!bodyOverride) setText('');
+      startTransition(async () => {
+        if (localId && repo) {
+          try { await repo.markSending(localId); } catch { /* best effort */ }
+          setMessages((prev) => prev.map((m) => m.id === localId ? { ...m, deliveryState: 'sending' } : m));
+        }
+        const controller = new AbortController();
+        // 15s hard cap: a hung request must not block subsequent sends.
+        const timeoutId = setTimeout(() => controller.abort(), 15_000);
+        try {
+          const r = await fetch('/api/messages', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            credentials: 'include',
+            body: JSON.stringify({ ownerUserId: owner.id, body }),
+            signal: controller.signal,
+          });
+          if (!r.ok) {
+            if (r.status === 429) {
+              setSendError('Sending too fast — try again in a moment.');
+            } else if (r.status === 413) {
+              let code = '';
+              try { code = ((await r.json()) as { error?: string }).error ?? ''; } catch { /* ignore */ }
+              setSendError(
+                code === 'attachment_not_supported_on_server'
+                  ? 'Attachments are not supported on the server yet. Only text messages send through.'
+                  : 'Message is too long to send.',
+              );
+            } else if (r.status === 403) {
+              setSendError('This message is not allowed by the storage policy.');
+            } else {
+              setSendError('Message failed to send. Tap Send to retry.');
+            }
+            if (localId && repo) {
+              try { await repo.markFailed(localId, `http_${r.status}`); } catch { /* best effort */ }
+            }
+            if (localId) {
+              setMessages((prev) => prev.map((m) => m.id === localId ? { ...m, deliveryState: 'failed' } : m));
+            }
+            return;
+          }
+          const data = await r.json() as {
+            conversation: { id: string; status: string };
+            message: { id: string; senderUserId: string; body: string; createdAt: string; readAt?: string };
+          };
+          setConversationId(data.conversation.id);
+          setStatus(data.conversation.status as 'pending' | 'accepted' | 'declined' | 'blocked');
+          if (localId && repo) {
+            // HTTP 2xx from the transitional mediator proves server
+            // acceptance only. Recipient-side delivery is unknown
+            // until the recipient's client actually reads the row.
+            try { await repo.markAccepted(localId, data.message.id); } catch { /* best effort */ }
+          }
+          // Reconcile optimistic row with the server-assigned id and
+          // the HONEST acceptance state (never 'delivered' here).
+          if (localId) {
+            setMessages((prev) => prev.map((m) => m.id === localId
+              ? { ...m, deliveryState: 'accepted', serverMessageId: data.message.id, readAt: data.message.readAt }
+              : m));
+          }
+        } catch (err) {
+          const reason = (err instanceof DOMException && err.name === 'AbortError') ? 'timeout' : 'network';
+          if (reason === 'timeout') {
+            setSendError('Message timed out. Check your connection and tap Send to retry.');
+          } else {
+            setSendError('You appear to be offline. The message is saved on this device and will stay here until you retry.');
+          }
+          if (localId && repo) {
+            try { await repo.markOffline(localId, reason); } catch { /* best effort */ }
+          }
+          if (localId) {
+            setMessages((prev) => prev.map((m) => m.id === localId ? { ...m, deliveryState: 'offline' } : m));
+          }
+        } finally {
+          clearTimeout(timeoutId);
+        }
       });
-      if (!r.ok) return;
-      const data = await r.json() as { conversation: { id: string; status: string }; message: { id: string; senderUserId: string; body: string; createdAt: string } };
-      setConversationId(data.conversation.id);
-      setStatus(data.conversation.status as 'pending' | 'accepted' | 'declined' | 'blocked');
-      setMessages((prev) => [...prev, { id: data.message.id, mine: data.message.senderUserId === visitor.id, body: data.message.body, createdAt: data.message.createdAt }]);
-    });
+    };
+
+    (async () => {
+      if (repo) {
+        try {
+          const { record } = await repo.saveOutgoing({
+            conversationId: deviceConvId, senderUserId: visitor.id, body, createdAt,
+          });
+          localId = record.id;
+          appendOptimistic(record.id, 'saved');
+        } catch {
+          // Device save failed — surface this without pretending the
+          // message is persisted. The UI shows a volatile row that
+          // will disappear on refresh; the user is warned via the
+          // idbStatus banner that nothing is being saved here.
+          setIdbStatus('error');
+          const volatileId = `vol_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+          localId = null; // explicitly: no device record to mark
+          appendOptimistic(volatileId, 'offline');
+        }
+      } else {
+        // IDB unavailable (private browsing / old browser). Keep the
+        // row in-memory this session only; the banner has already
+        // been shown.
+        const volatileId = `vol_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+        appendOptimistic(volatileId, 'offline');
+      }
+      beginTransport();
+    })();
   }
 
   function sendCapturedPhoto(dataUrl: string) {
+    // Preview guard: the call-centre overlay's capture callback never
+    // produces a message in preview — `send()` itself also guards,
+    // this is just an explicit early return for clarity.
+    if (preview) return;
     // Caption lets the renderer detect an inline-image message.
     send(`[📷 photo]\n${dataUrl}`);
   }
@@ -299,6 +889,10 @@ function ChatView({ owner, visitor, onOpenContacts }: { owner: NexUser; visitor:
     // Reset the input so re-selecting the same file still fires onChange.
     ev.target.value = '';
     if (!file) return;
+    // Preview guard: no file is ever read, encoded or sent. The input
+    // is cleared above so the visitor sees the normal "picker closed"
+    // state, nothing more.
+    if (preview) return;
     if (file.size > ATTACHMENT_MAX_BYTES) {
       alert(`File too large (${(file.size / 1024 / 1024).toFixed(1)} MB). Max 2 MB.`);
       return;
@@ -357,6 +951,15 @@ function ChatView({ owner, visitor, onOpenContacts }: { owner: NexUser; visitor:
             backgroundRepeat: 'no-repeat',
           }}
         />
+        {/* Shop discovery arrow — sits at the top of the chat container,
+            above the message scroll area. No surrounding "container bar":
+            just a small centred chevron over the chat wallpaper. When
+            expanded, the panel paints its own backdrop so inputs stay
+            legible. The scroll area below yields space for the expanded
+            panel because both children are flex children of the column. */}
+        <div style={{ position: 'relative', zIndex: 1 }}>
+          <ChatShopDiscovery defaultCountry={visitor.country} />
+        </div>
         <div ref={scrollRef} style={{ position: 'relative', zIndex: 1 }} className="flex-1 overflow-y-auto chat-scroll p-4 flex flex-col gap-2">
           {messages.length === 0 && (
             <div className="text-center text-xs text-ink-400 mt-4 max-w-xs mx-auto space-y-1">
@@ -368,15 +971,60 @@ function ChatView({ owner, visitor, onOpenContacts }: { owner: NexUser; visitor:
               </div>
             </div>
           )}
-          {messages.map((m) => (
-            <MessageBubble key={m.id} mine={m.mine} body={m.body} />
-          ))}
+          {messages.map((m, i) => {
+            const prev = i > 0 ? messages[i - 1] : undefined;
+            const next = i < messages.length - 1 ? messages[i + 1] : undefined;
+            const showDate = !prev || !isSameDay(prev.createdAt, m.createdAt);
+            const sameAsPrev = !!prev && prev.senderUserId === m.senderUserId && !showDate;
+            const sameAsNext = !!next && next.senderUserId === m.senderUserId && isSameDay(next.createdAt, m.createdAt);
+            const isFirstOfGroup = !sameAsPrev;
+            const isLastOfGroup = !sameAsNext;
+            return (
+              <div key={m.id} className="contents">
+                {showDate && <DateSeparator iso={m.createdAt} />}
+                <BubbleShell
+                  mine={m.mine}
+                  createdAt={m.createdAt}
+                  readAt={m.readAt}
+                  isFirstOfGroup={isFirstOfGroup}
+                  isLastOfGroup={isLastOfGroup}
+                  showSender={!m.mine && isFirstOfGroup}
+                  senderName={owner.displayName}
+                  deliveryState={m.deliveryState}
+                >
+                  <MessageBubble mine={m.mine} body={m.body} isLastOfGroup={isLastOfGroup} />
+                </BubbleShell>
+              </div>
+            );
+          })}
           {status === 'pending' && messages.length > 0 && (
             <div className="self-center text-[11px] text-ink-400 mt-2">Waiting for {owner.displayName} to accept the request…</div>
           )}
           {status === 'declined' && <div className="self-center text-[11px] text-off">Your request was declined.</div>}
           {status === 'blocked' && <div className="self-center text-[11px] text-off">You cannot message this person.</div>}
         </div>
+        {idbStatus !== 'ok' && (
+          <div
+            role="status"
+            aria-live="polite"
+            style={{ position: 'relative', zIndex: 1 }}
+            className="px-3 py-1 text-[11px] text-center border-t border-black/5 bg-yellow-50/80 text-ink-700"
+          >
+            {idbStatus === 'unavailable'
+              ? 'Device storage is unavailable in this browser session — messages you send here will not be saved after you leave this page.'
+              : 'Saving to this device failed — messages you send here may not survive a refresh.'}
+          </div>
+        )}
+        {sendError && (
+          <div
+            role="status"
+            aria-live="polite"
+            style={{ position: 'relative', zIndex: 1 }}
+            className="px-3 py-1 text-[11px] text-off text-center border-t border-black/5 bg-red-50/60"
+          >
+            {sendError}
+          </div>
+        )}
         <div style={{ position: 'relative', zIndex: 1 }} className="p-2 border-t border-black/10 rounded-b-xl2 flex items-center gap-1.5">
           <CallCentreTriggerButton onClick={() => setCallCentreOpen(true)} />
           <button
@@ -399,7 +1047,7 @@ function ChatView({ owner, visitor, onOpenContacts }: { owner: NexUser; visitor:
           />
           <input
             value={text}
-            onChange={(e) => setText(e.target.value)}
+            onChange={(e) => { setText(e.target.value); if (sendError) setSendError(null); }}
             onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } }}
             placeholder={`Message ${owner.displayName}…`}
             className="flex-1 min-w-0 px-3 py-2 rounded-xl border border-ink-200 outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 bg-white transition"
@@ -450,16 +1098,163 @@ function ChatView({ owner, visitor, onOpenContacts }: { owner: NexUser; visitor:
 }
 
 // ---------------------------------------------------------------------------
+// Bubble primitives — timestamp formatting, read-tick SVG, date separator,
+// and the grouping/footer shell. Shared with InboxClient so both chat
+// surfaces render the same WhatsApp/iMessage-style metadata.
+// ---------------------------------------------------------------------------
+
+export function formatBubbleTime(iso: string): string {
+  try {
+    const d = new Date(iso);
+    const h = d.getHours();
+    const m = d.getMinutes();
+    const hh = ((h + 11) % 12) + 1;
+    const mm = m < 10 ? `0${m}` : `${m}`;
+    const ap = h < 12 ? 'AM' : 'PM';
+    return `${hh}:${mm} ${ap}`;
+  } catch { return ''; }
+}
+
+export function isSameDay(aIso: string, bIso: string): boolean {
+  const a = new Date(aIso);
+  const b = new Date(bIso);
+  return a.getFullYear() === b.getFullYear()
+    && a.getMonth() === b.getMonth()
+    && a.getDate() === b.getDate();
+}
+
+function formatDateChip(iso: string): string {
+  const d = new Date(iso);
+  const now = new Date();
+  if (isSameDay(iso, now.toISOString())) return 'Today';
+  const yest = new Date(now);
+  yest.setDate(now.getDate() - 1);
+  if (isSameDay(iso, yest.toISOString())) return 'Yesterday';
+  const weekAgo = new Date(now);
+  weekAgo.setDate(now.getDate() - 7);
+  if (d > weekAgo) return d.toLocaleDateString(undefined, { weekday: 'long' });
+  return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: d.getFullYear() === now.getFullYear() ? undefined : 'numeric' });
+}
+
+export function DateSeparator({ iso }: { iso: string }) {
+  return (
+    <div className="self-center my-2 px-2.5 py-0.5 rounded-full bg-white/80 backdrop-blur-sm text-[10px] font-semibold uppercase tracking-wide text-ink-500 shadow-sm">
+      {formatDateChip(iso)}
+    </div>
+  );
+}
+
+/**
+ * Two-tick read receipt, WhatsApp style:
+ *   - sent only (no readAt): gray double-tick
+ *   - read (readAt present): blue double-tick
+ * We don't track delivered-vs-sent separately — the server-persisted message
+ * is treated as "delivered" (both ticks visible from the start).
+ */
+function ReadTicks({ read, onBrand }: { read: boolean; onBrand: boolean }) {
+  const color = read ? '#60A5FA' : (onBrand ? 'rgba(255,255,255,0.85)' : '#94A3B8');
+  return (
+    <svg width="14" height="10" viewBox="0 0 16 10" fill="none" aria-hidden="true">
+      <path d="M1 5.5L4.2 8.5L9 2.5" stroke={color} strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M6.5 5.5L9.5 8.5L15 2.5" stroke={color} strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+/**
+ * Wraps a bubble with WhatsApp/iMessage-style metadata:
+ *   - optional sender-name chip above the first bubble of an incoming run
+ *   - the bubble itself (children)
+ *   - a footer line under the bubble with timestamp + (outgoing) read ticks
+ * Spacing tightens between consecutive same-sender bubbles.
+ */
+export function BubbleShell({
+  mine,
+  createdAt,
+  readAt,
+  isFirstOfGroup,
+  isLastOfGroup,
+  showSender,
+  senderName,
+  deliveryState,
+  children,
+}: {
+  mine: boolean;
+  createdAt: string;
+  readAt?: string;
+  isFirstOfGroup: boolean;
+  isLastOfGroup: boolean;
+  showSender: boolean;
+  senderName?: string;
+  /**
+   * Device-level delivery state for mine messages. When provided and
+   * NOT 'delivered', a small italic label replaces the read-ticks —
+   * so the bubble is never shown as delivered just because it was
+   * saved locally.
+   */
+  deliveryState?: DeliveryState;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className={`flex flex-col max-w-[80%] ${mine ? 'self-end items-end' : 'self-start items-start'} ${isFirstOfGroup ? 'mt-2' : 'mt-0.5'}`}>
+      {showSender && senderName && (
+        <span className="text-[10px] font-semibold text-ink-500 mb-0.5 px-1">{senderName}</span>
+      )}
+      {children}
+      {isLastOfGroup && (
+        <span className={`inline-flex items-center gap-1 mt-0.5 px-1 text-[10px] text-ink-400`}>
+          <span>{formatBubbleTime(createdAt)}</span>
+          {mine && (
+            // Only a readAt from the server (via ReadTicks) can claim
+            // recipient-side viewing. Every other state — including
+            // 'accepted' — gets an explicit, non-tick label so the UI
+            // never implies "delivered to the human" from server
+            // acceptance alone.
+            readAt
+              ? <ReadTicks read={true} onBrand={false} />
+              : deliveryState
+                ? <span className="italic">{deliveryLabel(deliveryState)}</span>
+                : <ReadTicks read={false} onBrand={false} />
+          )}
+        </span>
+      )}
+    </div>
+  );
+}
+
+// Short, honest label for a sender-visible delivery state. The
+// transitional transport mediator (server JSON mock) can only prove
+// that it accepted a message; it cannot prove recipient-side
+// delivery. 'delivered' is reserved for a future transport that
+// returns a true recipient acknowledgement — the current build
+// never auto-promotes a message to it.
+function deliveryLabel(s: DeliveryState): string {
+  switch (s) {
+    case 'saved': return 'Saved on this device';
+    case 'sending': return 'Sending…';
+    case 'accepted': return 'Sent — awaiting delivery';
+    case 'failed': return 'Failed — tap Send to retry';
+    case 'offline': return 'Offline — waiting';
+    case 'delivered': return 'Delivered';
+  }
+}
+
+// ---------------------------------------------------------------------------
 // MessageBubble — renders inline photo attachments captured by CallCentre,
 // otherwise plain text. Photo messages start with "[📷 photo]\n<dataUrl>".
+// Grouping info (`isLastOfGroup`) tunes the bottom corner so the last
+// bubble in a same-sender run gets a slight tail cut (iMessage style).
 // ---------------------------------------------------------------------------
-function MessageBubble({ mine, body }: { mine: boolean; body: string }) {
+function MessageBubble({ mine, body, isLastOfGroup = true }: { mine: boolean; body: string; isLastOfGroup?: boolean }) {
+  const tail = isLastOfGroup
+    ? (mine ? 'rounded-br-md' : 'rounded-bl-md')
+    : '';
   const photoPrefix = '[📷 photo]\n';
   if (body.startsWith(photoPrefix)) {
     const dataUrl = body.slice(photoPrefix.length);
     if (dataUrl.startsWith('data:image/')) {
       return (
-        <div className={`max-w-[80%] rounded-2xl overflow-hidden ${mine ? 'self-end' : 'self-start'}`}>
+        <div className={`rounded-2xl overflow-hidden ${tail}`}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src={dataUrl} alt="Shared photo" className="block w-full h-auto" />
         </div>
@@ -479,7 +1274,7 @@ function MessageBubble({ mine, body }: { mine: boolean; body: string }) {
     return <ConnectionStatusCard mine={mine} body={body} />;
   }
   return (
-    <div className={`max-w-[80%] px-3 py-2 rounded-2xl text-sm whitespace-pre-wrap ${mine ? 'self-end bg-brand-500 text-white' : 'self-start bg-white border border-ink-100'}`}>
+    <div className={`px-3 py-2 rounded-2xl ${tail} text-sm whitespace-pre-wrap shadow-sm ${mine ? 'bg-brand-500 text-white' : 'bg-white border border-ink-100'}`}>
       {body}
     </div>
   );
@@ -581,11 +1376,19 @@ export function ConnectionRequestCard({ mine, body }: { mine: boolean; body: str
   let payload: Payload = {};
   try { payload = JSON.parse(jsonPart) as Payload; } catch { /* fall through to plain */ }
 
+  const { preview } = usePreviewMode();
   const [resolved, setResolved] = useState<null | 'accepted' | 'rejected' | 'failed'>(null);
   const [busy, setBusy] = useState(false);
 
   async function act(action: 'accept' | 'reject') {
     if (!payload.invitationId || busy) return;
+    if (preview) {
+      // Preview visitors cannot accept / reject real invitations.
+      // Silently resolve to the "visual" outcome so the card shows
+      // the same confirmation UI as production — but no PATCH fires.
+      setResolved(action === 'accept' ? 'accepted' : 'rejected');
+      return;
+    }
     setBusy(true);
     try {
       const r = await fetch(`/api/contacts/requests/${encodeURIComponent(payload.invitationId)}`, {
@@ -753,6 +1556,11 @@ interface QuoteDraft {
 }
 
 function ShopView({ products, currency, owner, visitor, resetKey }: { products: Product[]; currency: string; owner: NexUser; visitor: NexUser; resetKey: number }) {
+  // Preview mode — suppress basket GETs and all write handlers
+  // (POST add, PATCH qty, DELETE line, POST /api/quotes). The visual
+  // flow (list → detail → basket → form → review) still transitions
+  // so the visitor sees the real screens; only the mutations are no-ops.
+  const { preview } = usePreviewMode();
   const [screen, setScreen] = useState<ShopScreen>('list');
 
   // When the SHOP nav icon is clicked while already on shop, the parent
@@ -774,7 +1582,14 @@ function ShopView({ products, currency, owner, visitor, resetKey }: { products: 
   const lineCount = basket?.lines.reduce((a, l) => a + l.qty, 0) ?? 0;
 
   // Fetch basket on mount. Guests + claimed both have baskets (keyed by session).
+  //
+  // Preview guard: skip the GET entirely. `basket` stays null, the
+  // BasketPill hides (lineCount === 0), and the empty-basket screen
+  // renders when the visitor taps through — matching how the live
+  // app would render for a brand-new visitor who has not added
+  // anything yet.
   useEffect(() => {
+    if (preview) return;
     if (viewingOwn) return;
     (async () => {
       const r = await fetch(`/api/basket/${owner.id}`, { credentials: 'include' });
@@ -783,9 +1598,10 @@ function ShopView({ products, currency, owner, visitor, resetKey }: { products: 
         setBasket(d.hydrated);
       }
     })();
-  }, [owner.id, viewingOwn]);
+  }, [owner.id, viewingOwn, preview]);
 
   async function refreshBasket() {
+    if (preview) return;
     const r = await fetch(`/api/basket/${owner.id}`, { credentials: 'include' });
     if (r.ok) {
       const d = await r.json() as { hydrated: HydratedBasket };
@@ -888,6 +1704,14 @@ function ShopView({ products, currency, owner, visitor, resetKey }: { products: 
         submitError={submitError}
         onBack={() => setScreen('form')}
         onSubmit={async () => {
+          // Preview guard: review-screen "Submit" must never create a
+          // real quote request against Alex's inbox. The button still
+          // appears to work (brief spinner, no error) but no network
+          // call fires and the visitor stays on the review screen.
+          if (preview) {
+            setSubmitError('This is a preview — submit works on the live destination at /alex.');
+            return;
+          }
           setSubmitting(true);
           setSubmitError(null);
           try {
@@ -1009,6 +1833,11 @@ function ProductDetail({
   onBack: () => void;
   onAdded: () => void | Promise<void>;
 }) {
+  // Preview mode — "Add to basket" button short-circuits BEFORE any
+  // POST /api/basket call. The surrounding UI (variants, qty, pricing,
+  // specifications) is 100% production code; only the add action is
+  // suppressed in the landing preview.
+  const { preview } = usePreviewMode();
   const variants = product.variants ?? [];
   const [variantId, setVariantId] = useState<string | null>(variants.length > 0 ? (variants[0]?.id ?? null) : null);
   const [qty, setQty] = useState(1);
@@ -1027,6 +1856,12 @@ function ProductDetail({
   const sku = selectedVariant?.sku ?? product.sku ?? null;
 
   async function add() {
+    if (preview) {
+      // Preview visitors see a non-destructive inline message instead
+      // of the real "added to basket" roundtrip. No POST fires.
+      setError('This is a preview — add to basket works on the live destination at /alex.');
+      return;
+    }
     setAdding(true);
     setError(null);
     try {
@@ -1146,7 +1981,13 @@ function BasketScreen({
   onChanged: () => void | Promise<void>;
   onRequestQuote: () => void;
 }) {
+  // Preview mode — all basket mutations (qty +/-, remove line) are
+  // no-ops. The basket shown is whatever `basket` prop was passed in
+  // (null in preview because ShopView skips the GET), so the empty
+  // state renders naturally.
+  const { preview } = usePreviewMode();
   async function updateQty(itemId: string, qty: number) {
+    if (preview) return;
     if (qty <= 0) {
       await fetch(`/api/basket/${ownerUserId}?itemId=${encodeURIComponent(itemId)}`, { method: 'DELETE', credentials: 'include' });
     } else {
@@ -1161,6 +2002,7 @@ function BasketScreen({
   }
 
   async function removeLine(itemId: string) {
+    if (preview) return;
     await fetch(`/api/basket/${ownerUserId}?itemId=${encodeURIComponent(itemId)}`, { method: 'DELETE', credentials: 'include' });
     await onChanged();
   }
@@ -1455,12 +2297,29 @@ function ProfileView({ owner }: { owner: NexUser }) {
   return (
     <div className="flex-1 flex flex-col p-3 gap-3">
       <div className="relative flex-1 flex flex-col rounded-xl2 bg-ink-50 rim-unknown min-h-[55vh] overflow-hidden">
-        <div className="flex-1 overflow-y-auto p-5 flex flex-col items-center text-center gap-3 justify-center">
-          <Avatar name={owner.displayName} src={owner.profileImage} size={112} />
+        {/* Shared chat-container background — same layered approach as
+            ChatView so the Profile tab visually matches when the user
+            switches tabs. See ChatView for the rationale behind using an
+            inline absolute layer instead of the Tailwind utility. */}
+        <div
+          aria-hidden="true"
+          style={{
+            position: 'absolute',
+            top: 0, right: 0, bottom: 0, left: 0,
+            pointerEvents: 'none',
+            zIndex: 0,
+            backgroundImage: "url('/chat-container-bg.png')",
+            backgroundSize: 'cover',
+            backgroundPosition: 'center',
+            backgroundRepeat: 'no-repeat',
+          }}
+        />
+        <div style={{ position: 'relative', zIndex: 1 }} className="flex-1 overflow-y-auto p-5 flex flex-col items-center text-center gap-3 justify-center">
+          <Avatar name={owner.displayName} src={owner.profileImage} size={112} rounded="xl2" />
           <div>
             <div className="text-xl font-semibold">{owner.displayName}</div>
             <div className="text-sm text-ink-400 font-mono">
-              {owner.nexId}{owner.slug ? ` · @${owner.slug}` : ''}
+              {owner.nexId}{owner.slug ? ` · ${owner.slug}` : ''}
             </div>
             {(() => {
               const parts: string[] = [];
@@ -1476,17 +2335,41 @@ function ProfileView({ owner }: { owner: NexUser }) {
               }
               if (parts.length === 0) return null;
               return (
-                <div className="mt-1 flex items-center justify-center gap-1.5 text-sm text-ink-700">
-                  <span className="relative inline-grid place-items-center w-5 h-5">
-                    <span className="absolute inset-0 rounded-full border-2 border-off animate-ping" aria-hidden="true" />
-                    <span className="absolute inset-0 rounded-full border-2 border-off opacity-60 animate-ping" style={{ animationDelay: '0.6s' }} aria-hidden="true" />
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="#EF4444" stroke="#EF4444" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="relative">
+                // flex-nowrap + shrink-0 on the pin keep the icon tight
+                // against the leading edge of the address text — the
+                // previous `w-5 h-5` ping-ringed container let the icon
+                // visually drift away from the words.
+                <div className="mt-1 flex flex-nowrap items-center justify-center gap-1.5 text-sm text-ink-700">
+                  {/*
+                   * Map-pin + ping ring. The icon is a shrink-0 relative
+                   * wrapper so the pulsing halo cannot push the first word
+                   * of the address away — the halo expands outside the
+                   * box via absolute positioning while the pin stays in
+                   * the inline flow tight against the leading word.
+                   */}
+                  <span className="relative shrink-0 inline-flex w-[14px] h-[14px]">
+                    <span
+                      aria-hidden="true"
+                      className="absolute inset-0 rounded-full bg-red-500/60 animate-ping"
+                    />
+                    <svg
+                      className="relative"
+                      width="14"
+                      height="14"
+                      viewBox="0 0 24 24"
+                      fill="#EF4444"
+                      stroke="#EF4444"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden="true"
+                    >
                       <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0118 0z" />
                       <circle cx="12" cy="10" r="3" fill="#ffffff" stroke="#ffffff" />
                     </svg>
                   </span>
                   <span>{parts.join(', ')}</span>
-                  <span aria-hidden="true">{flagEmoji(owner.country)}</span>
+                  <span aria-hidden="true" className="shrink-0">{flagEmoji(owner.country)}</span>
                 </div>
               );
             })()}
@@ -1503,8 +2386,9 @@ function ProfileView({ owner }: { owner: NexUser }) {
 
 /**
  * Social icon row. Only renders slots that actually have a URL set.
- * Icons are inline SVGs on tinted brand pills; they sit on a single
- * horizontal line that wraps if necessary.
+ * Icons are inline SVGs on tinted brand pills; they are constrained
+ * to a single horizontal row (no wrap) — pills are sized to fit all
+ * five platforms across the narrowest chassis width.
  */
 function SocialIconRow({ socials, displayName }: { socials: NonNullable<NexUser['socials']>; displayName: string }) {
   const entries: Array<{ key: string; url: string; label: string; icon: React.ReactNode }> = [];
@@ -1515,7 +2399,7 @@ function SocialIconRow({ socials, displayName }: { socials: NonNullable<NexUser[
   if (socials.youtube)   entries.push({ key: 'youtube',   url: socials.youtube,   label: 'YouTube',   icon: <YouTubeGlyph /> });
   if (entries.length === 0) return null;
   return (
-    <div className="mt-2 flex flex-wrap gap-2 justify-center">
+    <div className="mt-2 flex flex-nowrap gap-1.5 justify-center">
       {entries.map((e) => (
         <a
           key={e.key}
@@ -1524,7 +2408,7 @@ function SocialIconRow({ socials, displayName }: { socials: NonNullable<NexUser[
           rel="noopener noreferrer"
           aria-label={`${displayName} on ${e.label}`}
           title={`${displayName} on ${e.label}`}
-          className="w-10 h-10 grid place-items-center rounded-full bg-brand-500 text-white hover:bg-brand-600 shadow-[0_4px_12px_rgba(255,114,0,0.35)] transition"
+          className="shrink-0 w-8 h-8 grid place-items-center rounded-full bg-brand-500 text-white hover:bg-brand-600 shadow-[0_3px_8px_rgba(255,114,0,0.30)] transition"
         >
           {e.icon}
         </a>
@@ -1582,7 +2466,21 @@ function AboutView({ owner }: { owner: NexUser }) {
   return (
     <div className="flex-1 flex flex-col p-3 gap-3">
       <div className="relative flex-1 flex flex-col rounded-xl2 bg-ink-50 rim-unknown min-h-[55vh] overflow-hidden">
-        <div className="flex-1 overflow-y-auto p-5 flex flex-col items-center text-center gap-3 justify-center">
+        {/* Shared chat-container background (see ChatView). */}
+        <div
+          aria-hidden="true"
+          style={{
+            position: 'absolute',
+            top: 0, right: 0, bottom: 0, left: 0,
+            pointerEvents: 'none',
+            zIndex: 0,
+            backgroundImage: "url('/chat-container-bg.png')",
+            backgroundSize: 'cover',
+            backgroundPosition: 'center',
+            backgroundRepeat: 'no-repeat',
+          }}
+        />
+        <div style={{ position: 'relative', zIndex: 1 }} className="flex-1 overflow-y-auto p-5 flex flex-col items-center text-center gap-3 justify-center">
           <h2 className="text-lg font-semibold">About {owner.displayName}</h2>
           <p className="text-sm text-ink-600 max-w-xs whitespace-pre-wrap">
             {owner.about ?? 'No description yet.'}
@@ -1605,7 +2503,21 @@ function LocationView({ owner }: { owner: NexUser }) {
   return (
     <div className="flex-1 flex flex-col p-3 gap-3">
       <div className="relative flex-1 flex flex-col rounded-xl2 bg-ink-50 rim-unknown min-h-[55vh] overflow-hidden">
-        <div className="flex-1 overflow-y-auto p-5 flex flex-col items-center text-center gap-3 justify-center">
+        {/* Shared chat-container background (see ChatView). */}
+        <div
+          aria-hidden="true"
+          style={{
+            position: 'absolute',
+            top: 0, right: 0, bottom: 0, left: 0,
+            pointerEvents: 'none',
+            zIndex: 0,
+            backgroundImage: "url('/chat-container-bg.png')",
+            backgroundSize: 'cover',
+            backgroundPosition: 'center',
+            backgroundRepeat: 'no-repeat',
+          }}
+        />
+        <div style={{ position: 'relative', zIndex: 1 }} className="flex-1 overflow-y-auto p-5 flex flex-col items-center text-center gap-3 justify-center">
           {!enabled ? (
             <div className="text-sm text-ink-400">{owner.displayName} has not shared a location.</div>
           ) : (
@@ -1640,6 +2552,81 @@ function TranslatorView({ onClose, returnTo }: { onClose: () => void; returnTo: 
           <TranslatorPanel onClose={onClose} returnTo={returnTo} />
         </div>
       </div>
+    </div>
+  );
+}
+
+/**
+ * Round-flag currency / language picker. The selected flag is the user's
+ * active display locale — currency follows the flag, not a separate
+ * dropdown. Four currencies today (GBP/USD/EUR/IDR) with their ISO-2
+ * country proxies:
+ *   GBP → GB · USD → US · EUR → EU · IDR → ID
+ *
+ * Followup (owner-sealed · not yet wired): rates fetched from an open
+ * FX source (openexchangerates-style "World Currency Bank" feed) on a
+ * cron and surfaced as an HQ admin alert when the last refresh is stale.
+ * Tracked under the HQ Admin Control Centre audit — not implemented here.
+ */
+function CurrencyFlagButton({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const wrapRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (!open) return;
+    function onDoc(ev: MouseEvent) {
+      if (!wrapRef.current) return;
+      if (!wrapRef.current.contains(ev.target as Node)) setOpen(false);
+    }
+    document.addEventListener('mousedown', onDoc);
+    return () => document.removeEventListener('mousedown', onDoc);
+  }, [open]);
+
+  const options = [
+    { code: 'GBP', iso2: 'GB', label: 'British Pound' },
+    { code: 'USD', iso2: 'US', label: 'US Dollar' },
+    { code: 'EUR', iso2: 'EU', label: 'Euro' },
+    { code: 'IDR', iso2: 'ID', label: 'Indonesian Rupiah' },
+  ] as const;
+  const active = options.find((o) => o.code === value) ?? options[0];
+
+  return (
+    <div ref={wrapRef} className="relative">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-label={`Currency: ${active.code} (${active.label}). Open picker.`}
+        aria-expanded={open}
+        aria-haspopup="listbox"
+        className="w-[30px] h-[30px] grid place-items-center rounded-full bg-white border border-ink-200 shadow-sm hover:border-brand-500/60 hover:shadow transition text-[15px] leading-none"
+      >
+        <span aria-hidden="true">{flagEmoji(active.iso2)}</span>
+      </button>
+      {open && (
+        <ul
+          role="listbox"
+          aria-label="Choose currency"
+          className="absolute right-0 top-11 z-20 w-44 rounded-xl bg-white border border-ink-100 shadow-lg p-1"
+        >
+          {options.map((o) => {
+            const selected = o.code === value;
+            return (
+              <li key={o.code}>
+                <button
+                  type="button"
+                  role="option"
+                  aria-selected={selected}
+                  onClick={() => { onChange(o.code); setOpen(false); }}
+                  className={`w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-left text-sm transition ${selected ? 'bg-brand-500/10 text-ink-900' : 'hover:bg-ink-50 text-ink-700'}`}
+                >
+                  <span aria-hidden="true" className="text-lg leading-none">{flagEmoji(o.iso2)}</span>
+                  <span className="font-semibold">{o.code}</span>
+                  <span className="text-xs text-ink-400 truncate">{o.label}</span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
     </div>
   );
 }
@@ -1686,9 +2673,51 @@ function BurgerMenu({
       <a className="block px-3 py-2 hover:bg-ink-50" href="/inbox">Your inbox</a>
       {visitor.state === 'guest' && <a className="block px-3 py-2 hover:bg-ink-50 text-brand-500 font-medium" href="/claim">Claim my NEX ID</a>}
       <div className="border-t border-ink-100 my-1" />
-      <div className="px-3 py-2 text-xs text-ink-400">
-        Viewing: <span className="font-mono">{owner.nexId}</span>
+      {/*
+       * Footer — three honest labels:
+       *   1. Which NEX destination is being viewed (owner.nexId).
+       *   2. The current user's own NEX ID (visitor.nexId), so the
+       *      signed-in identity is always visible from any screen.
+       *   3. A sign-out control with a door glyph. The actual sign-out
+       *      mechanism and the companion sign-back-in flow are being
+       *      designed separately — see the design report. The button
+       *      is intentionally wired to a lightweight placeholder
+       *      handler in this pass rather than silently clearing
+       *      cookies / IndexedDB.
+       */}
+      <div className="px-3 pt-2 pb-1 text-[11px] text-ink-400">
+        Viewing: <span className="font-mono text-ink-600">{owner.nexId}</span>
       </div>
+      <div className="px-3 pb-2 text-[11px] text-ink-400">
+        Your NEX ID: <span className="font-mono text-ink-600">{visitor.nexId}</span>
+      </div>
+      <div className="border-t border-ink-100 my-1" />
+      <button
+        type="button"
+        onClick={() => {
+          alert(
+            'Sign out is being finalised.\n\n' +
+            'The sign-back-in flow needs to work without exposing another ' +
+            'user\u2019s details on a shared device. Until that design is ' +
+            'approved, use "Account settings" to manage your identity.',
+          );
+        }}
+        className="w-full text-left flex items-center gap-2 px-3 py-2 hover:bg-ink-50 text-ink-700"
+      >
+        <svg
+          width="16" height="16" viewBox="0 0 24 24"
+          fill="none" stroke="currentColor" strokeWidth="2"
+          strokeLinecap="round" strokeLinejoin="round"
+          aria-hidden="true"
+          className="flex-none"
+        >
+          {/* Door with an arrow stepping out — standard sign-out glyph. */}
+          <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+          <polyline points="16 17 21 12 16 7" />
+          <line x1="21" y1="12" x2="9" y2="12" />
+        </svg>
+        <span>Sign out</span>
+      </button>
     </div>
   );
 }

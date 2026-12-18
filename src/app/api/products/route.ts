@@ -3,6 +3,9 @@ import { z } from 'zod';
 import { getOrCreateVisitor } from '@/lib/session/session';
 import { createProduct, getSubscription, listProductsByShop, setSubscription } from '@/lib/data/store';
 import { SHOP_PLANS } from '@/lib/plans';
+import { classifyAccount } from '@/lib/policy/account-class';
+import { authorizeWrite } from '@/lib/policy/storage-boundary';
+import { DISCOUNT_OPTIONS } from '@/lib/promo/pricing';
 
 /**
  * Image data URL validator. Mirrors the avatar contract in /api/profile:
@@ -23,6 +26,14 @@ const New = z.object({
   status: z.enum(['draft', 'published', 'paused']).optional(),
   published: z.boolean().optional(),
   images: z.array(DATA_IMAGE).max(6).default([]),
+  // Promotional fields. The client never sends a calculated promo
+  // price — only the percentage from the whitelist and an optional
+  // expiry. The server derives the promo price on read.
+  discountPct: z.number().refine(
+    (n) => (DISCOUNT_OPTIONS as readonly number[]).includes(n),
+    { message: 'discountPct must be one of the whitelisted percentages' },
+  ).optional(),
+  discountEndsAt: z.union([z.string().datetime(), z.null()]).optional(),
 });
 
 /**
@@ -70,6 +81,42 @@ export async function POST(req: Request) {
     }
   }
 
+  // ─── Storage-boundary gate ────────────────────────────────────────────
+  // business_product writes land in the server JSON today. Policy mode
+  // is `transitional`; the gate becomes load-bearing when business
+  // records migrate to a real managed store and we flip destination to
+  // `cloud_business` + mode `strict` — at that point a free_personal
+  // write will fail here, not inside the storage client.
+  const accountClass = classifyAccount(sub);
+  const decision = authorizeWrite({
+    accountClass,
+    resource: 'business_product',
+    destination: 'local_server_mock',
+    mode: 'transitional',
+  });
+  if (!decision.allow) {
+    return NextResponse.json(
+      { error: 'storage_boundary', code: decision.code },
+      { status: 403 },
+    );
+  }
+
+  // ─── Promotional entitlement gate ─────────────────────────────────────
+  // A non-zero discount percentage is a PROMOTIONAL PLACEMENT — only
+  // available to active paid-shop accounts. A free shop can still
+  // publish ordinary listings; it just cannot ride the carousel.
+  const wantsPromo = (parsed.data.discountPct ?? 0) > 0;
+  if (wantsPromo && accountClass !== 'paid_shop') {
+    return NextResponse.json({
+      error: 'promotion_requires_paid_plan',
+      detail: 'Promotional carousel placements require an active NEX Shop Plan. Your ordinary listing is unaffected.',
+    }, { status: 402 });
+  }
+  // A null/absent discountPct means "no promo" — normalize both
+  // fields so we never persist orphan expiry without a percentage.
+  const discountPct = wantsPromo ? parsed.data.discountPct! : 0;
+  const discountEndsAt = wantsPromo ? (parsed.data.discountEndsAt ?? null) : null;
+
   const p = await createProduct({
     shopUserId: visitor.id,
     name: parsed.data.name,
@@ -79,6 +126,8 @@ export async function POST(req: Request) {
     images: parsed.data.images,
     published,
     status,
+    discountPct,
+    discountEndsAt,
   });
   return NextResponse.json({ product: p });
 }

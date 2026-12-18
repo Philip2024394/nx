@@ -1,22 +1,66 @@
 'use client';
 import { useState, useTransition } from 'react';
 
-export default function ClaimForm() {
+/**
+ * Props carry the server-controlled Terms and Privacy versions so the
+ * form always submits the current revisions and cannot drift from the
+ * server view. See `src/lib/legal/versions.ts`.
+ */
+interface ClaimFormProps {
+  termsVersion: string;
+  privacyVersion: string;
+}
+
+export default function ClaimForm({ termsVersion, privacyVersion }: ClaimFormProps) {
   const [displayName, setDisplayName] = useState('');
   const [slug, setSlug] = useState('');
   const [country, setCountry] = useState('');
   const [about, setAbout] = useState('');
+  /**
+   * Single combined mandatory checkbox covering BOTH Terms of Service
+   * and Privacy Policy acceptance. Per owner directive 2026-12-18, the
+   * wording is fixed verbatim — do not rephrase without explicit
+   * instruction. The server treats this as acceptance of both documents
+   * and persists `acceptedTerms` AND `acceptedPrivacy` together.
+   */
+  const [accepted, setAccepted] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [ok, setOk] = useState(false);
   const [isPending, startTransition] = useTransition();
 
+  // Submit is enabled only when both the slug/display-name checks pass
+  // (handled by native required/pattern) AND the checkbox is ticked.
+  const canSubmit = accepted && !isPending;
+
   function submit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
+    // Defensive: even though the button is disabled, a keyboard submit
+    // could race. Server-side validation rejects a missing acceptance
+    // too, so this is belt-and-braces not primary enforcement.
+    if (!accepted) {
+      setError('terms_not_accepted');
+      return;
+    }
     startTransition(async () => {
       const r = await fetch('/api/claim', {
         method: 'POST', headers: { 'content-type': 'application/json' }, credentials: 'include',
-        body: JSON.stringify({ displayName, slug, country: country || undefined, about: about || undefined }),
+        body: JSON.stringify({
+          displayName,
+          slug,
+          country: country || undefined,
+          about: about || undefined,
+          // Both flags are sent as literal `true` — the single checkbox
+          // covers acceptance of both documents, so we send both booleans
+          // together. The server uses `z.literal(true)` on each.
+          acceptedTerms: true,
+          acceptedPrivacy: true,
+          // Version strings come from props (server-controlled). The
+          // server re-checks them against its constants and rejects a
+          // mismatch — we never invent a version string here.
+          acceptedTermsVersion: termsVersion,
+          acceptedPrivacyVersion: privacyVersion,
+        }),
       });
       if (!r.ok) {
         const d = await r.json().catch(() => ({})) as { error?: string };
@@ -47,8 +91,53 @@ export default function ClaimForm() {
       <Field label="About (optional)">
         <textarea value={about} onChange={(e) => setAbout(e.target.value)} maxLength={500} rows={3} className="input" />
       </Field>
+
+      {/*
+        Mandatory combined acceptance checkbox.
+        WORDING IS FIXED by owner directive 2026-12-18 — do NOT rephrase.
+        Terms of Service and Privacy Policy are separate click-through
+        links; the user can review each before ticking. The checkbox sits
+        immediately above the submit button, is compact, and does NOT open
+        a modal.
+      */}
+      <label className="mt-2 flex items-start gap-2 text-sm text-ink-700">
+        <input
+          type="checkbox"
+          checked={accepted}
+          onChange={(e) => setAccepted(e.target.checked)}
+          required
+          aria-required="true"
+          className="mt-[3px]"
+        />
+        <span>
+          I have read and agree to the{' '}
+          <a
+            href="/terms"
+            target="_blank"
+            rel="noopener"
+            className="text-brand-600 underline hover:text-brand-700"
+          >
+            Terms of Service
+          </a>{' '}
+          and acknowledge the{' '}
+          <a
+            href="/privacy"
+            target="_blank"
+            rel="noopener"
+            className="text-brand-600 underline hover:text-brand-700"
+          >
+            Privacy Policy
+          </a>
+          .
+        </span>
+      </label>
+
       {error && <div className="text-sm text-off">Could not claim: {error}</div>}
-      <button type="submit" disabled={isPending} className="mt-2 rounded-xl bg-brand-500 text-white py-3 font-medium disabled:opacity-40">
+      <button
+        type="submit"
+        disabled={!canSubmit}
+        className="mt-2 rounded-xl bg-brand-500 text-white py-3 font-medium disabled:opacity-40"
+      >
         {isPending ? 'Claiming…' : 'Claim my NEX ID'}
       </button>
       <p className="text-[11px] text-ink-400">

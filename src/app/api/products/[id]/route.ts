@@ -22,6 +22,8 @@ import {
   updateProduct,
 } from '@/lib/data/store';
 import { SHOP_PLANS } from '@/lib/plans';
+import { classifyAccount } from '@/lib/policy/account-class';
+import { DISCOUNT_OPTIONS } from '@/lib/promo/pricing';
 
 const DATA_IMAGE = z.string().max(600_000).regex(
   /^data:image\/(webp|jpeg|png);base64,[A-Za-z0-9+/=]+$/,
@@ -34,6 +36,18 @@ const Patch = z.object({
   currency: z.enum(['GBP', 'USD', 'IDR', 'EUR']).optional(),
   status: z.enum(['draft', 'published', 'paused']).optional(),
   images: z.array(DATA_IMAGE).max(6).optional(),
+  // Promotional edit: send 0 (or null) to CLEAR the discount; any
+  // whitelisted non-zero value to set/replace it. Expiry is an
+  // independent optional field — sending it without a non-zero
+  // percentage is a no-op.
+  discountPct: z.union([
+    z.number().refine(
+      (n) => (DISCOUNT_OPTIONS as readonly number[]).includes(n),
+      { message: 'discountPct must be one of the whitelisted percentages' },
+    ),
+    z.null(),
+  ]).optional(),
+  discountEndsAt: z.union([z.string().datetime(), z.null()]).optional(),
 });
 
 export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }> }) {
@@ -79,6 +93,28 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
         },
       }, { status: 402 });
     }
+  }
+
+  // ─── Promotional entitlement gate ─────────────────────────────────────
+  // Setting a non-zero discount percentage requires an active paid
+  // shop plan. Clearing it (null or 0) is always allowed so a
+  // downgraded owner can tidy up their listings.
+  const rawPct = parsed.data.discountPct;
+  const settingPromo = typeof rawPct === 'number' && rawPct > 0;
+  if (settingPromo) {
+    const sub = await getSubscription(visitor.id);
+    if (classifyAccount(sub) !== 'paid_shop') {
+      return NextResponse.json({
+        error: 'promotion_requires_paid_plan',
+        detail: 'Promotional carousel placements require an active NEX Shop Plan. Your ordinary listing is unaffected.',
+      }, { status: 402 });
+    }
+  }
+  // Normalize: clearing the percent ALSO clears expiry so we never
+  // persist an orphan end-date without a promo.
+  if (rawPct === null || rawPct === 0) {
+    patch.discountPct = 0;
+    patch.discountEndsAt = null;
   }
 
   const next = await updateProduct(id, patch);

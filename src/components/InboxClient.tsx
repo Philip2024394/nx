@@ -3,21 +3,53 @@ import { useEffect, useMemo, useRef, useState, useTransition } from 'react';
 import CallCentre, { CallCentreTriggerButton } from './CallCentre';
 import ContactsDrawer, { type ContactRow } from './ContactsDrawer';
 import ContactsUnreadDot from './ContactsUnreadDot';
-import { QuoteRequestCard, ConnectionRequestCard, ConnectionStatusCard } from './PersonalDestination';
+import { QuoteRequestCard, ConnectionRequestCard, ConnectionStatusCard, BubbleShell, DateSeparator, isSameDay } from './PersonalDestination';
 import { useTranslatorActive } from './TranslatorDropdown';
 import HeaderMenu from './HeaderMenu';
+import {
+  makeDemoContactRow,
+  makeDemoInboxRow,
+  makeDemoResponder,
+  DEMO_CONVERSATION_ID,
+} from '@/lib/data/demoContact';
 
 interface MeLite { id: string; nexId: string; displayName: string; state: string }
 interface Row {
   conversation: { id: string; ownerUserId: string; visitorUserId: string; status: string; firstMessagePreview: string; lastMessageAt: string };
   visitor: { nexId: string; displayName: string; state: string } | null;
-  messages: { id: string; senderUserId: string; body: string; createdAt: string }[];
+  messages: { id: string; senderUserId: string; body: string; createdAt: string; readAt?: string }[];
 }
 
 export default function InboxClient({ me, rows }: { me: MeLite; rows: Row[] }) {
   const [state, setState] = useState<Row[]>(rows);
   const [contactsOpen, setContactsOpen] = useState(false);
   const [contactsRefreshKey, setContactsRefreshKey] = useState(0);
+  // Preview-mode demo contact (only active when URL carries `?demo=1`).
+  // Nothing here touches the server store.
+  const [demoOn, setDemoOn] = useState(false);
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const sp = new URLSearchParams(window.location.search);
+    if (sp.get('demo') === '1') {
+      setDemoOn(true);
+      // Inject the demo conversation into local state so clicking the
+      // drawer row can open and scroll to a real Thread.
+      setState((prev) => (
+        prev.some((r) => r.conversation.id === DEMO_CONVERSATION_ID)
+          ? prev
+          : [makeDemoInboxRow(me.id), ...prev]
+      ));
+    }
+  }, [me.id]);
+  const demoContactRow = demoOn ? makeDemoContactRow() : null;
+  function removeDemo() {
+    const sp = new URLSearchParams(window.location.search);
+    sp.delete('demo');
+    const clean = window.location.pathname + (sp.toString() ? `?${sp}` : '');
+    window.history.replaceState({}, '', clean);
+    setDemoOn(false);
+    setState((prev) => prev.filter((r) => r.conversation.id !== DEMO_CONVERSATION_ID));
+  }
   const threadRefs = useRef<Record<string, HTMLDetailsElement | null>>({});
   const [, setTranslatorActive] = useTranslatorActive();
   const [translatorToast, setTranslatorToast] = useState(false);
@@ -119,6 +151,7 @@ export default function InboxClient({ me, rows }: { me: MeLite; rows: Row[] }) {
         open={contactsOpen}
         onClose={closeContacts}
         onOpenChat={openChatWithContact}
+        demoContact={demoContactRow}
       />
 
       {pending.length > 0 && (
@@ -129,12 +162,32 @@ export default function InboxClient({ me, rows }: { me: MeLite; rows: Row[] }) {
         </Section>
       )}
 
+      {demoOn && (
+        <div className="mx-3 mt-3 rounded-xl border border-brand-500/40 bg-brand-500/10 px-3 py-2 text-[12px] text-ink-900">
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <b>Preview mode:</b> Nova Chen is a local mock contact — nothing is sent or stored.
+              <div className="mt-1 text-[11px] text-ink-700">
+                Try these in the composer: <code className="font-mono">/photo</code>, <code className="font-mono">/quote</code>, <code className="font-mono">/connect</code>, <code className="font-mono">/status</code>, <code className="font-mono">/help</code>.
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={removeDemo}
+              className="shrink-0 text-[11px] font-semibold text-brand-500 hover:text-brand-600 underline"
+            >
+              Remove demo
+            </button>
+          </div>
+        </div>
+      )}
       <Section title="Active conversations">
         {active.length === 0 ? <Empty text="No accepted conversations yet." /> : active.map((r) => (
           <Thread
             key={r.conversation.id}
             row={r}
             meId={me.id}
+            isDemo={r.conversation.id === DEMO_CONVERSATION_ID}
             onBlock={() => updateStatus(r.conversation.id, 'blocked')}
             detailsRef={(el) => { threadRefs.current[r.conversation.id] = el; }}
           />
@@ -188,7 +241,7 @@ function RequestBanner({ row, meId, onAccept, onDecline, onBlock }: { row: Row; 
   );
 }
 
-function Thread({ row, meId, onBlock, detailsRef }: { row: Row; meId: string; onBlock: () => void; detailsRef?: (el: HTMLDetailsElement | null) => void }) {
+function Thread({ row, meId, onBlock, detailsRef, isDemo = false }: { row: Row; meId: string; onBlock: () => void; detailsRef?: (el: HTMLDetailsElement | null) => void; isDemo?: boolean }) {
   const [text, setText] = useState('');
   const [msgs, setMsgs] = useState(row.messages);
   const [isPending, startTransition] = useTransition();
@@ -197,6 +250,23 @@ function Thread({ row, meId, onBlock, detailsRef }: { row: Row; meId: string; on
     const body = (bodyOverride ?? text).trim();
     if (!body) return;
     if (!bodyOverride) setText('');
+    // Preview-mode: echo locally only; never hit the server. After a
+    // short beat, append a demo reply (slash commands trigger the
+    // matching message type so the admin can exercise each renderer).
+    if (isDemo) {
+      const mineMsg = {
+        id: `demo-local-${Date.now()}`,
+        senderUserId: meId,
+        body,
+        createdAt: new Date().toISOString(),
+      };
+      setMsgs((prev) => [...prev, mineMsg]);
+      setTimeout(() => {
+        const reply = makeDemoResponder(body, `demo-reply-${Date.now()}`, new Date().toISOString());
+        setMsgs((prev) => [...prev, reply]);
+      }, 900);
+      return;
+    }
     startTransition(async () => {
       // Owner reply: simulate by hitting the messages endpoint as the owner.
       // Since our API uses the visitor (= caller) as sender, this works when
@@ -207,7 +277,7 @@ function Thread({ row, meId, onBlock, detailsRef }: { row: Row; meId: string; on
         body: JSON.stringify({ ownerUserId: row.conversation.visitorUserId, body }),
       });
       if (r.ok) {
-        const data = await r.json() as { message: { id: string; senderUserId: string; body: string; createdAt: string } };
+        const data = await r.json() as { message: { id: string; senderUserId: string; body: string; createdAt: string; readAt?: string } };
         setMsgs((prev) => [...prev, data.message]);
       }
     });
@@ -217,34 +287,66 @@ function Thread({ row, meId, onBlock, detailsRef }: { row: Row; meId: string; on
     <details ref={detailsRef} className="px-4 py-3 border-b border-ink-100" open>
       <summary className="cursor-pointer text-sm">
         <span className="font-semibold">{row.visitor?.displayName ?? 'NEX Guest'}</span>
+        {isDemo && (
+          <span className="ml-2 inline-block align-middle text-[9px] font-bold uppercase tracking-wide rounded-full bg-brand-500 text-white px-1.5 py-0.5">Demo</span>
+        )}
         <span className="text-ink-400 ml-2 font-mono text-xs">{row.visitor?.nexId}</span>
       </summary>
-      <div className="mt-2 flex flex-col gap-1 bg-ink-50 rounded-lg p-2 max-h-72 overflow-y-auto">
-        {msgs.map((m) => {
+      <div className="mt-2 flex flex-col bg-ink-50 rounded-lg p-2 max-h-72 overflow-y-auto">
+        {msgs.map((m, i) => {
           const mine = m.senderUserId === meId;
+          const prev = i > 0 ? msgs[i - 1] : undefined;
+          const next = i < msgs.length - 1 ? msgs[i + 1] : undefined;
+          const showDate = !prev || !isSameDay(prev.createdAt, m.createdAt);
+          const sameAsPrev = !!prev && prev.senderUserId === m.senderUserId && !showDate;
+          const sameAsNext = !!next && next.senderUserId === m.senderUserId && isSameDay(next.createdAt, m.createdAt);
+          const isFirstOfGroup = !sameAsPrev;
+          const isLastOfGroup = !sameAsNext;
+          const tail = isLastOfGroup ? (mine ? 'rounded-br-md' : 'rounded-bl-md') : '';
+
+          let inner: React.ReactNode;
           if (m.body.startsWith(photoPrefix)) {
             const dataUrl = m.body.slice(photoPrefix.length);
             if (dataUrl.startsWith('data:image/')) {
-              return (
-                <div key={m.id} className={`max-w-[80%] rounded-lg overflow-hidden ${mine ? 'self-end' : 'self-start'}`}>
+              inner = (
+                <div className={`rounded-lg overflow-hidden ${tail}`}>
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img src={dataUrl} alt="Shared photo" className="block w-full h-auto" />
                 </div>
               );
             }
           }
-          if (m.body.startsWith('[QUOTE_REQUEST]')) {
-            return <QuoteRequestCard key={m.id} mine={mine} body={m.body} />;
+          if (!inner && m.body.startsWith('[QUOTE_REQUEST]')) {
+            inner = <QuoteRequestCard mine={mine} body={m.body} />;
           }
-          if (m.body.startsWith('[CONNECTION_REQUEST]')) {
-            return <ConnectionRequestCard key={m.id} mine={mine} body={m.body} />;
+          if (!inner && m.body.startsWith('[CONNECTION_REQUEST]')) {
+            inner = <ConnectionRequestCard mine={mine} body={m.body} />;
           }
-          if (m.body.startsWith('[CONNECTION_STATUS]')) {
-            return <ConnectionStatusCard key={m.id} mine={mine} body={m.body} />;
+          if (!inner && m.body.startsWith('[CONNECTION_STATUS]')) {
+            inner = <ConnectionStatusCard mine={mine} body={m.body} />;
           }
+          if (!inner) {
+            inner = (
+              <div className={`px-3 py-2 rounded-2xl ${tail} text-sm whitespace-pre-wrap shadow-sm ${mine ? 'bg-brand-500 text-white' : 'bg-white border border-ink-100'}`}>
+                {m.body}
+              </div>
+            );
+          }
+
           return (
-            <div key={m.id} className={`max-w-[80%] px-2 py-1 rounded-lg text-sm whitespace-pre-wrap ${mine ? 'self-end bg-brand-500 text-white' : 'self-start bg-white border border-ink-100'}`}>
-              {m.body}
+            <div key={m.id} className="contents">
+              {showDate && <DateSeparator iso={m.createdAt} />}
+              <BubbleShell
+                mine={mine}
+                createdAt={m.createdAt}
+                readAt={m.readAt}
+                isFirstOfGroup={isFirstOfGroup}
+                isLastOfGroup={isLastOfGroup}
+                showSender={!mine && isFirstOfGroup}
+                senderName={row.visitor?.displayName ?? 'NEX Guest'}
+              >
+                {inner}
+              </BubbleShell>
             </div>
           );
         })}

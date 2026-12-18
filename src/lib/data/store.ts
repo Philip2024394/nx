@@ -92,6 +92,7 @@ async function load(): Promise<Store> {
       };
       migrateLegacyContactPointers(store);
       dropRemovedDemoUsers(store);
+      upgradeAlexDemo(store);
     } catch {
       store = emptyStore();
       await seed(store);
@@ -144,6 +145,36 @@ function dropRemovedDemoUsers(s: Store): void {
 }
 
 /**
+ * Idempotent upgrade for the seeded Alex demo account. When the seed is
+ * extended with new default fields (preset avatar, mock socials, etc.)
+ * existing dev stores still hold the older row, so re-reading the
+ * updated seed on cold boot is not enough — we patch in place. Only
+ * fills FIELDS that are currently null/missing, so a user-chosen
+ * profile image or real socials are never overwritten.
+ */
+function upgradeAlexDemo(s: Store): void {
+  let changed = false;
+  for (const u of Object.values(s.users)) {
+    if (u.slug !== 'alex' || u.nexId !== 'NX-100001') continue;
+    if (u.profileImage == null) {
+      u.profileImage = 'preset:nex-01';
+      changed = true;
+    }
+    if (u.socials == null) {
+      u.socials = {
+        instagram: 'https://instagram.com/alex.rivera.furniture',
+        tiktok: 'https://tiktok.com/@alex.rivera.furniture',
+        x: 'https://x.com/alexrivera',
+        facebook: 'https://facebook.com/alex.rivera.furniture',
+        youtube: 'https://youtube.com/@alexrivera',
+      };
+      changed = true;
+    }
+  }
+  if (changed) void persistSoon();
+}
+
+/**
  * Dev-only escape hatch for smoke harnesses. Returns the live in-memory
  * Store so a test can write synthetic rows directly. Must never be used by
  * production handlers — the prefix is a reminder, not a guard.
@@ -184,10 +215,22 @@ async function seed(s: Store): Promise<void> {
     displayName: 'Alex Rivera',
     country: 'GB',
     currencyPref: 'GBP',
-    profileImage: null,
+    // Alex uses one of the free photo presets until he uploads his own.
+    // The `preset:` prefix is resolved by UserAvatar / Avatar to the
+    // shipped PNG at /public/avatar-presets/av1.png.
+    profileImage: 'preset:nex-01',
     about: 'Furniture maker in Bristol. Message me to commission a piece.',
     location: { city: 'Bristol', region: 'England', enabled: true },
     hideOnline: false,
+    // Mock social links so the SocialIconRow is visible on the demo
+    // profile. These are display-only URLs — no fetch / iframe / OAuth.
+    socials: {
+      instagram: 'https://instagram.com/alex.rivera.furniture',
+      tiktok: 'https://tiktok.com/@alex.rivera.furniture',
+      x: 'https://x.com/alexrivera',
+      facebook: 'https://facebook.com/alex.rivera.furniture',
+      youtube: 'https://youtube.com/@alexrivera',
+    },
     createdAt: now,
     lastSeenAt: now,
   };
@@ -256,6 +299,23 @@ async function seed(s: Store): Promise<void> {
 // ---------------------------------------------------------------------------
 // Users
 // ---------------------------------------------------------------------------
+/**
+ * Photo-preset ids assigned to brand-new free guest accounts so they
+ * never start with the plain initials tile. These mirror the `nex-01..06`
+ * entries in `src/lib/avatars.tsx`; the user can change / remove it at
+ * any time from the avatar picker. Kept as a local const (rather than an
+ * import from `avatars.tsx`) so this server module stays free of any
+ * React / JSX dependency.
+ */
+const DEFAULT_PHOTO_PRESET_IDS = [
+  'nex-01', 'nex-02', 'nex-03', 'nex-04', 'nex-05', 'nex-06',
+] as const;
+
+function pickDefaultPresetRef(): string {
+  const i = Math.floor(Math.random() * DEFAULT_PHOTO_PRESET_IDS.length);
+  return `preset:${DEFAULT_PHOTO_PRESET_IDS[i]!}`;
+}
+
 export async function createGuestUser(): Promise<NexUser> {
   const s = await load();
   const now = new Date().toISOString();
@@ -274,7 +334,9 @@ export async function createGuestUser(): Promise<NexUser> {
     displayName: 'NEX Guest',
     country: null,
     currencyPref: 'GBP',
-    profileImage: null,
+    // New free accounts get a random photo preset so they always have a
+    // recognisable avatar until they upload or pick their own.
+    profileImage: pickDefaultPresetRef(),
     about: null,
     location: null,
     hideOnline: false,
@@ -784,7 +846,24 @@ export async function deleteAccount(userId: string): Promise<DeleteAccountReport
 
 export async function claimGuest(
   guestId: string,
-  input: { displayName: string; slug: string; country?: string | null; about?: string | null }
+  input: {
+    displayName: string;
+    slug: string;
+    country?: string | null;
+    about?: string | null;
+    /**
+     * Legal acceptance fields. All four must be present — the caller
+     * (/api/claim) is responsible for sourcing the version strings from
+     * `src/lib/legal/versions.ts`, the timestamp from the server clock,
+     * and the visitor id from the trusted session. This function does
+     * NOT validate those values beyond "they were supplied"; it is the
+     * store sink, not the policy enforcer.
+     */
+    acceptedTermsVersion: string;
+    acceptedPrivacyVersion: string;
+    acceptedAt: string;
+    acceptedFromVisitorId: string;
+  }
 ): Promise<NexUser | null> {
   const s = await load();
   const u = s.users[guestId];
@@ -800,6 +879,10 @@ export async function claimGuest(
     about: input.about ?? u.about,
     guestLineageNexId: u.nexId,
     nexId: claimedPublicId(),
+    acceptedTermsVersion: input.acceptedTermsVersion,
+    acceptedPrivacyVersion: input.acceptedPrivacyVersion,
+    acceptedAt: input.acceptedAt,
+    acceptedFromVisitorId: input.acceptedFromVisitorId,
   };
   s.users[guestId] = next;
   void persistSoon();
@@ -951,6 +1034,21 @@ export async function deleteProduct(id: string): Promise<boolean> {
   delete s.products[id];
   void persistSoon();
   return true;
+}
+
+/**
+ * Cross-shop product listing for the promotional carousel and
+ * the /offers "view all" page. Returns ONLY published products
+ * with a non-zero discount percentage; eligibility (paid plan,
+ * expiry, image presence) is decided by the caller so that the
+ * same primitive serves the carousel and the view-all page
+ * without duplicating filter logic.
+ */
+export async function listPublishedPromotionalProducts(): Promise<Product[]> {
+  const s = await load();
+  return Object.values(s.products).filter(
+    (p) => p.published && (p.discountPct ?? 0) > 0,
+  );
 }
 
 export async function getSubscription(userId: string): Promise<ShopSubscription | null> {

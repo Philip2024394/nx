@@ -9,11 +9,14 @@
  */
 import type { Product } from '@/lib/types';
 import { formatPrice } from '@/lib/plans';
+import { calculatePromoPrice, isDiscountPct, isPromoActive } from '@/lib/promo/pricing';
 
 interface Props {
   product: Pick<Product, 'id' | 'name' | 'priceMinor' | 'currency' | 'images'> & {
     status?: Product['status'];
     published?: boolean;
+    discountPct?: number | null;
+    discountEndsAt?: string | null;
   };
   /** Show a lifecycle pill in the corner. Omitted on the public shop. */
   showStatus?: boolean;
@@ -22,6 +25,16 @@ interface Props {
 export default function ListingCard({ product, showStatus = false }: Props) {
   const image = product.images?.[0];
   const lifecycle = effectiveStatus(product);
+
+  // Promo badge is shown only when the discount is a whitelisted non-zero
+  // value AND the offer has not expired. Price breakdown is computed here
+  // (not trusted from any upstream string) so the card stays consistent
+  // with /api/promotions.
+  const pct = product.discountPct ?? 0;
+  const promoLive = isDiscountPct(pct) && pct > 0 && isPromoActive(product);
+  const promo = promoLive
+    ? calculatePromoPrice(product.priceMinor || 0, pct)
+    : null;
 
   return (
     <div className="rounded-xl border border-ink-100 overflow-hidden bg-white">
@@ -37,10 +50,29 @@ export default function ListingCard({ product, showStatus = false }: Props) {
             {lifecycle === 'draft' ? 'Draft' : 'Paused'}
           </span>
         )}
+        {promo && (
+          <span
+            className="absolute bottom-2 left-2 text-[10px] font-bold text-ink-900 bg-[#d4a84a] rounded-full px-1.5 py-0.5 shadow-sm leading-none"
+            aria-label={`${promo.discountPct} percent off`}
+          >
+            -{promo.discountPct}%
+          </span>
+        )}
       </div>
       <div className="p-2">
         <div className="text-sm font-medium text-ink-700 line-clamp-1">{product.name || 'Untitled listing'}</div>
-        <div className="text-xs text-ink-400">{formatPrice(product.priceMinor || 0, product.currency || 'GBP')}</div>
+        {promo ? (
+          <div className="text-xs flex items-baseline gap-1.5">
+            <span className="text-ink-700 font-semibold">
+              {formatPrice(promo.promoMinor, product.currency || 'GBP')}
+            </span>
+            <span className="text-ink-400 line-through">
+              {formatPrice(promo.originalMinor, product.currency || 'GBP')}
+            </span>
+          </div>
+        ) : (
+          <div className="text-xs text-ink-400">{formatPrice(product.priceMinor || 0, product.currency || 'GBP')}</div>
+        )}
       </div>
     </div>
   );

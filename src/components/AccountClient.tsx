@@ -193,7 +193,7 @@ function IdentityHero({
         </div>
         <div className="font-mono text-xs text-ink-400 mt-1 truncate">{user.nexId}</div>
         {user.slug && (
-          <div className="text-xs text-ink-400 mt-0.5 truncate">@{user.slug}</div>
+          <div className="text-xs text-ink-400 mt-0.5 truncate">{user.slug}</div>
         )}
       </div>
     </section>

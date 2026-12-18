@@ -1,12 +1,25 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { getOrCreateVisitor } from '@/lib/session/session';
-import { addMessage, findOrCreateConversation, getConversation, getUser } from '@/lib/data/store';
+import { addMessage, findOrCreateConversation, getConversation, getSubscription, getUser } from '@/lib/data/store';
 import { allow } from '@/lib/ratelimit';
+import { classifyAccount } from '@/lib/policy/account-class';
+import { authorizeWrite } from '@/lib/policy/storage-boundary';
+
+// Server body cap. 4000 chars is a chat-text ceiling; inline
+// attachments (base64 blobs that the client wraps with the
+// `[📎 attachment]` / `[📷 photo]` prefix) do NOT fit and must be
+// rejected EXPLICITLY, not silently via a schema failure. See the
+// attachment check below.
+const MAX_TEXT_BODY_CHARS = 4000;
+const ATTACHMENT_PREFIXES = ['[📎 attachment]\n', '[📷 photo]\n'] as const;
 
 const Body = z.object({
   ownerUserId: z.string().min(1),
-  body: z.string().min(1).max(4000),
+  // No max here — the `max` check used to silently fail attachments
+  // with `invalid_body`. We now short-circuit with an explicit 413
+  // before Zod runs so the client sees the real reason.
+  body: z.string().min(1),
 });
 
 /**
@@ -22,6 +35,33 @@ export async function POST(req: Request) {
   if (!parsed.success) return bad('invalid_body');
   const { ownerUserId, body } = parsed.data;
 
+  // Attachment handling — HONEST FAILURE.
+  //
+  // The client wraps file attachments and captured photos as base64
+  // data URLs inside the `body` field with a known prefix. The server
+  // cannot persist those in the JSON store today, and this policy
+  // workstream will migrate attachment bytes to device-local storage
+  // (IndexedDB) rather than NEX infrastructure. Until that lands, we
+  // must reject the write EXPLICITLY (413 + structured code) instead
+  // of silently returning `invalid_body` when the 4000-char text cap
+  // is exceeded.
+  const isAttachment = ATTACHMENT_PREFIXES.some((p) => body.startsWith(p));
+  if (isAttachment) {
+    return NextResponse.json(
+      {
+        error: 'attachment_not_supported_on_server',
+        detail: 'Attachments and inline photos must remain device-local. Server-side attachment storage is not provided for free personal content.',
+      },
+      { status: 413 },
+    );
+  }
+  if (body.length > MAX_TEXT_BODY_CHARS) {
+    return NextResponse.json(
+      { error: 'message_too_long', max: MAX_TEXT_BODY_CHARS, got: body.length },
+      { status: 413 },
+    );
+  }
+
   const visitor = await getOrCreateVisitor();
   const owner = await getUser(ownerUserId);
   if (!owner) return bad('owner_not_found', 404);
@@ -31,6 +71,27 @@ export async function POST(req: Request) {
   if (!allow(`msg:${visitor.id}`, 30, 60_000)) return bad('rate_limited', 429);
   // First-message rate limit per visitor+owner pair to curb spam.
   if (!allow(`first:${visitor.id}:${owner.id}`, 20, 60_000)) return bad('rate_limited', 429);
+
+  // ─── Storage-boundary gate ────────────────────────────────────────────
+  // A personal_message write intent, destined today for the server JSON
+  // mock. Mode is `transitional` because the device-local IndexedDB
+  // layer does not exist yet; when it lands, this call flips to
+  // `strict` and any accidental server fallback for free personal
+  // content will be rejected here without further code changes.
+  const sub = await getSubscription(visitor.id);
+  const accountClass = classifyAccount(sub);
+  const decision = authorizeWrite({
+    accountClass,
+    resource: 'personal_message',
+    destination: 'local_server_mock',
+    mode: 'transitional',
+  });
+  if (!decision.allow) {
+    return NextResponse.json(
+      { error: 'storage_boundary', code: decision.code },
+      { status: 403 },
+    );
+  }
 
   const conversation = await findOrCreateConversation(owner.id, visitor.id, body);
   if (conversation.status === 'blocked' || conversation.status === 'declined') {

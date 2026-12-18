@@ -6,17 +6,28 @@ export const metadata: Metadata = {
   description: 'Your personal NEX destination — chat and shop.',
   manifest: '/manifest.webmanifest',
   applicationName: 'NEX',
-  appleWebApp: { capable: true, title: 'NEX', statusBarStyle: 'default' },
+  // `black-translucent` lets the NEX content extend behind the iOS
+  // status bar on a home-screen-launched PWA, so the app owns the
+  // full screen height. The sticky header pulls itself clear of the
+  // status bar via `env(safe-area-inset-top)` (see globals.css).
+  appleWebApp: { capable: true, title: 'NEX', statusBarStyle: 'black-translucent' },
   icons: {
     icon: [{ url: '/icons/icon-192.svg', sizes: '192x192', type: 'image/svg+xml' }],
     apple: [{ url: '/icons/icon-192.svg' }],
   },
 };
 
+// Viewport: `viewport-fit=cover` is the critical bit for full-screen
+// PWA mode on devices with notches / rounded corners / home indicators
+// — it lets the layout opt into using `env(safe-area-inset-*)` so the
+// content can extend into those areas while fixed elements stay clear.
+// `maximumScale` is intentionally omitted so users retain accessibility
+// zoom; `initialScale: 1` is enough to prevent zoom-on-input-focus on
+// iOS without blocking manual zoom.
 export const viewport: Viewport = {
   width: 'device-width',
   initialScale: 1,
-  maximumScale: 5,
+  viewportFit: 'cover',
   themeColor: '#FF7200',
 };
 

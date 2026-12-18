@@ -13,9 +13,11 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { getOrCreateVisitor } from '@/lib/session/session';
-import { updateProfile } from '@/lib/data/store';
+import { getSubscription, updateProfile } from '@/lib/data/store';
 import { allow } from '@/lib/ratelimit';
 import { normaliseSocialUrl } from '@/lib/socials';
+import { classifyAccount } from '@/lib/policy/account-class';
+import { authorizeWrite } from '@/lib/policy/storage-boundary';
 
 const Body = z.object({
   displayName: z.string().min(1).max(80).optional(),
@@ -78,6 +80,31 @@ export async function PATCH(req: Request) {
   }
 
   const patch = parsed.data;
+
+  // ─── Storage-boundary gate ────────────────────────────────────────────
+  // profileImage is personal content (the user's face). Only an inline
+  // data URL (not a `preset:*` reference) triggers a persisted blob,
+  // so only that case needs the gate. Mode is `transitional` because
+  // the image lands in store.json today; strict mode will require it
+  // to live on the device alongside other personal content.
+  const uploadsImageBlob = typeof patch.profileImage === 'string' && patch.profileImage.startsWith('data:');
+  if (uploadsImageBlob) {
+    const sub = await getSubscription(me.id);
+    const accountClass = classifyAccount(sub);
+    const decision = authorizeWrite({
+      accountClass,
+      resource: 'personal_attachment',
+      destination: 'local_server_mock',
+      mode: 'transitional',
+    });
+    if (!decision.allow) {
+      return NextResponse.json(
+        { error: 'storage_boundary', code: decision.code },
+        { status: 403 },
+      );
+    }
+  }
+
   const normalisedCountry = patch.country === undefined
     ? undefined
     : patch.country === null ? null : patch.country.toUpperCase();

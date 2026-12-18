@@ -1,10 +1,13 @@
 {
+  "id": "/",
   "name": "NEX",
   "short_name": "NEX",
   "description": "Your personal NEX destination — chat and shop.",
+  "lang": "en",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
   "orientation": "portrait",
   "background_color": "#FFFFFF",
   "theme_color": "#FF7200",

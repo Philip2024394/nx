@@ -26,10 +26,28 @@
 import type { ReactElement } from 'react';
 
 export interface PresetAvatar {
-  id: string;            // stable token, e.g. 'avatar-01'
+  id: string;            // stable token, e.g. 'avatar-01' or 'nex-01'
   label: string;         // accessible name
-  bg: string;            // background colour (hex)
-  svg: ReactElement;     // inline SVG, viewBox="0 0 64 64"
+  bg: string;            // background colour (hex) — visible around transparent SVGs, behind the tile for photos
+  /** Inline SVG portrait (viewBox="0 0 64 64"). Mutually exclusive with `src`. */
+  svg?: ReactElement;
+  /** Static-asset URL for a photo-based preset (e.g. '/avatar-presets/av1.png'). Mutually exclusive with `svg`. */
+  src?: string;
+}
+
+/**
+ * Preset ids assigned to new free accounts that haven't picked an
+ * avatar yet. `pickRandomPhotoPresetId()` draws from this list. Keep
+ * these in sync with the entries below that carry a `src`.
+ */
+export const PHOTO_PRESET_IDS = [
+  'nex-01', 'nex-02', 'nex-03', 'nex-04', 'nex-05', 'nex-06',
+] as const;
+
+/** Deterministic-feeling random pick for new guest assignment. */
+export function pickRandomPhotoPresetId(): string {
+  const i = Math.floor(Math.random() * PHOTO_PRESET_IDS.length);
+  return PHOTO_PRESET_IDS[i]!;
 }
 
 /* ------------------------------------------------------------------ */
@@ -84,6 +102,17 @@ function Glasses() {
 /* 12 presets                                                          */
 /* ------------------------------------------------------------------ */
 export const PRESET_AVATARS: PresetAvatar[] = [
+  // ---- Photo presets (shipped as PNGs in /public/avatar-presets) ----
+  // These are the default-avatar pool for brand-new free accounts.
+  // They render as cropped square images via UserAvatar's `src` branch.
+  { id: 'nex-01', label: 'Urban portrait 1', bg: '#1F2430', src: '/avatar-presets/av1.png' },
+  { id: 'nex-02', label: 'Urban portrait 2', bg: '#1F2430', src: '/avatar-presets/av2.png' },
+  { id: 'nex-03', label: 'Urban portrait 3', bg: '#1F2430', src: '/avatar-presets/av3.png' },
+  { id: 'nex-04', label: 'Urban portrait 4', bg: '#1F2430', src: '/avatar-presets/av4.png' },
+  { id: 'nex-05', label: 'Urban portrait 5', bg: '#1F2430', src: '/avatar-presets/av5.png' },
+  { id: 'nex-06', label: 'Urban portrait 6', bg: '#1F2430', src: '/avatar-presets/av6.png' },
+
+  // ---- SVG presets (original flat portraits, kept as alternates) ----
   // 01 — Short dark hair + warm smile
   {
     id: 'avatar-01',
@@ -309,17 +338,32 @@ export function UserAvatar({
   if (isPresetRef(profileImage)) {
     const preset = findPreset(presetIdOf(profileImage));
     if (preset) {
-      return (
-        <div
-          className={`rounded-full overflow-hidden grid place-items-center ${className}`}
-          style={{ ...style, background: preset.bg }}
-          aria-label={preset.label}
-        >
-          <svg viewBox="0 0 64 64" width={size} height={size} role="img">
-            {preset.svg}
-          </svg>
-        </div>
-      );
+      // Photo preset — render the static asset cropped to the tile.
+      if (preset.src) {
+        return (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src={preset.src}
+            alt={preset.label}
+            className={`rounded-full object-cover ${className}`}
+            style={{ ...style, background: preset.bg }}
+          />
+        );
+      }
+      // SVG preset — render the inline portrait.
+      if (preset.svg) {
+        return (
+          <div
+            className={`rounded-full overflow-hidden grid place-items-center ${className}`}
+            style={{ ...style, background: preset.bg }}
+            aria-label={preset.label}
+          >
+            <svg viewBox="0 0 64 64" width={size} height={size} role="img">
+              {preset.svg}
+            </svg>
+          </div>
+        );
+      }
     }
   }
 

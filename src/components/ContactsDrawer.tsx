@@ -76,9 +76,16 @@ interface Props {
   onClose: () => void;
   /** Called when the user taps an accepted contact row. */
   onOpenChat?: (c: ContactRow) => void;
+  /**
+   * Optional synthetic contact prepended to the accepted list — purely
+   * for preview mode (`/inbox?demo=1`). Rendered with a visible "DEMO"
+   * pill so it's unambiguous. Not sourced from the server, never
+   * persisted. Remove/Add-to-home-screen are hidden for demo rows.
+   */
+  demoContact?: ContactRow | null;
 }
 
-export default function ContactsDrawer({ open, onClose, onOpenChat }: Props) {
+export default function ContactsDrawer({ open, onClose, onOpenChat, demoContact }: Props) {
   const [loaded, setLoaded] = useState(false);
   const [contacts, setContacts] = useState<ContactRow[]>([]);
   const [incoming, setIncoming] = useState<PendingRow[]>([]);
@@ -191,6 +198,14 @@ export default function ContactsDrawer({ open, onClose, onOpenChat }: Props) {
     const q = query.trim().toLowerCase();
     return c.displayName.toLowerCase().includes(q) || c.nexId.toLowerCase().includes(q);
   });
+  // Demo contact: only shown when the parent passed one in (preview
+  // mode). Still subject to the search filter so it can be dismissed
+  // visually by typing a non-matching query.
+  const demoVisible = demoContact && (
+    !query.trim() ||
+    demoContact.displayName.toLowerCase().includes(query.trim().toLowerCase()) ||
+    demoContact.nexId.toLowerCase().includes(query.trim().toLowerCase())
+  ) ? demoContact : null;
 
   function handleVerify(e: React.FormEvent) {
     e.preventDefault();
@@ -481,7 +496,7 @@ export default function ContactsDrawer({ open, onClose, onOpenChat }: Props) {
           <Section title={contacts.length > 0 ? `Contacts (${contacts.length})` : undefined}>
             {!loaded ? (
               <p className="px-3 py-6 text-sm text-ink-700 bg-white/70 rounded-xl2">Loading contacts…</p>
-            ) : filtered.length === 0 ? (
+            ) : filtered.length === 0 && !demoVisible ? (
               contacts.length === 0 ? (
                 <div className="px-3 py-6 bg-white/70 rounded-xl2 text-center">
                   <svg
@@ -502,6 +517,33 @@ export default function ContactsDrawer({ open, onClose, onOpenChat }: Props) {
               )
             ) : (
               <ul className="divide-y divide-black/10 rounded-xl2 bg-white/80 backdrop-blur-sm shadow-sm">
+                {demoVisible && (
+                  <li key={demoVisible.userId} className="group flex items-center gap-2 px-3 py-2.5">
+                    <button
+                      type="button"
+                      onClick={() => onOpenChat?.(demoVisible)}
+                      className="flex items-center gap-3 flex-1 min-w-0 text-left rounded-lg px-1 py-1 hover:bg-black/5"
+                    >
+                      <Avatar name={demoVisible.displayName} image={demoVisible.profileImage} />
+                      <span className="flex-1 min-w-0">
+                        <span className="flex items-center gap-1.5 flex-wrap">
+                          <span className="block text-sm font-medium text-ink-900 truncate">{demoVisible.displayName}</span>
+                          <span className="shrink-0 text-[9px] font-bold uppercase tracking-wide rounded-full bg-brand-500 text-white px-1.5 py-0.5">Demo</span>
+                          {/* Decorative-only presence pill — labels itself as demo so it can't be mistaken for real status. */}
+                          <span
+                            className="shrink-0 inline-flex items-center gap-1 rounded-full bg-ok/15 text-ok text-[9px] font-semibold uppercase tracking-wide px-1.5 py-0.5"
+                            title="Demo online indicator — not connected to real presence"
+                            aria-label="Demo online indicator — not connected to real presence"
+                          >
+                            <span className="w-1.5 h-1.5 rounded-full bg-ok" />
+                            Online · demo
+                          </span>
+                        </span>
+                        <span className="block text-[11px] font-mono text-ink-400 truncate">{demoVisible.nexId}</span>
+                      </span>
+                    </button>
+                  </li>
+                )}
                 {filtered.map((c) => (
                   <li key={c.userId} className="group flex items-center gap-2 px-3 py-2.5">
                     <button

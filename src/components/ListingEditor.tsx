@@ -22,7 +22,24 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import type { Currency, Product } from '@/lib/types';
 import { prepareProductImage } from '@/lib/image-prep';
+import { DISCOUNT_OPTIONS, calculatePromoPrice, type DiscountPct } from '@/lib/promo/pricing';
 import ListingCard from './ListingCard';
+
+/**
+ * Minor-unit → human price string for the live promo preview. Kept
+ * tiny on purpose; the real currency formatting happens inside
+ * ListingCard and other render sites that already decide how to
+ * display a price for a given currency.
+ */
+function formatMoney(minor: number, currency: Currency): string {
+  // IDR has no minor unit for display; we still store minor (rupiah),
+  // and format without decimals here. Every other supported currency
+  // is 2-decimal.
+  if (currency === 'IDR') return `${currency} ${minor.toLocaleString()}`;
+  const whole = Math.floor(minor / 100);
+  const frac = String(minor % 100).padStart(2, '0');
+  return `${currency} ${whole}.${frac}`;
+}
 
 interface Props {
   initial?: Product;
@@ -41,6 +58,14 @@ export default function ListingEditor({ initial, allowance, publishedCount }: Pr
   const [priceText, setPriceText] = useState(initial ? (initial.priceMinor / 100).toFixed(2) : '');
   const [currency, setCurrency] = useState<Currency>(initial?.currency ?? 'GBP');
   const [images, setImages] = useState<string[]>(initial?.images ?? []);
+  // Promotional state. `discountPct===0` means "No discount" and
+  // clears any stored expiry. The dropdown is always visible; the
+  // server enforces the paid-plan gate and surfaces a 402 if a free
+  // shop tries to save a promo (no silent drop).
+  const [discountPct, setDiscountPct] = useState<DiscountPct>(
+    (initial?.discountPct ?? 0) as DiscountPct,
+  );
+  const [discountEndsAt, setDiscountEndsAt] = useState<string>(initial?.discountEndsAt ?? '');
   const [busy, setBusy] = useState(false);
   const [imgBusy, setImgBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -57,12 +82,15 @@ export default function ListingEditor({ initial, allowance, publishedCount }: Pr
       if (raw) {
         const d = JSON.parse(raw) as Partial<{
           name: string; description: string; priceText: string; currency: Currency; images: string[];
+          discountPct: DiscountPct; discountEndsAt: string;
         }>;
         if (d.name !== undefined) setName(d.name);
         if (d.description !== undefined) setDescription(d.description);
         if (d.priceText !== undefined) setPriceText(d.priceText);
         if (d.currency !== undefined) setCurrency(d.currency);
         if (d.images !== undefined) setImages(d.images);
+        if (d.discountPct !== undefined) setDiscountPct(d.discountPct);
+        if (d.discountEndsAt !== undefined) setDiscountEndsAt(d.discountEndsAt);
       }
     } catch { /* local-storage disabled → OK, just skip */ }
     hydrated.current = true;
@@ -73,11 +101,13 @@ export default function ListingEditor({ initial, allowance, publishedCount }: Pr
     if (!hydrated.current) return;
     const t = setTimeout(() => {
       try {
-        localStorage.setItem(draftKey, JSON.stringify({ name, description, priceText, currency, images }));
+        localStorage.setItem(draftKey, JSON.stringify({
+          name, description, priceText, currency, images, discountPct, discountEndsAt,
+        }));
       } catch { /* quota or disabled; ignore */ }
     }, 400);
     return () => clearTimeout(t);
-  }, [draftKey, name, description, priceText, currency, images]);
+  }, [draftKey, name, description, priceText, currency, images, discountPct, discountEndsAt]);
 
   const priceMinor = useMemo(() => {
     const n = parseFloat(priceText || '0');
@@ -95,9 +125,16 @@ export default function ListingEditor({ initial, allowance, publishedCount }: Pr
     images,
     published: currentStatus === 'published',
     status: currentStatus,
+    discountPct,
+    discountEndsAt: discountEndsAt || null,
     createdAt: initial?.createdAt ?? new Date().toISOString(),
     updatedAt: initial?.updatedAt ?? new Date().toISOString(),
-  }), [initial, name, description, priceMinor, currency, images, currentStatus]);
+  }), [initial, name, description, priceMinor, currency, images, currentStatus, discountPct, discountEndsAt]);
+
+  // Live promotional breakdown — exactly the numbers the customer
+  // will see. Computed from the same whitelist the server validates
+  // against, so the preview can never drift from reality.
+  const promo = useMemo(() => calculatePromoPrice(priceMinor, discountPct), [priceMinor, discountPct]);
 
   async function onImageChange(files: FileList | null) {
     if (!files || files.length === 0) return;
@@ -136,6 +173,10 @@ export default function ListingEditor({ initial, allowance, publishedCount }: Pr
       currency,
       images,
       status: nextStatus,
+      // Only send promotional fields when the owner actually set a
+      // discount; sending 0 on PATCH is the "clear it" signal.
+      discountPct,
+      discountEndsAt: discountPct > 0 && discountEndsAt ? new Date(discountEndsAt).toISOString() : null,
     };
 
     const url = initial ? `/api/products/${initial.id}` : '/api/products';
@@ -150,7 +191,15 @@ export default function ListingEditor({ initial, allowance, publishedCount }: Pr
 
     if (r.status === 402) {
       setBusy(false);
-      setError('Your free shop includes 5 published products. Save as draft, or see Shop Plan.');
+      // Two distinct 402s: allowance exceeded, or a free shop tried
+      // to set a promotional discount. Surface them separately so
+      // the owner knows which action to take.
+      const d = await r.json().catch(() => ({})) as { error?: string };
+      if (d.error === 'promotion_requires_paid_plan') {
+        setError('Promotional discounts are part of the NEX Shop Plan. Save as draft, or remove the discount to publish.');
+      } else {
+        setError('Your free shop includes 5 published products. Save as draft, or see Shop Plan.');
+      }
       return;
     }
     if (!r.ok) {
@@ -218,6 +267,57 @@ export default function ListingEditor({ initial, allowance, publishedCount }: Pr
             <option value="IDR">IDR</option>
           </select>
         </div>
+      </section>
+
+      <section>
+        <label className="block text-xs font-semibold uppercase tracking-wide text-ink-400">Offer discount</label>
+        <div className="mt-1 flex gap-2">
+          <select
+            value={discountPct}
+            onChange={(e) => setDiscountPct(Number(e.target.value) as DiscountPct)}
+            className="flex-1 rounded-xl border border-ink-100 px-3 py-2 text-sm bg-white"
+            aria-label="Promotional discount"
+          >
+            {DISCOUNT_OPTIONS.map((pct) => (
+              <option key={pct} value={pct}>{pct === 0 ? 'No discount' : `${pct}% off`}</option>
+            ))}
+          </select>
+          <input
+            type="datetime-local"
+            value={discountEndsAt}
+            onChange={(e) => setDiscountEndsAt(e.target.value)}
+            disabled={discountPct === 0}
+            aria-label="Promotion end date and time"
+            className="rounded-xl border border-ink-100 px-3 py-2 text-sm bg-white disabled:bg-ink-50 disabled:text-ink-400"
+          />
+        </div>
+        {discountPct > 0 && (
+          <div className="mt-2 rounded-xl border border-brand-500/30 bg-brand-500/5 p-3">
+            <div className="flex items-start gap-3">
+              {/* Mini badge preview — matches the carousel thumbnail badge. */}
+              <div className="relative shrink-0 w-14 h-14 rounded-md bg-ink-100 overflow-hidden grid place-items-center">
+                {images[0]
+                  // eslint-disable-next-line @next/next/no-img-element
+                  ? <img src={images[0]} alt="" className="w-full h-full object-cover" />
+                  : <span className="text-[10px] text-ink-400">No photo</span>}
+                <span className="absolute bottom-0.5 left-0.5 text-[10px] font-bold text-white bg-brand-500 rounded-full px-1.5 py-0.5 shadow">
+                  -{discountPct}%
+                </span>
+              </div>
+              <div className="min-w-0 text-xs text-ink-700 leading-snug">
+                <div className="flex items-baseline gap-2">
+                  <span className="text-ink-400 line-through">{formatMoney(promo.originalMinor, currency)}</span>
+                  <span className="font-semibold text-brand-600">{formatMoney(promo.promoMinor, currency)}</span>
+                </div>
+                <div className="text-ink-500">Customer saves {formatMoney(promo.savedMinor, currency)} ({discountPct}% off)</div>
+                {!discountEndsAt && <div className="text-[11px] text-ink-400 mt-0.5">No end date — the promotion stays live until you remove it.</div>}
+              </div>
+            </div>
+          </div>
+        )}
+        <p className="mt-1 text-[11px] text-ink-400">
+          Promotional placement in the Offers carousel requires an active NEX Shop Plan. Your ordinary listing is unaffected.
+        </p>
       </section>
 
       <section>
