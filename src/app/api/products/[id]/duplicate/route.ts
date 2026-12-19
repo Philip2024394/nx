@@ -10,12 +10,25 @@
 import { NextResponse } from 'next/server';
 import { getOrCreateVisitor } from '@/lib/session/session';
 import { createProduct, getProduct } from '@/lib/data/store';
+import { checkSameOrigin } from '@/lib/security/same-origin';
+import { allow } from '@/lib/ratelimit';
 
-export async function POST(_req: Request, ctx: { params: Promise<{ id: string }> }) {
+export async function POST(req: Request, ctx: { params: Promise<{ id: string }> }) {
+  // CSRF: reject cross-origin product-duplicate.
+  const origin = checkSameOrigin(req);
+  if (!origin.allow) {
+    return NextResponse.json({ error: 'forbidden_origin', reason: origin.reason }, { status: 403 });
+  }
+
   const { id } = await ctx.params;
   const visitor = await getOrCreateVisitor();
   if (visitor.state === 'guest') {
     return NextResponse.json({ error: 'registration_required' }, { status: 403 });
+  }
+
+  // Duplication is a write; share the product-mutate budget (60/min).
+  if (!allow(`product-mutate:${visitor.id}`, 60, 60_000)) {
+    return NextResponse.json({ error: 'rate_limited' }, { status: 429 });
   }
 
   const existing = await getProduct(id);

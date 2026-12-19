@@ -72,6 +72,17 @@ export default function HeaderMenu({ returnTo = '/inbox', onOpenTranslator }: Pr
           aria-label="Page menu"
           className="absolute right-0 top-full mt-2 w-56 rounded-xl border border-ink-100 bg-white shadow-xl py-1.5 z-40"
         >
+          <div className="relative flex items-center justify-center px-3 py-2 border-b border-ink-100">
+            <span className="text-sm font-semibold text-ink-900">Menu</span>
+            <button
+              type="button"
+              onClick={() => setOpen(false)}
+              aria-label="Close menu"
+              className="absolute right-2 top-1/2 -translate-y-1/2 px-3 py-0.5 text-[11px] font-medium text-ink-600 rounded-full border border-ink-200 hover:bg-ink-50"
+            >
+              Close
+            </button>
+          </div>
           <button
             type="button"
             role="menuitem"

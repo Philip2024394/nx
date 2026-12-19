@@ -1,11 +1,18 @@
 import Link from 'next/link';
+import { redirect } from 'next/navigation';
 import { getOrCreateVisitor } from '@/lib/session/session';
+import { getSignedInSession } from '@/lib/session/signed-in';
 import { getUserBySlug, listProductsByShop } from '@/lib/data/store';
 import LandingNav from '@/components/landing/LandingNav';
+import MobileSplash from '@/components/landing/MobileSplash';
 import PhoneMock from '@/components/landing/PhoneMock';
 import type { ScriptedMessage } from '@/lib/preview-mode';
 import type { ContactRow } from '@/components/ContactsDrawer';
 import WhatsNext from '@/components/landing/WhatsNext';
+import {
+  listDoorKnockerPackages,
+  formatDoorKnockerPrice,
+} from '@/lib/door-knocker/pricing';
 
 /**
  * Public NEX landing page.
@@ -26,6 +33,33 @@ import WhatsNext from '@/components/landing/WhatsNext';
  * frame around the content rather than fighting the typography.
  */
 export default async function Home() {
+  // ---- Owner directive 2026-12-19: mobile splash + direct app entry.
+  //
+  // (1) Resolve the signed-in session server-side BEFORE any client
+  //     JS runs. If the visitor is credential-authenticated, redirect
+  //     straight into their NEX destination (Chat opens by default
+  //     per PersonalDestination's `initialTab`). No splash.
+  //
+  //     Today `getSignedInSession()` always returns null — credential
+  //     auth is not yet implemented (see src/lib/session/signed-in.ts
+  //     for the full honest explanation). The redirect path is wired
+  //     so that the moment that function returns a real session, the
+  //     bypass works without any caller changes.
+  //
+  //     This is a server-side check. We never trust a client-supplied
+  //     "signed in" flag — the directive calls this out explicitly
+  //     (§7, security and routing).
+  //
+  // (2) The signed-in redirect lands on the user's own NEX slug when
+  //     available, otherwise on `/alex` as a fallback demo. A real
+  //     credential-auth implementation can override this by returning
+  //     a richer session object (last-visited destination, etc.).
+  const session = await getSignedInSession();
+  if (session) {
+    const target = session.slug ? `/${session.slug}` : '/alex';
+    redirect(target);
+  }
+
   // Minting the guest identity here (if absent) means every NEX visitor
   // leaves the landing page already holding a guest cookie — share
   // links then "just work" without a second redirect.
@@ -241,6 +275,29 @@ export default async function Home() {
 
   return (
     <>
+      {/*
+        MOBILE — single splash entry (owner directive 2026-12-19).
+
+        Visible only on <sm viewports. Replaces the mobile normal entry
+        journey: one welcome page with Sign In / Claim your NEX ID /
+        Continue as Guest. The signed-in auto-redirect fires before
+        this renders (see top of this function), so this is reached
+        only by unsigned visitors.
+      */}
+      <div className="sm:hidden">
+        <MobileSplash />
+      </div>
+
+      {/*
+        DESKTOP — existing public multi-page website (owner directive
+        2026-12-19 clarification: "Desktop must remain exactly as it
+        is now").
+
+        Hidden on <sm so mobile users see only the splash above. Every
+        existing landing section, navigation, image and layout is
+        preserved verbatim below this wrapper.
+      */}
+      <div className="hidden sm:block">
       <LandingNav />
 
       <main className="relative">
@@ -394,6 +451,23 @@ export default async function Home() {
               lede="Your NEX is a single page that holds your chat, your shop and the way people reach you. Share one link, not five."
             />
 
+            {/*
+             * Shop-activation CTA under the How-it-works heading.
+             * Deliberately a plain pill above the three step cards:
+             * not a hero redesign, not a fourth step, just a direct
+             * entry into /packages for owners who already know they
+             * want to activate. Owner-approved 2026-12-19.
+             */}
+            <div className="mt-6">
+              <Link
+                href="/packages"
+                className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-brand-500 text-white text-[14px] font-semibold hover:bg-brand-600 active:scale-[0.98] transition shadow-[0_8px_24px_-6px_rgba(10,11,16,0.35)]"
+              >
+                Activate your shop
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
+              </Link>
+            </div>
+
             <div className="mt-14 grid md:grid-cols-3 gap-5">
               {[
                 {
@@ -513,6 +587,11 @@ export default async function Home() {
                   <FeatureBullet>Online, typing and delivery state right on the conversation rim</FeatureBullet>
                   <FeatureBullet>Your inbox follows you across devices once you claim the guest</FeatureBullet>
                 </ul>
+                <img
+                  src="/feature-chat-order-food.png"
+                  alt="NEX Chat — friends planning a lunch order in a group conversation"
+                  className="mt-6 w-full h-auto rounded-2xl"
+                />
               </BodyCard>
               <div className="mt-8 flex flex-wrap gap-3">
                 <Link href="/alex" className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-ink-900 text-white text-[14px] font-semibold hover:bg-ink-800 transition">
@@ -573,6 +652,117 @@ export default async function Home() {
                   products={alexProducts}
                 />
               )}
+            </div>
+          </div>
+        </section>
+
+        {/* ============ DOOR KNOCKER ============
+            NEX-run introduction service for shop owners (Door Knocker V1,
+            owner-authorised 2026-12-19, public-facing batch). Section
+            sits after NEX SHOP so it reads as a continuation of the
+            shop-owner value proposition. Purchase is disabled on this
+            build — this section is promotional only; conversion happens
+            on /packages and /checkout/door-knocker (both of which carry
+            the same disabled-purchase posture). */}
+        <section className="relative py-20 sm:py-28 px-5 sm:px-8">
+          <div className="max-w-6xl mx-auto">
+            <SectionHeading
+              eyebrow="Door Knocker"
+              title={<>Open doors for your shop. <span className="text-brand-500">NEX does the knocking.</span></>}
+              lede="Door Knocker is a NEX-run introduction service. Pick a package — Starter 100 doors, Professional 200, Elite 300 — and we knock. Every door that opens is a direct chat line into your NEX destination. We promise the door opens; we don't promise every person wants to chat. The ones who do get your full shop."
+            />
+
+            <div className="mt-10 grid md:grid-cols-3 gap-5">
+              {listDoorKnockerPackages().map((pkg) => (
+                <article
+                  key={pkg.id}
+                  className={
+                    'relative flex flex-col overflow-hidden rounded-2xl border bg-white shadow-soft transition hover:-translate-y-0.5 ' +
+                    (pkg.id === 'professional'
+                      ? 'border-brand-500/60 shadow-[0_18px_50px_-18px_rgba(255,114,0,0.35)]'
+                      : 'border-ink-100 hover:shadow-[0_18px_50px_-18px_rgba(10,11,16,0.25)]')
+                  }
+                >
+                  {pkg.id === 'professional' && (
+                    <div className="absolute top-3 right-3 z-10 px-2.5 py-1 rounded-full bg-brand-500 text-white text-[10px] font-bold uppercase tracking-wider shadow">
+                      Most popular
+                    </div>
+                  )}
+                  <div className="relative aspect-[4/3] w-full overflow-hidden bg-ink-100">
+                    <img
+                      src={pkg.imageSrc}
+                      alt={pkg.imageAlt}
+                      className="absolute inset-0 w-full h-full object-cover select-none"
+                      loading="lazy"
+                      decoding="async"
+                    />
+                  </div>
+                  <div className="flex flex-1 flex-col p-5">
+                    <div className="flex items-baseline justify-between gap-3">
+                      <h3 className="text-xl font-black tracking-tight text-ink-900">{pkg.name}</h3>
+                      <div className="text-right">
+                        <div className="text-2xl font-black text-ink-900">{formatDoorKnockerPrice(pkg)}</div>
+                        <div className="text-[10px] uppercase tracking-wider text-ink-400 font-semibold">
+                          Indicative · non-binding
+                        </div>
+                      </div>
+                    </div>
+                    <p className="mt-2 text-[13px] text-ink-700 leading-relaxed">{pkg.tagline}</p>
+                    <p className="mt-3 text-[11px] text-ink-400 leading-relaxed italic">{pkg.envelope}</p>
+                  </div>
+                </article>
+              ))}
+            </div>
+
+            <div className="mt-8 rounded-2xl bg-ink-900 text-white p-6 sm:p-7 shadow-[0_30px_80px_-40px_rgba(10,11,16,0.55)]">
+              <div className="grid sm:grid-cols-[1.4fr_1fr] gap-5 sm:gap-8 items-start">
+                <div>
+                  <h3 className="text-xl sm:text-2xl font-black tracking-tight">
+                    Why Door Knocker
+                  </h3>
+                  <ul className="mt-4 space-y-2.5 text-[14px] text-white/80 leading-relaxed">
+                    <li className="flex items-start gap-2.5">
+                      <span aria-hidden="true" className="mt-1.5 w-1.5 h-1.5 rounded-full bg-brand-500 shrink-0" />
+                      <span>NEX runs the introductions and the administration on your behalf — your shop stays focused on serving the people who arrive.</span>
+                    </li>
+                    <li className="flex items-start gap-2.5">
+                      <span aria-hidden="true" className="mt-1.5 w-1.5 h-1.5 rounded-full bg-brand-500 shrink-0" />
+                      <span>Your NEX destination is the landing point. Every conversation we start lives in the inbox you already use.</span>
+                    </li>
+                    <li className="flex items-start gap-2.5">
+                      <span aria-hidden="true" className="mt-1.5 w-1.5 h-1.5 rounded-full bg-brand-500 shrink-0" />
+                      <span>Completion within <strong>72 hours</strong> of the campaign brief being formally accepted, once payment is in place.</span>
+                    </li>
+                    <li className="flex items-start gap-2.5">
+                      <span aria-hidden="true" className="mt-1.5 w-1.5 h-1.5 rounded-full bg-brand-500 shrink-0" />
+                      <span>Available in every market the platform supports. Pick your country at the campaign brief step.</span>
+                    </li>
+                  </ul>
+                  <p className="mt-4 text-[11px] text-white/55 leading-relaxed max-w-md">
+                    Door Knocker is an introduction service. We don&rsquo;t promise
+                    guaranteed responses, leads, sales or conversions — outcomes
+                    depend on your shop, your products and the market.
+                  </p>
+                </div>
+                <div className="flex flex-col gap-3 sm:items-end">
+                  <Link
+                    href="/door-knocker"
+                    className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-brand-500 hover:bg-brand-600 text-white text-[14px] font-semibold shadow-[0_10px_30px_-10px_rgba(255,114,0,0.6)] transition"
+                  >
+                    View Door Knocker packages
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
+                  </Link>
+                  <Link
+                    href="/checkout/door-knocker"
+                    className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-white text-[14px] font-semibold transition"
+                  >
+                    Configure a campaign
+                  </Link>
+                  <div className="text-[11px] text-white/55 text-right max-w-xs sm:text-right">
+                    Purchase is disabled on this build. No charge is taken; no campaign is created.
+                  </div>
+                </div>
+              </div>
             </div>
           </div>
         </section>
@@ -832,7 +1022,7 @@ export default async function Home() {
             ]}/>
             <FooterCol title="Your NEX" links={[
               { label: 'Sign in / claim', href: '/claim' },
-              { label: 'Plans', href: '/plans' },
+              { label: 'Packages', href: '/packages' },
               { label: 'Offers', href: '/offers' },
             ]}/>
           </div>
@@ -844,6 +1034,7 @@ export default async function Home() {
           </div>
         </footer>
       </main>
+      </div>
     </>
   );
 }

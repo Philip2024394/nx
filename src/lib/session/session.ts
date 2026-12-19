@@ -14,20 +14,17 @@
 import { cookies } from 'next/headers';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { createGuestUserForSid, getSession, getUser, touchUser } from '../data/store';
+import { getSessionSecret } from './secret.ts';
 import type { NexUser } from '../types';
 
 const COOKIE_NAME = 'nex_sid';
-
-function secret(): string {
-  return process.env.NEX_SESSION_SECRET || 'dev-insecure-secret-change-me';
-}
 
 function verify(signed: string): string | null {
   const dot = signed.lastIndexOf('.');
   if (dot < 0) return null;
   const sid = signed.slice(0, dot);
   const mac = signed.slice(dot + 1);
-  const expected = createHmac('sha256', secret()).update(sid).digest('base64url');
+  const expected = createHmac('sha256', getSessionSecret()).update(sid).digest('base64url');
   try {
     const a = Buffer.from(mac, 'utf8');
     const b = Buffer.from(expected, 'utf8');

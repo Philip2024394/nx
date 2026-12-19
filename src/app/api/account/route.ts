@@ -27,10 +27,17 @@ import { NextResponse } from 'next/server';
 import { getOrCreateVisitor } from '@/lib/session/session';
 import { deleteAccount } from '@/lib/data/store';
 import { allow } from '@/lib/ratelimit';
+import { checkSameOrigin } from '@/lib/security/same-origin';
 
 const COOKIE = 'nex_sid';
 
 export async function DELETE(req: Request) {
+  // CSRF: a stray cross-origin DELETE must not take the account.
+  const origin = checkSameOrigin(req);
+  if (!origin.allow) {
+    return NextResponse.json({ error: 'forbidden_origin', reason: origin.reason }, { status: 403 });
+  }
+
   const me = await getOrCreateVisitor();
 
   // Light rate limit keyed by the acting user id — defensive against a

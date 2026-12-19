@@ -14,6 +14,31 @@ import { createDeviceMessages, unionDeviceAndServer, type ServerMessageEcho } fr
 import { isAbsorbableLegacyServerMessage } from '@/lib/device/retention';
 import { PreviewModeProvider, usePreviewMode, type ScriptedMessage } from '@/lib/preview-mode';
 import type { ContactRow } from './ContactsDrawer';
+import AccountClient from './AccountClient';
+import InboxClient from './InboxClient';
+import ClaimForm from './ClaimForm';
+import PackagesBody from './PackagesBody';
+import { loadMenuAccount, loadMenuInbox, loadMenuPackages } from '@/lib/menu/actions';
+import { TERMS_VERSION, PRIVACY_VERSION } from '@/lib/legal/versions';
+import TermsContent from './legal/TermsContent';
+import PrivacyContent from './legal/PrivacyContent';
+
+type MenuPageWhich = 'menu' | 'account' | 'inbox' | 'claim' | 'packages' | 'terms' | 'privacy';
+/**
+ * Narrower union used by the sub-page bodies of `MenuPage`. The root
+ * `'menu'` case is handled directly in the `MenuPage` shell and never
+ * reaches the preview-/live- body renderers, so excluding it here lets
+ * their internal switch tables stay exhaustive without a dead branch.
+ *
+ * Owner directive 2026-12-19 refinement: `'terms'` and `'privacy'` are
+ * also excluded — their content is static legal text sourced from
+ * `src/components/legal/TermsContent.tsx` and `.../PrivacyContent.tsx`,
+ * and the MenuPage shell renders them directly without routing through
+ * the visitor-aware preview/live bodies. Same text on both surfaces,
+ * single source of truth with the standalone `/terms` and `/privacy`
+ * pages.
+ */
+type MenuSubPageWhich = Exclude<MenuPageWhich, 'menu' | 'terms' | 'privacy'>;
 
 type Tab = 'chat' | 'shop' | 'profile' | 'about' | 'location' | 'translator';
 
@@ -137,6 +162,18 @@ interface Props {
    * Destination section so the preview phone *is* the contacts page.
    */
   contactsOpenInitially?: boolean;
+  /**
+   * Set by the standalone `/[slug]` route after wrapping this component
+   * in `<PhoneFrame>` (owner directive 2026-12-19, Option B). When true,
+   * the root wrapper drops its own `max-w-md mx-auto md:my-6
+   * md:rounded-2xl md:shadow-2xl` chrome so the iPhone chassis provided
+   * by PhoneFrame becomes the outer boundary on desktop; mobile still
+   * fills the viewport naturally because PhoneFrame drops its bezel at
+   * <sm. The burger menu overlay (`absolute inset-0 z-40`) and every
+   * destination overlay anchor to this root exactly as before, so they
+   * remain clipped by the chassis rim.
+   */
+  chassisWrapped?: boolean;
 }
 
 /**
@@ -145,7 +182,7 @@ interface Props {
  * body only; the header and the owner's identity stay fixed.
  */
 export default function PersonalDestination({
-  owner,
+  owner: ownerProp,
   visitor,
   products,
   preview = false,
@@ -153,10 +190,21 @@ export default function PersonalDestination({
   scriptedMessages,
   demoContacts,
   contactsOpenInitially = false,
+  chassisWrapped = false,
 }: Props) {
+  // Mirror the server-fetched owner into local state so inline edits
+  // (profile/about/location pencil) can refresh the visible destination
+  // immediately after a successful PATCH without a route round-trip.
+  // On the live route the server-fetched prop is the initial seed only;
+  // the authoritative post-save value comes back from /api/profile and
+  // we trust that echo.
+  const [owner, setOwner] = useState<NexUser>(ownerProp);
+  // Owner-only inline-edit controls must never render in preview mode —
+  // the landing-page mock is a visitor's eye-view regardless of whose
+  // destination it is rendering.
+  const isOwner = visitor.id === owner.id && !preview;
   const [tab, setTab] = useState<Tab>(initialTab);
   const [currency, setCurrency] = useState<string>(owner.currencyPref);
-  const [menuOpen, setMenuOpen] = useState(false);
   /*
    * Presence lives at the top level so the header's Avatar can render
    * an "online" rim without caring which tab is active. ChatView reads
@@ -186,23 +234,47 @@ export default function PersonalDestination({
   const statusFrames = owner.slug === 'alex' ? ALEX_MOCK_STATUSES : [];
   const [statusViewerOpen, setStatusViewerOpen] = useState(false);
   /*
-   * Preview-only menu-page overlay. In the landing hero mock, burger-menu
-   * links that normally navigate to /me, /inbox, /claim would take the
-   * visitor OFF the landing page entirely — breaking the "everything
-   * stays inside the chassis" rule. In preview mode we intercept those
-   * clicks and open a chassis-contained mock-page view instead (rendered
-   * near the end of this component). Null on the live route — real page
-   * navigation still works on /[slug].
+   * In-container menu-page overlay (owner-authorised 2026-12-19
+   * extension). The burger menu now opens Account / Inbox / Claim /
+   * Packages as chassis-contained overlays on BOTH the landing preview
+   * and the live route, replacing the previous route-navigation. The
+   * overlay component (`MenuPage`) lazy-loads real visitor data on open
+   * via the `/lib/menu/actions.ts` server actions; on the landing-page
+   * preview chassis, the MenuPage shows a chassis-contained placeholder
+   * instead so a marketing visitor's real identity is not pulled into
+   * the mock.
    */
-  const [previewMenuPage, setPreviewMenuPage] = useState<'account' | 'inbox' | 'claim' | null>(null);
+  const [menuPage, setMenuPage] = useState<MenuPageWhich | null>(null);
   /*
-   * Preview-only replacement for browser alert()/confirm(). Native dialogs
-   * escape the iPhone chassis (they are rendered by the OS, not the DOM).
-   * On the live route these state setters are never called — components
-   * still call `alert(...)` directly and the user sees the normal OS
-   * dialog. In preview we show a chassis-contained info card instead.
-   * `title` is the bold heading; `body` the explanatory copy (\n is
-   * preserved via whitespace-pre-wrap).
+   * Session epoch — in-memory token used to invalidate stale
+   * `popstate` events. See the Phase 2 history management useEffect
+   * below for the full state-machine contract. A fresh uuid is minted
+   * on every mount so entries pushed by a prior mount (eg. before a
+   * refresh) are no-op'd when their `popstate` fires.
+   */
+  const historyEpochRef = useRef<string>('');
+  if (!historyEpochRef.current) {
+    historyEpochRef.current =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : String(Math.random());
+  }
+  /*
+   * Container-contained replacement for browser alert()/confirm().
+   * Native OS alert() paints at browser-chrome level and escapes the
+   * app container, breaking the owner directive that menu actions
+   * must stay inside the existing container. On BOTH preview and
+   * live routes we now render a chassis-contained info card anchored
+   * to the PersonalDestination root (`relative overflow-hidden`) so
+   * `absolute inset-0` is clipped to the iPhone frame on desktop and
+   * to the container bounds on mobile.
+   *
+   * Scope: menu-only confirmations (Share link copied, Sign out
+   * finalisation notice). Does NOT replace alerts that are genuinely
+   * app-wide (e.g. file-size validation in the Status editor).
+   *
+   * `title` is the bold heading; `body` the explanatory copy
+   * (`\n` is preserved via whitespace-pre-wrap).
    */
   const [previewAlert, setPreviewAlert] = useState<{ title: string; body: string } | null>(null);
 
@@ -223,6 +295,62 @@ export default function PersonalDestination({
     }
   }, [setTranslatorActive]);
 
+  // -------------------------------------------------------------------
+  // Phase 2 history state machine (owner-authorised 2026-12-19)
+  //
+  // Contract:
+  //   - Baseline (E1): the route itself is the baseline history entry.
+  //     Mount does NOT pushState.
+  //   - Forward (E2): opening a menu-page pushes one epoch-tagged entry.
+  //     Pressing browser Back pops it and closes the overlay.
+  //   - Refresh (E3/E4): the component remounts with a new epoch.
+  //     `popstate` events from a previous mount (different epoch) are
+  //     ignored, so Back through stale entries is a safe no-op.
+  //   - Cross-nav (E5): the listener detaches on unmount; events after
+  //     unmount cannot touch our state.
+  //
+  // `menuPage === null` means closed. When we handle a popstate that
+  // was pushed by this epoch, we reset to null without pushing a
+  // compensating entry (otherwise we'd fight the browser).
+  // -------------------------------------------------------------------
+  const suppressPushRef = useRef(false);
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onPop = (ev: PopStateEvent) => {
+      const s = ev.state as { nex?: string; epoch?: string } | null;
+      // Only consume entries this mount authored. Everything else
+      // (cross-route Next.js nav, stale pre-refresh entries) is left
+      // for the browser's default behaviour.
+      if (!s || s.nex !== 'pd' || s.epoch !== historyEpochRef.current) {
+        return;
+      }
+      // The browser popped one of our menu-page entries. Close the
+      // overlay without pushing anything new — the browser's history
+      // stack is already correct.
+      suppressPushRef.current = true;
+      setMenuPage(null);
+    };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
+  // When the menu-page changes via a direct user action (not popstate),
+  // push a new history entry so browser Back can close it. The
+  // `suppressPushRef` flag covers the popstate-driven close path where
+  // the browser already managed the stack for us.
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if (suppressPushRef.current) {
+      suppressPushRef.current = false;
+      return;
+    }
+    if (menuPage) {
+      window.history.pushState(
+        { nex: 'pd', step: 'menuPage', which: menuPage, epoch: historyEpochRef.current },
+        ''
+      );
+    }
+  }, [menuPage]);
+
   return (
     <PreviewModeProvider preview={preview} scriptedMessages={scriptedMessages}>
     <div
@@ -234,8 +362,34 @@ export default function PersonalDestination({
           // measurements, no responsive breakpoints — the chassis
           // IS the viewport inside the mock.
           ? 'h-full w-full flex flex-col overflow-hidden relative'
-          // Live destination: the original responsive shell.
-          : 'min-h-screen max-w-md mx-auto flex flex-col md:min-h-[calc(100vh-3rem)] md:my-6 md:rounded-2xl md:overflow-hidden md:shadow-2xl'
+          : chassisWrapped
+          // Standalone route wrapped in <PhoneFrame> (owner directive
+          // 2026-12-19, Option B). The outer PhoneFrame provides the
+          // iPhone bezel + dynamic island + side buttons on sm+ and
+          // drops them on mobile. Here we just fill whatever rim that
+          // frame establishes:
+          //   • Mobile (<sm): PhoneFrame is `w-full` with no height
+          //     constraint, so we use `min-h-screen` to fill the
+          //     viewport naturally.
+          //   • Desktop (sm+): PhoneFrame's inner box has
+          //     `sm:min-h-[760px]`, so we match that minimum and let
+          //     content grow the chassis together with us.
+          // `max-w-md mx-auto md:my-6 md:rounded-2xl md:shadow-2xl`
+          // from the non-wrapped path are dropped — those would paint
+          // a second rounded card inside the chassis and fight the
+          // 380px bezel. The menu overlay stays `absolute inset-0 z-40`
+          // anchored here, so it fills exactly this rim and no more.
+          ? 'relative overflow-hidden flex flex-col w-full min-h-screen sm:min-h-[760px]'
+          // Live destination (no chassis wrap). `relative overflow-
+          // hidden` is required so chassis-contained overlays
+          // (MenuPage's `absolute inset-0 z-40`, ContactsDrawer etc.)
+          // are clipped to the iPhone frame on desktop instead of
+          // escaping to the full viewport. Without this positioning
+          // context, desktop users would see the menu paint over the
+          // entire 1440×900 screen rather than inside the ~448×852
+          // chassis. (Fix 2026-12-19, discovered during browser
+          // verification of the container-extension workstream.)
+          : 'relative overflow-hidden min-h-screen max-w-md mx-auto flex flex-col md:min-h-[calc(100vh-3rem)] md:my-6 md:rounded-2xl md:shadow-2xl'
       }
     >
       {/* HEADER — transparent so the body wallpaper reaches the very top of
@@ -318,7 +472,7 @@ export default function PersonalDestination({
           </div>
           <CurrencyFlagButton value={currency} onChange={setCurrency} />
           <button
-            onClick={() => setMenuOpen((v) => !v)}
+            onClick={() => setMenuPage('menu')}
             aria-label="Menu"
             className="p-2 rounded-md bg-black text-white hover:bg-ink-800"
           >
@@ -327,34 +481,6 @@ export default function PersonalDestination({
             </svg>
           </button>
         </div>
-        {menuOpen && (
-          <BurgerMenu
-            owner={owner}
-            visitor={visitor}
-            onClose={() => setMenuOpen(false)}
-            onOpenTranslator={() => {
-              setTab('translator');
-              setMenuOpen(false);
-            }}
-            onAddToHomeScreen={() => {
-              setHsInvite({
-                userId: owner.id,
-                slug: owner.slug,
-                displayName: owner.displayName,
-                profileImage: owner.profileImage,
-              });
-              setMenuOpen(false);
-            }}
-            onOpenPreviewPage={(which) => {
-              setPreviewMenuPage(which);
-              setMenuOpen(false);
-            }}
-            onPreviewAlert={(title, body) => {
-              setPreviewAlert({ title, body });
-              setMenuOpen(false);
-            }}
-          />
-        )}
 
         {/* 4 PRIMARY NAV ICONS (above the chat container) */}
         <nav className="grid grid-cols-4">
@@ -372,23 +498,12 @@ export default function PersonalDestination({
           <NavIcon label="LOCATION" active={tab === 'location'} onClick={() => setTab('location')} icon="location" />
         </nav>
         {/*
-         * Legal footer strip — rendered under the nav container (not in the
-         * dropdown, per owner directive 2026-12-18). Links out to the
-         * standalone /terms and /privacy pages. Kept deliberately thin so
-         * it does not compete with the primary navigation.
-         *
-         * Preview suppression (owner directive 2026-12-19): hidden on
-         * the landing-page hero mock so the home screen reads as a
-         * conversation surface, not a page with a legal footer. The
-         * strip remains on the live `/[slug]` route — unchanged.
+         * Terms + Privacy are no longer rendered in the NEX header strip
+         * (owner directive 2026-12-19). They live inside the burger menu
+         * (see BurgerMenu below) so the header carries only the primary
+         * nav. Destinations (/terms, /privacy) and their content are
+         * unchanged.
          */}
-        {!preview && (
-          <div className="px-4 pb-2 pt-0.5 text-center text-[11px] text-ink-400">
-            <a href="/terms" className="hover:text-ink-700 hover:underline">Terms</a>
-            <span className="mx-1.5" aria-hidden="true">·</span>
-            <a href="/privacy" className="hover:text-ink-700 hover:underline">Privacy</a>
-          </div>
-        )}
       </header>
 
       {/* BODY */}
@@ -396,16 +511,86 @@ export default function PersonalDestination({
           downstream `flex-1` children (ChatView, chat container) honour
           the chassis bounds. Without it, column flex-1 items default
           to `min-height:auto`, overflow the chassis and the input
-          footer gets clipped by the iPhone frame. */}
-      <section className="flex-1 min-h-0 flex flex-col">
+          footer gets clipped by the iPhone frame.
+
+          Owner directive 2026-12-19 (refinement): `relative overflow-
+          hidden` so the in-container MenuPage overlay (`absolute
+          inset-0 z-40`, rendered as a child of this section just below)
+          anchors to THIS body region — not to the whole chassis. The
+          NEX header (avatar + displayName + burger) and the 4-icon nav
+          row stay visible above the menu; the menu opens inside the
+          same area the chat scroll surface occupies (the "Chat with
+          {owner.displayName} in your own language" surface). */}
+      <section className="relative overflow-hidden flex-1 min-h-0 flex flex-col">
         {tab === 'chat' && <ChatView owner={owner} visitor={visitor} onOpenContacts={() => setContactsOpen(true)} ownerPresence={ownerPresence} setOwnerPresence={setOwnerPresence} />}
         {tab === 'shop' && <ShopView products={products} currency={currency} owner={owner} visitor={visitor} resetKey={shopResetKey} />}
-        {tab === 'profile' && <ProfileView owner={owner} />}
-        {tab === 'about' && <AboutView owner={owner} />}
-        {tab === 'location' && <LocationView owner={owner} />}
+        {tab === 'profile' && <ProfileView owner={owner} isOwner={isOwner} onUpdate={setOwner} />}
+        {tab === 'about' && <AboutView owner={owner} isOwner={isOwner} onUpdate={setOwner} />}
+        {tab === 'location' && <LocationView owner={owner} isOwner={isOwner} onUpdate={setOwner} preview={preview} />}
         {tab === 'translator' && (
           <TranslatorView onClose={() => setTab('chat')} returnTo={`/${owner.slug}`} />
         )}
+
+        {/* In-body menu-page overlay — covers the tab body area only
+            when the visitor taps the burger. Chassis-contained
+            (`absolute inset-0` relative to this section's positioned
+            box). Owner directive 2026-12-19 refinement: menu opens
+            inside the chat-surface region, leaving header + nav icons
+            visible. Lazy-loads real visitor data on open via server
+            actions; on the landing-page preview chassis it shows a
+            chassis-contained placeholder instead (see MenuPage below). */}
+        {menuPage && (
+          <MenuPage
+            which={menuPage}
+            owner={owner}
+            visitor={visitor}
+            preview={preview}
+            onClose={() => setMenuPage(null)}
+            onRequestClaim={() => setMenuPage('claim')}
+            onOpenMenuPage={(w) => setMenuPage(w)}
+            onOpenTranslator={() => {
+              setTab('translator');
+              setMenuPage(null);
+            }}
+            onAddToHomeScreen={() => {
+              setHsInvite({
+                userId: owner.id,
+                slug: owner.slug,
+                displayName: owner.displayName,
+                profileImage: owner.profileImage,
+              });
+              setMenuPage(null);
+            }}
+            onPreviewAlert={(title, body) => {
+              setPreviewAlert({ title, body });
+            }}
+            onOpenConversation={() => {
+              // Decision 10, Option Ia: tapping an inbox conversation
+              // closes the menu-page and returns the container to its
+              // Chat tab. The Chat tab is scoped to the current owner of
+              // this destination — a cross-owner conversation cannot be
+              // "focused" inside this container, so the user who tapped
+              // such a row will see this owner's Chat tab. To chat with a
+              // different owner they visit that owner's destination URL.
+              // This is honest about the container's per-owner binding
+              // and avoids creating a separate chat implementation.
+              setMenuPage(null);
+              setTab('chat');
+            }}
+          />
+        )}
+
+        {/* ContactsDrawer — hosted INSIDE the body section (same
+            positioned-ancestor scope as MenuPage) so the drawer's
+            `absolute inset-3` lands on the chat-container rim, not on
+            the browser viewport. Owner directive 2026-12-19: contact
+            cards must sit inside the container, same as the burger
+            menu cards. */}
+        <ContactsDrawer
+          open={contactsOpen}
+          onClose={() => setContactsOpen(false)}
+          demoContacts={preview ? demoContacts : undefined}
+        />
       </section>
 
       {translatorToast && (
@@ -418,12 +603,15 @@ export default function PersonalDestination({
           `fixed` positions relative to the viewport, so body-level safe-area
           padding does NOT reach it — we add the home-indicator inset here
           explicitly so the button never sits under the iOS home bar. */}
-      {tab !== 'chat' && (
+      {tab !== 'chat' && !menuPage && (
         <button
           // Preview: position the "back to chat" affordance relative
           // to the iPhone chassis instead of the viewport, otherwise
           // a landing visitor would see the button pinned to their
           // real browser corner, miles from the mock.
+          // Hidden while `menuPage` is open — otherwise the fixed
+          // button floats above the in-body menu overlay and visually
+          // breaches its scope.
           className={
             (preview
               ? 'absolute right-4 bottom-4'
@@ -437,26 +625,16 @@ export default function PersonalDestination({
         </button>
       )}
 
-      <ContactsDrawer
-        open={contactsOpen}
-        onClose={() => setContactsOpen(false)}
-        demoContacts={preview ? demoContacts : undefined}
-      />
-
-      {/* Preview-mode mock page overlay — covers the chassis interior
-          when the visitor taps Account settings / Your inbox / Claim my
-          NEX ID in the burger menu. Chassis-contained (absolute inset-0),
-          so navigation never escapes the iPhone frame. */}
-      {preview && previewMenuPage && (
-        <PreviewMenuPage which={previewMenuPage} onClose={() => setPreviewMenuPage(null)} />
-      )}
-
-      {/* Preview-mode chassis-contained alert — replaces browser alert()
-          dialogs that would otherwise be rendered by the OS outside the
-          iPhone frame. Anchored to the PersonalDestination preview root
-          (`relative overflow-hidden`), so `absolute inset-0` is clipped
-          to the chassis. Never rendered on the live route. */}
-      {preview && previewAlert && (
+      {/* Chassis-contained notice — replaces browser alert() dialogs
+          that would otherwise be rendered by the OS outside the app
+          container. Anchored to the PersonalDestination root (which
+          sets `relative overflow-hidden`), so `absolute inset-0` is
+          clipped to the container bounds on BOTH preview (iPhone
+          chassis) and live (iPhone card on desktop, full viewport
+          on mobile). Container-containment proven by the geometric
+          verifier at D:\nx-audit\2026-12-19\verification-evidence\
+          verify_container_geometry.py. */}
+      {previewAlert && (
         <div
           role="dialog"
           aria-modal="true"
@@ -2507,11 +2685,217 @@ function ConfirmationScreen({ quote, ownerName, onBackToShop }: { quote: QuoteRe
  * configured any. Links open in a new tab with `noopener noreferrer`
  * (no identity leak, no window-opener back-reference).
  */
-function ProfileView({ owner }: { owner: NexUser }) {
+// ──────────────────────────────────────────────────────────────────────
+// INLINE EDIT PRIMITIVES — shared across ProfileView / AboutView /
+// LocationView. Three pieces:
+//
+//   useInlineEdit<T>   — single-field editor state (editing flag, draft
+//                        value, saving, error). Persists in-progress
+//                        drafts to sessionStorage so a tab switch (which
+//                        unmounts the tab body) does not lose the text.
+//                        Draft is cleared on cancel and on successful
+//                        save. SessionStorage scope is per-browser-tab
+//                        so drafts never leak across tabs.
+//   <EditPencilButton> — small top-right pencil, visible only to the
+//                        account owner; hidden while editing.
+//   <SaveCancelRow>    — explicit Save + Cancel buttons + optional error
+//                        line. Owner directive — no auto-save, no
+//                        implicit commit on blur.
+//
+// PATCH responses carry the full NexUser echo; callers lift it into
+// setOwner so the visible container updates immediately on success.
+// On failure the hook keeps the draft value so unsaved text is never
+// lost — matches owner directive "Failed saves preserve unsaved input."
+// ──────────────────────────────────────────────────────────────────────
+function useInlineEdit<T>({
+  initial,
+  draftKey,
+  isDirty,
+  save,
+  onSaved,
+}: {
+  initial: T;
+  draftKey: string;
+  isDirty: (v: T) => boolean;
+  save: (v: T) => Promise<NexUser>;
+  onSaved: (u: NexUser) => void;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState<T>(initial);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  // Restore an in-progress draft when the tab is re-mounted (switching
+  // SHOP → ABOUT unmounts AboutView and we would otherwise lose text).
+  // Only applied when a persisted draft actually exists — we never
+  // override the server-authoritative initial value with an empty one.
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      const raw = window.sessionStorage.getItem(draftKey);
+      if (raw) {
+        const parsed = JSON.parse(raw) as T;
+        setDraft(parsed);
+        setEditing(true);
+      }
+    } catch { /* corrupt entry — ignore */ }
+    // draftKey is stable per owner+field.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draftKey]);
+
+  function persistDraft(next: T) {
+    if (typeof window === 'undefined') return;
+    try {
+      if (isDirty(next)) window.sessionStorage.setItem(draftKey, JSON.stringify(next));
+      else window.sessionStorage.removeItem(draftKey);
+    } catch { /* storage full/blocked — silently drop */ }
+  }
+
+  function startEdit() {
+    setDraft(initial);
+    setEditing(true);
+    setError(null);
+  }
+
+  function cancelEdit() {
+    setEditing(false);
+    setError(null);
+    setDraft(initial);
+    if (typeof window !== 'undefined') {
+      try { window.sessionStorage.removeItem(draftKey); } catch { /* ignore */ }
+    }
+  }
+
+  function updateDraft(next: T) {
+    setDraft(next);
+    persistDraft(next);
+  }
+
+  async function commit() {
+    setSaving(true);
+    setError(null);
+    try {
+      const u = await save(draft);
+      if (typeof window !== 'undefined') {
+        try { window.sessionStorage.removeItem(draftKey); } catch { /* ignore */ }
+      }
+      setEditing(false);
+      onSaved(u);
+    } catch (err) {
+      // Preserve unsaved draft — owner directive.
+      setError(err instanceof Error ? err.message : 'Could not save. Please try again.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return { editing, draft, saving, error, startEdit, cancelEdit, updateDraft, commit };
+}
+
+async function patchProfile(body: Record<string, unknown>): Promise<NexUser> {
+  const res = await fetch('/api/profile', {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) {
+    let msg = 'Save failed';
+    try {
+      const j = (await res.json()) as { error?: string };
+      if (j.error === 'rate_limited') msg = 'Please wait a moment and try again.';
+      else if (j.error === 'invalid_body') msg = 'Some fields are invalid.';
+      else if (j.error === 'not_claimed') msg = 'Sign in to edit your profile.';
+    } catch { /* non-JSON body — keep default msg */ }
+    throw new Error(msg);
+  }
+  const j = (await res.json()) as { user: NexUser };
+  return j.user;
+}
+
+function EditPencilButton({ onClick, label = 'Edit' }: { onClick: () => void; label?: string }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-label={label}
+      className="absolute top-3 right-3 z-20 w-9 h-9 grid place-items-center rounded-full bg-white/90 text-ink-700 hover:bg-white shadow-soft focus:outline-none focus:ring-2 focus:ring-brand-500/40"
+    >
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M12 20h9" />
+        <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z" />
+      </svg>
+    </button>
+  );
+}
+
+function SaveCancelRow({
+  saving,
+  error,
+  onCancel,
+  onSave,
+  saveDisabled,
+}: {
+  saving: boolean;
+  error: string | null;
+  onCancel: () => void;
+  onSave: () => void;
+  saveDisabled?: boolean;
+}) {
+  return (
+    <div className="mt-3 flex flex-col items-center gap-2">
+      {error && (
+        <div role="alert" className="text-xs text-red-600 max-w-xs text-center">{error}</div>
+      )}
+      <div className="flex gap-2">
+        <button
+          type="button"
+          onClick={onCancel}
+          disabled={saving}
+          className="px-4 py-1.5 text-sm rounded-full border border-ink-200 bg-white text-ink-700 hover:bg-ink-50 disabled:opacity-50"
+        >
+          Cancel
+        </button>
+        <button
+          type="button"
+          onClick={onSave}
+          disabled={saving || !!saveDisabled}
+          className="px-4 py-1.5 text-sm rounded-full bg-brand-500 text-white hover:bg-brand-600 disabled:opacity-50"
+        >
+          {saving ? 'Saving…' : 'Save'}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function ProfileView({
+  owner,
+  isOwner,
+  onUpdate,
+}: {
+  owner: NexUser;
+  isOwner: boolean;
+  onUpdate: (next: NexUser) => void;
+}) {
   const socials = owner.socials ?? null;
   const hasSocials = !!socials && (
     !!socials.instagram || !!socials.tiktok || !!socials.x || !!socials.facebook || !!socials.youtube
   );
+  // Display name is the ONLY field PROFILE is allowed to edit. The
+  // `about` snippet shown below remains a READ-ONLY summary — ABOUT is
+  // the single editor of `owner.about` (owner directive: never introduce
+  // two competing editors overwriting the same field).
+  const nameEdit = useInlineEdit<string>({
+    initial: owner.displayName ?? '',
+    draftKey: `nex-edit:${owner.id}:displayName`,
+    isDirty: (v) => v.trim() !== (owner.displayName ?? '').trim(),
+    save: async (v) => {
+      const trimmed = v.trim();
+      if (!trimmed) throw new Error('Name cannot be empty.');
+      return patchProfile({ displayName: trimmed });
+    },
+    onSaved: onUpdate,
+  });
   return (
     <div className="flex-1 flex flex-col p-3 gap-3">
       <div className="relative flex-1 flex flex-col rounded-xl2 bg-ink-50 min-h-[55vh] overflow-hidden">
@@ -2532,69 +2916,46 @@ function ProfileView({ owner }: { owner: NexUser }) {
             backgroundRepeat: 'no-repeat',
           }}
         />
+        {isOwner && !nameEdit.editing && (
+          <EditPencilButton onClick={nameEdit.startEdit} label="Edit your name" />
+        )}
         <div style={{ position: 'relative', zIndex: 1 }} className="flex-1 overflow-y-auto p-5 flex flex-col items-center text-center gap-3 justify-center">
           <Avatar name={owner.displayName} src={owner.profileImage} size={112} rounded="xl2" />
           <div>
-            <div className="text-xl font-semibold">{owner.displayName}</div>
-            <div className="text-sm text-ink-400 font-mono">
-              {owner.nexId}{owner.slug ? ` · ${owner.slug}` : ''}
-            </div>
-            {(() => {
-              const parts: string[] = [];
-              if (owner.location?.enabled && owner.location.city) parts.push(owner.location.city);
-              if (owner.location?.enabled && owner.location.region) parts.push(owner.location.region);
-              if (owner.country) {
-                try {
-                  const n = new Intl.DisplayNames(['en'], { type: 'region' }).of(owner.country);
-                  parts.push(n || owner.country);
-                } catch {
-                  parts.push(owner.country);
-                }
-              }
-              if (parts.length === 0) return null;
-              return (
-                // flex-nowrap + shrink-0 on the pin keep the icon tight
-                // against the leading edge of the address text — the
-                // previous `w-5 h-5` ping-ringed container let the icon
-                // visually drift away from the words.
-                <div className="mt-1 flex flex-nowrap items-center justify-center gap-1.5 text-sm text-ink-700">
-                  {/*
-                   * Map-pin + ping ring. The icon is a shrink-0 relative
-                   * wrapper so the pulsing halo cannot push the first word
-                   * of the address away — the halo expands outside the
-                   * box via absolute positioning while the pin stays in
-                   * the inline flow tight against the leading word.
-                   */}
-                  <span className="relative shrink-0 inline-flex w-[14px] h-[14px]">
-                    <span
-                      aria-hidden="true"
-                      className="absolute inset-0 rounded-full bg-red-500/60 animate-ping"
-                    />
-                    <svg
-                      className="relative"
-                      width="14"
-                      height="14"
-                      viewBox="0 0 24 24"
-                      fill="#EF4444"
-                      stroke="#EF4444"
-                      strokeWidth="2"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      aria-hidden="true"
-                    >
-                      <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0118 0z" />
-                      <circle cx="12" cy="10" r="3" fill="#ffffff" stroke="#ffffff" />
-                    </svg>
-                  </span>
-                  <span>{parts.join(', ')}</span>
-                  <span aria-hidden="true" className="shrink-0">{flagEmoji(owner.country)}</span>
-                </div>
-              );
-            })()}
+            {nameEdit.editing ? (
+              <div className="flex flex-col items-center gap-2">
+                <input
+                  type="text"
+                  value={nameEdit.draft}
+                  onChange={(e) => nameEdit.updateDraft(e.target.value)}
+                  placeholder="Enter your name"
+                  autoFocus
+                  maxLength={80}
+                  aria-label="Your display name"
+                  className="text-center text-xl font-semibold rounded-xl border border-ink-200 bg-white px-3 py-2 w-56 focus:outline-none focus:ring-2 focus:ring-brand-500/40"
+                />
+                <SaveCancelRow
+                  saving={nameEdit.saving}
+                  error={nameEdit.error}
+                  onCancel={nameEdit.cancelEdit}
+                  onSave={nameEdit.commit}
+                  saveDisabled={nameEdit.draft.trim() === ''}
+                />
+              </div>
+            ) : (
+              <div className="text-xl font-semibold">
+                {owner.displayName || (isOwner ? <span className="italic text-ink-400">Enter your name</span> : null)}
+              </div>
+            )}
+            {/*
+             * Owner directive 2026-12-19: NEX ID line, location/country
+             * line and about paragraph are no longer rendered at the top
+             * of the Profile view inside the chat container. The seed
+             * data on `owner` (nexId, slug, country, location, about) is
+             * preserved and continues to drive /me, the About tab and
+             * other surfaces — only this ProfileView header is trimmed.
+             */}
           </div>
-          {owner.about && (
-            <p className="text-sm text-ink-600 max-w-xs whitespace-pre-wrap">{owner.about}</p>
-          )}
           {hasSocials && <SocialIconRow socials={socials!} displayName={owner.displayName} />}
         </div>
       </div>
@@ -2698,7 +3059,29 @@ function YouTubeGlyph() {
  * that ChatView and ProfileView use, so the tab body has a consistent
  * frame as the user switches between them.
  */
-function AboutView({ owner }: { owner: NexUser }) {
+function AboutView({
+  owner,
+  isOwner,
+  onUpdate,
+}: {
+  owner: NexUser;
+  isOwner: boolean;
+  onUpdate: (next: NexUser) => void;
+}) {
+  // ABOUT owns the single editor for `owner.about`. ProfileView never
+  // offers a pencil for this field — one authoritative editor per field.
+  const aboutEdit = useInlineEdit<string>({
+    initial: owner.about ?? '',
+    draftKey: `nex-edit:${owner.id}:about`,
+    isDirty: (v) => v !== (owner.about ?? ''),
+    save: async (v) => {
+      const trimmed = v.trim();
+      // Empty → explicit null so the field is cleared rather than stored
+      // as "". Server schema accepts null for about (max 500 otherwise).
+      return patchProfile({ about: trimmed === '' ? null : trimmed });
+    },
+    onSaved: onUpdate,
+  });
   return (
     <div className="flex-1 flex flex-col p-3 gap-3">
       <div className="relative flex-1 flex flex-col rounded-xl2 bg-ink-50 min-h-[55vh] overflow-hidden">
@@ -2716,11 +3099,40 @@ function AboutView({ owner }: { owner: NexUser }) {
             backgroundRepeat: 'no-repeat',
           }}
         />
+        {isOwner && !aboutEdit.editing && (
+          <EditPencilButton onClick={aboutEdit.startEdit} label="Edit about" />
+        )}
         <div style={{ position: 'relative', zIndex: 1 }} className="flex-1 overflow-y-auto p-5 flex flex-col items-center text-center gap-3 justify-center">
           <h2 className="text-lg font-semibold">About {owner.displayName}</h2>
-          <p className="text-sm text-ink-600 max-w-xs whitespace-pre-wrap">
-            {owner.about ?? 'No description yet.'}
-          </p>
+          {aboutEdit.editing ? (
+            <div className="w-full max-w-xs flex flex-col items-center gap-2">
+              <textarea
+                value={aboutEdit.draft}
+                onChange={(e) => aboutEdit.updateDraft(e.target.value)}
+                placeholder="Tell visitors about yourself, your business or what you offer."
+                maxLength={500}
+                rows={5}
+                autoFocus
+                aria-label="About you"
+                className="w-full rounded-xl border border-ink-200 bg-white px-3 py-2 text-sm text-ink-700 focus:outline-none focus:ring-2 focus:ring-brand-500/40 whitespace-pre-wrap"
+              />
+              <div className="text-[11px] text-ink-400 self-end">{aboutEdit.draft.length}/500</div>
+              <SaveCancelRow
+                saving={aboutEdit.saving}
+                error={aboutEdit.error}
+                onCancel={aboutEdit.cancelEdit}
+                onSave={aboutEdit.commit}
+              />
+            </div>
+          ) : owner.about ? (
+            <p className="text-sm text-ink-600 max-w-xs whitespace-pre-wrap">{owner.about}</p>
+          ) : isOwner ? (
+            <p className="text-sm italic text-ink-400 max-w-xs">
+              Tell visitors about yourself, your business or what you offer.
+            </p>
+          ) : (
+            <p className="text-sm text-ink-400">No description yet.</p>
+          )}
         </div>
       </div>
     </div>
@@ -2732,10 +3144,49 @@ function AboutView({ owner }: { owner: NexUser }) {
  * the "not shared" and "shared" branches use the same frame so the tab
  * body never visually jumps.
  */
-function LocationView({ owner }: { owner: NexUser }) {
+type LocationDraft = { city: string; region: string; enabled: boolean };
+
+function LocationView({
+  owner,
+  isOwner,
+  onUpdate,
+  preview,
+}: {
+  owner: NexUser;
+  isOwner: boolean;
+  onUpdate: (next: NexUser) => void;
+  preview: boolean;
+}) {
   const enabled = !!owner.location?.enabled;
   const city = owner.location?.city ?? '';
   const region = owner.location?.region ?? '';
+  const hasLocationText = city.trim() !== '' || region.trim() !== '';
+  const initialDraft: LocationDraft = { city, region, enabled };
+  const locationEdit = useInlineEdit<LocationDraft>({
+    initial: initialDraft,
+    draftKey: `nex-edit:${owner.id}:location`,
+    isDirty: (v) =>
+      v.city.trim() !== city.trim() ||
+      v.region.trim() !== region.trim() ||
+      v.enabled !== enabled,
+    save: async (v) => {
+      const next = {
+        city: v.city.trim() === '' ? null : v.city.trim(),
+        region: v.region.trim() === '' ? null : v.region.trim(),
+        enabled: v.enabled,
+      };
+      return patchProfile({ location: next });
+    },
+    onSaved: onUpdate,
+  });
+  // Directions link — only when the owner has enabled sharing AND there
+  // is at least some text to geocode. Uses Google's text-query form
+  // (?destination=Jakarta,ID) — no coordinates leave the client, no map
+  // embed fires on load. In preview mode we swallow the click to keep
+  // the visitor inside the iPhone chassis (mirrors SocialIconRow).
+  const directionsQuery = [city, region].filter((p) => p.trim() !== '').join(', ').trim();
+  const showDirections = enabled && directionsQuery !== '';
+  const directionsHref = `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(directionsQuery)}`;
   return (
     <div className="flex-1 flex flex-col p-3 gap-3">
       <div className="relative flex-1 flex flex-col rounded-xl2 bg-ink-50 min-h-[55vh] overflow-hidden">
@@ -2753,15 +3204,100 @@ function LocationView({ owner }: { owner: NexUser }) {
             backgroundRepeat: 'no-repeat',
           }}
         />
+        {isOwner && !locationEdit.editing && (
+          <EditPencilButton onClick={locationEdit.startEdit} label="Edit location" />
+        )}
         <div style={{ position: 'relative', zIndex: 1 }} className="flex-1 overflow-y-auto p-5 flex flex-col items-center text-center gap-3 justify-center">
-          {!enabled ? (
-            <div className="text-sm text-ink-400">{owner.displayName} has not shared a location.</div>
+          {locationEdit.editing ? (
+            <div className="w-full max-w-xs flex flex-col items-center gap-2">
+              <h2 className="text-lg font-semibold">Location</h2>
+              <input
+                type="text"
+                value={locationEdit.draft.city}
+                onChange={(e) => locationEdit.updateDraft({ ...locationEdit.draft, city: e.target.value })}
+                placeholder="City"
+                maxLength={80}
+                autoFocus
+                aria-label="City"
+                className="w-full text-center rounded-xl border border-ink-200 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500/40"
+              />
+              <input
+                type="text"
+                value={locationEdit.draft.region}
+                onChange={(e) => locationEdit.updateDraft({ ...locationEdit.draft, region: e.target.value })}
+                placeholder="Region or state (optional)"
+                maxLength={80}
+                aria-label="Region"
+                className="w-full text-center rounded-xl border border-ink-200 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500/40"
+              />
+              <label className="mt-1 flex items-center gap-2 text-xs text-ink-600 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={locationEdit.draft.enabled}
+                  onChange={(e) => locationEdit.updateDraft({ ...locationEdit.draft, enabled: e.target.checked })}
+                  className="w-4 h-4 rounded border-ink-300 text-brand-500 focus:ring-brand-500/40"
+                />
+                Share this location on my destination
+              </label>
+              <p className="text-[11px] text-ink-400 max-w-xs">
+                Enter your city or business location. Only what you type is shown — no coordinates or precise address.
+              </p>
+              <SaveCancelRow
+                saving={locationEdit.saving}
+                error={locationEdit.error}
+                onCancel={locationEdit.cancelEdit}
+                onSave={locationEdit.commit}
+              />
+            </div>
+          ) : !enabled ? (
+            isOwner ? (
+              <p className="text-sm italic text-ink-400 max-w-xs">Enter your city or business location</p>
+            ) : (
+              <div className="text-sm text-ink-400">{owner.displayName} has not shared a location.</div>
+            )
           ) : (
             <>
               <h2 className="text-lg font-semibold">Location</h2>
-              <div className="text-sm text-ink-600">
-                {city}{city && region ? ', ' : ''}{region}
-              </div>
+              {hasLocationText ? (
+                <div className="text-sm text-ink-600">
+                  {city}{city && region ? ', ' : ''}{region}
+                </div>
+              ) : isOwner ? (
+                <p className="text-sm italic text-ink-400 max-w-xs">Enter your city or business location</p>
+              ) : (
+                <div className="text-sm text-ink-400">No location shared yet.</div>
+              )}
+              {showDirections && (
+                preview ? (
+                  // Preview mode: external links would open a new browser
+                  // tab and escape the iPhone chassis. Render a visually
+                  // identical button that swallows the click, matching
+                  // the SocialIconRow pattern above.
+                  <button
+                    type="button"
+                    className="inline-flex items-center gap-1.5 rounded-full border border-ink-200 bg-white px-3 py-1 text-xs font-medium text-ink-700 hover:bg-ink-50"
+                  >
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0118 0z" />
+                      <circle cx="12" cy="10" r="3" />
+                    </svg>
+                    Get directions
+                  </button>
+                ) : (
+                  <a
+                    href={directionsHref}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 rounded-full border border-ink-200 bg-white px-3 py-1 text-xs font-medium text-ink-700 hover:bg-ink-50"
+                  >
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0118 0z" />
+                      <circle cx="12" cy="10" r="3" />
+                    </svg>
+                    Get directions
+                  </a>
+                )
+              )}
               <div className="text-xs text-ink-400 max-w-xs">
                 Shared voluntarily by the account owner. No live or private address.
               </div>
@@ -2868,127 +3404,497 @@ function CurrencyFlagButton({ value, onChange }: { value: string; onChange: (v: 
 }
 
 // ---------------------------------------------------------------------------
-// PreviewMenuPage — a chassis-contained mock page that opens when the
-// burger-menu's /me, /inbox or /claim link is tapped inside the landing
-// hero mock. Covers the iPhone chassis interior (absolute inset-0),
-// shows a honest "preview" placard explaining what the live page would
-// do, and offers a Back button to close. Purely visual — no real
-// account / inbox / claim actions run here.
+// MenuPage — a chassis-contained overlay that opens when the burger menu's
+// Account / Inbox / Claim / Packages link is tapped. On the live route it
+// lazy-loads real visitor data via `/lib/menu/actions.ts` server actions
+// (each action resolves the current visitor on the server; a client-
+// supplied identifier would be ignored) and renders the existing
+// `AccountClient`, `InboxClient`, `ClaimForm` or `PackagesBody` inside
+// the chassis. On the landing-page preview chassis the server actions
+// are skipped and a chassis-contained placeholder is shown instead so a
+// marketing visitor's real identity is never pulled into the mock.
+//
+// Covers the iPhone chassis interior (absolute inset-0 z-40). A Back
+// button closes the overlay; the surrounding `PersonalDestination`
+// component hosts the browser-history integration so the hardware Back
+// gesture also closes the overlay.
 // ---------------------------------------------------------------------------
-function PreviewMenuPage({
+function MenuPage({
   which,
+  owner,
+  visitor,
+  preview,
   onClose,
+  onRequestClaim,
+  onOpenMenuPage,
+  onOpenTranslator,
+  onAddToHomeScreen,
+  onPreviewAlert,
+  onOpenConversation,
 }: {
-  which: 'account' | 'inbox' | 'claim';
+  which: MenuPageWhich;
+  owner: NexUser;
+  visitor: NexUser;
+  preview: boolean;
   onClose: () => void;
+  /**
+   * Fired when a guest taps the Claim CTA inside the Packages menu-page
+   * so the overlay can transition to the Claim menu-page without
+   * leaving the chassis.
+   */
+  onRequestClaim: () => void;
+  /**
+   * Root-menu callbacks (owner-authorised 2026-12-19 container
+   * extension). The chassis-contained root menu invokes these when a
+   * visitor taps an item, instead of opening the old 240px dropdown.
+   */
+  onOpenMenuPage: (which: MenuPageWhich) => void;
+  onOpenTranslator: () => void;
+  onAddToHomeScreen: () => void;
+  onPreviewAlert: (title: string, body: string) => void;
+  /**
+   * Fired when the visitor taps an Inbox conversation row — see
+   * Decision 10, Option Ia. The hosting component uses this to close
+   * the overlay and switch the container back to its Chat tab.
+   */
+  onOpenConversation: () => void;
 }) {
-  const copy = {
-    account: {
-      title: 'Account settings',
-      sub: 'Your preferences, identity and privacy controls',
-      body: 'Your NEX ID, profile photo, display name, country, currency, online-visibility toggle and notification preferences live here on the real app.',
-      cta: 'This is a preview — open the live app to edit your account.',
-    },
-    inbox: {
-      title: 'Your inbox',
-      sub: 'Every conversation you hold across NEX',
-      body: 'All conversations with people you\u2019ve messaged — across every NEX destination — gather here. Threaded, searchable, with the same bubbles you see in chat.',
-      cta: 'This is a preview — open the live app to see your inbox.',
-    },
-    claim: {
-      title: 'Claim your NEX ID',
-      sub: 'Keep your messages, contacts and NEX ID forever',
-      body: 'Set a passkey, add an email or phone recovery, and upgrade from NEX Guest to a permanent identity. All your current conversations, contacts and basket come with you.',
-      cta: 'This is a preview — open the live app to claim your ID.',
-    },
+  const title = {
+    menu: 'Menu',
+    account: 'Account settings',
+    inbox: 'Your inbox',
+    claim: 'Claim your NEX ID',
+    packages: 'Packages',
+    terms: 'Terms of Service',
+    privacy: 'Privacy Policy',
   }[which];
 
   return (
     <div
       role="dialog"
       aria-modal="true"
-      aria-label={copy.title}
-      className="absolute inset-0 z-40 flex flex-col bg-white"
+      aria-label={title}
+      // Owner directive 2026-12-19 refinement: the menu must sit
+      // inside the CHAT CONTAINER rim — not the iPhone chassis rim,
+      // not the full body section. `inset-3` matches ChatView's `p-3`
+      // gutter (line ~1291) so this overlay occupies the same rect as
+      // the chat panel (line ~1292). `rounded-xl2 overflow-hidden
+      // ring-1 ring-ink-200/60 bg-ink-50` mirrors the chat panel's
+      // own rim styling; the backdrop <div> below paints the SAME
+      // `/chat-container-bg.png` image used by ChatView, so opening
+      // the menu swaps its content without changing the container's
+      // original background.
+      className="absolute inset-3 z-40 flex flex-col rounded-xl2 overflow-hidden ring-1 ring-ink-200/60 bg-ink-50"
     >
-      <div className="flex items-center gap-2 px-3 py-2 border-b border-ink-100">
+      {/* Chat-container background layer — mirrors ChatView lines
+          ~1307-1318 exactly so the menu reads as a panel of the same
+          container, not a foreign white sheet pasted over it. */}
+      <div
+        aria-hidden="true"
+        style={{
+          position: 'absolute',
+          top: 0, right: 0, bottom: 0, left: 0,
+          pointerEvents: 'none',
+          zIndex: 0,
+          backgroundImage: "url('/chat-container-bg.png')",
+          backgroundSize: 'cover',
+          backgroundPosition: 'center',
+          backgroundRepeat: 'no-repeat',
+        }}
+      />
+      <div className="relative z-10 flex items-center gap-2 px-3 py-2">
         <button
           onClick={onClose}
-          aria-label="Back"
+          aria-label={which === 'menu' ? 'Close menu' : 'Back'}
           className="p-2 rounded-md text-ink-700 hover:bg-ink-50"
         >
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M19 12H5M12 19l-7-7 7-7" />
-          </svg>
+          {which === 'menu' ? (
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M18 6L6 18M6 6l12 12" />
+            </svg>
+          ) : (
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M19 12H5M12 19l-7-7 7-7" />
+            </svg>
+          )}
         </button>
         <div className="flex-1 text-center text-sm font-semibold text-ink-900 truncate">
-          {copy.title}
+          {title}
         </div>
         <span className="w-9" aria-hidden="true" />
       </div>
-      <div className="flex-1 min-h-0 overflow-y-auto px-5 py-5 flex flex-col items-center gap-4 text-center">
-        <div className="w-14 h-14 rounded-full bg-brand-500/10 text-brand-600 grid place-items-center">
-          {which === 'account' && (
-            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <circle cx="12" cy="8" r="4" /><path d="M4 21c0-4 4-6 8-6s8 2 8 6" />
-            </svg>
-          )}
-          {which === 'inbox' && (
-            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M22 12h-6l-2 3h-4l-2-3H2" /><path d="M5.45 5.11L2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z" />
-            </svg>
-          )}
-          {which === 'claim' && (
-            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <rect x="3" y="11" width="18" height="11" rx="2" ry="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" />
-            </svg>
-          )}
-        </div>
-        <div>
-          <h2 className="text-base font-semibold text-ink-900">{copy.title}</h2>
-          <p className="mt-1 text-xs text-ink-500">{copy.sub}</p>
-        </div>
-        <p className="text-sm text-ink-700 leading-relaxed max-w-[240px]">
-          {copy.body}
-        </p>
-        <div className="mt-2 px-3 py-1.5 rounded-full bg-ink-50 border border-ink-100 text-[11px] text-ink-500">
-          {copy.cta}
-        </div>
+      <div className="relative z-10 flex-1 min-h-0 overflow-y-auto chat-scroll">
+        {which === 'menu' ? (
+          <BurgerMenu
+            owner={owner}
+            visitor={visitor}
+            onOpenMenuPage={onOpenMenuPage}
+            onOpenTranslator={onOpenTranslator}
+            onAddToHomeScreen={onAddToHomeScreen}
+            onPreviewAlert={onPreviewAlert}
+          />
+        ) : which === 'terms' ? (
+          // Static legal text — identical on preview and live surfaces,
+          // sourced from the same `TermsContent` module as `/app/terms`.
+          // The outer menu shell already supplies the back button and
+          // scrollable area; we keep the inner wrapper to apply the
+          // same horizontal gutter used by every other menu-page body.
+          <div className="px-5 py-5">
+            <TermsContent />
+          </div>
+        ) : which === 'privacy' ? (
+          // Static legal text — see `TermsContent` note above.
+          <div className="px-5 py-5">
+            <PrivacyContent />
+          </div>
+        ) : preview ? (
+          <MenuPagePreviewBody which={which} />
+        ) : (
+          <MenuPageLiveBody
+            which={which}
+            onClose={onClose}
+            onRequestClaim={onRequestClaim}
+            onOpenConversation={onOpenConversation}
+          />
+        )}
       </div>
     </div>
+  );
+}
+
+/**
+ * Chassis-contained placeholder body for the landing-page preview
+ * chassis. Deliberately does not touch server actions or real visitor
+ * data — a marketing visitor's identity, inbox, or packages must not
+ * leak into the public landing mock.
+ */
+function MenuPagePreviewBody({ which }: { which: MenuSubPageWhich }) {
+  const copy = {
+    account: {
+      sub: 'Your preferences, identity and privacy controls',
+      body: 'Your NEX ID, profile photo, display name, country, currency, online-visibility toggle and notification preferences live here on the real app.',
+      cta: 'This is a preview — open the live app to edit your account.',
+    },
+    inbox: {
+      sub: 'Every conversation you hold across NEX',
+      body: 'All conversations with people you\u2019ve messaged — across every NEX destination — gather here. Threaded, searchable, with the same bubbles you see in chat.',
+      cta: 'This is a preview — open the live app to see your inbox.',
+    },
+    claim: {
+      sub: 'Keep your messages, contacts and NEX ID forever',
+      body: 'Set a passkey, add an email or phone recovery, and upgrade from NEX Guest to a permanent identity. All your current conversations, contacts and basket come with you.',
+      cta: 'This is a preview — open the live app to claim your ID.',
+    },
+    packages: {
+      sub: 'Your plan and optional add-ons',
+      body: 'Your current NEX package, the shop upgrade card for your billing market, the auto-translate add-on, and the Door Knocker tiers all live here on the real app.',
+      cta: 'This is a preview — open the live app to review packages.',
+    },
+  }[which];
+
+  return (
+    <div className="px-5 py-5 flex flex-col items-center gap-4 text-center">
+      <div className="w-14 h-14 rounded-full bg-brand-500/10 text-brand-600 grid place-items-center">
+        {which === 'account' && (
+          <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <circle cx="12" cy="8" r="4" /><path d="M4 21c0-4 4-6 8-6s8 2 8 6" />
+          </svg>
+        )}
+        {which === 'inbox' && (
+          <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M22 12h-6l-2 3h-4l-2-3H2" /><path d="M5.45 5.11L2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z" />
+          </svg>
+        )}
+        {which === 'claim' && (
+          <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <rect x="3" y="11" width="18" height="11" rx="2" ry="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" />
+          </svg>
+        )}
+        {which === 'packages' && (
+          <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M3 7l9-4 9 4-9 4-9-4z" /><path d="M3 7v10l9 4V11" /><path d="M21 7v10l-9 4" />
+          </svg>
+        )}
+      </div>
+      <div>
+        <p className="mt-1 text-xs text-ink-500">{copy.sub}</p>
+      </div>
+      <p className="text-sm text-ink-700 leading-relaxed max-w-[240px]">
+        {copy.body}
+      </p>
+      <div className="mt-2 px-3 py-1.5 rounded-full bg-ink-50 border border-ink-100 text-[11px] text-ink-500">
+        {copy.cta}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Live-route body. Lazy-loads real visitor data via the appropriate
+ * server action on first render for the current `which`, then renders
+ * the existing client component with that data.
+ *
+ * Security: every server action resolves its own visitor on the server
+ * (see `/lib/menu/actions.ts`). No visitor-identifying payload is
+ * passed from this client component to the server.
+ */
+function MenuPageLiveBody({
+  which,
+  onClose,
+  onRequestClaim,
+  onOpenConversation,
+}: {
+  which: MenuSubPageWhich;
+  onClose: () => void;
+  onRequestClaim: () => void;
+  onOpenConversation: () => void;
+}) {
+  const [account, setAccount] = useState<Awaited<ReturnType<typeof loadMenuAccount>> | null>(null);
+  const [inbox, setInbox] = useState<Awaited<ReturnType<typeof loadMenuInbox>> | null>(null);
+  const [packages, setPackages] = useState<Awaited<ReturnType<typeof loadMenuPackages>> | null>(null);
+  const [claimVisitor, setClaimVisitor] = useState<{ nexId: string; slug: string | null; state: string } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [isPending, startTransition] = useTransition();
+
+  useEffect(() => {
+    let cancelled = false;
+    setError(null);
+    if (which === 'account' && !account) {
+      startTransition(async () => {
+        try {
+          const data = await loadMenuAccount();
+          if (!cancelled) setAccount(data);
+        } catch (e) {
+          if (!cancelled) setError((e as Error).message ?? 'load_failed');
+        }
+      });
+    } else if (which === 'inbox' && !inbox) {
+      startTransition(async () => {
+        try {
+          const data = await loadMenuInbox();
+          if (!cancelled) setInbox(data);
+        } catch (e) {
+          if (!cancelled) setError((e as Error).message ?? 'load_failed');
+        }
+      });
+    } else if (which === 'packages' && !packages) {
+      startTransition(async () => {
+        try {
+          const data = await loadMenuPackages();
+          if (!cancelled) setPackages(data);
+        } catch (e) {
+          if (!cancelled) setError((e as Error).message ?? 'load_failed');
+        }
+      });
+    } else if (which === 'claim' && !claimVisitor) {
+      // Reuse the account loader — it already returns the current
+      // visitor's state (guest vs claimed) and the fields ClaimForm
+      // / the already-claimed view need.
+      startTransition(async () => {
+        try {
+          const data = await loadMenuAccount();
+          if (!cancelled) {
+            setClaimVisitor({
+              nexId: data.user.nexId,
+              slug: data.user.slug,
+              state: data.user.state,
+            });
+          }
+        } catch (e) {
+          if (!cancelled) setError((e as Error).message ?? 'load_failed');
+        }
+      });
+    }
+    return () => { cancelled = true; };
+  }, [which, account, inbox, packages, claimVisitor]);
+
+  if (error) {
+    return (
+      <div className="px-5 py-8 text-sm text-off">
+        Could not load: {error}
+      </div>
+    );
+  }
+
+  if (which === 'account') {
+    if (!account) return <MenuPageSkeleton />;
+    return (
+      <div className="px-4 py-5">
+        <AccountClient user={account.user} />
+      </div>
+    );
+  }
+
+  if (which === 'inbox') {
+    if (!inbox) return <MenuPageSkeleton />;
+    return (
+      <InboxClient
+        me={inbox.me}
+        rows={inbox.rows}
+        embedded
+        onOpenConversation={onOpenConversation}
+      />
+    );
+  }
+
+  if (which === 'packages') {
+    if (!packages) return <MenuPageSkeleton />;
+    return (
+      <PackagesBody
+        me={packages.me}
+        isGuest={packages.isGuest}
+        entitlement={packages.entitlement}
+        market={packages.market}
+        packages={packages.packages}
+        onRequestClaim={onRequestClaim}
+        hideTitle
+      />
+    );
+  }
+
+  // which === 'claim'
+  if (!claimVisitor) return <MenuPageSkeleton />;
+  if (claimVisitor.state === 'guest') {
+    return (
+      <div className="px-4 py-5">
+        <section className="rounded-2xl border border-ink-100 bg-ink-50 p-4">
+          <div className="text-[11px] font-semibold uppercase tracking-wide text-ink-400">You are currently</div>
+          <div className="font-mono mt-1">{claimVisitor.nexId}</div>
+          <div className="text-xs text-ink-400 mt-1">NEX Guest — automatic, no registration</div>
+        </section>
+        <section className="mt-5">
+          <h2 className="text-lg font-bold text-ink-700">Claim your NEX ID</h2>
+          <p className="text-sm text-ink-400 mt-1">
+            Secure your identity, keep your conversations, and access them from any device.
+          </p>
+          <ClaimForm
+            termsVersion={TERMS_VERSION}
+            privacyVersion={PRIVACY_VERSION}
+            onClose={onClose}
+          />
+        </section>
+      </div>
+    );
+  }
+  return (
+    <div className="px-4 py-5">
+      <section className="rounded-2xl border border-ink-100 bg-ink-50 p-4 text-sm">
+        <div className="text-[11px] font-semibold uppercase tracking-wide text-ink-400">Already claimed</div>
+        <div className="font-mono mt-1">{claimVisitor.nexId}</div>
+        {claimVisitor.slug && <div className="text-xs text-ink-400 mt-1">{claimVisitor.slug}</div>}
+      </section>
+    </div>
+  );
+}
+
+function MenuPageSkeleton() {
+  return (
+    <div className="px-5 py-8 flex flex-col gap-3" aria-busy="true" aria-live="polite">
+      <div className="h-5 w-40 rounded bg-ink-100 animate-pulse" />
+      <div className="h-24 w-full rounded-xl bg-ink-100 animate-pulse" />
+      <div className="h-24 w-full rounded-xl bg-ink-100 animate-pulse" />
+    </div>
+  );
+}
+
+/**
+ * Landscape menu row — icon on the left in a tinted 40x40 square, label
+ * fills the remaining row, optional trailing badge (e.g. translator
+ * "On" pill). If `href` is supplied the row renders as an anchor so
+ * right-click / middle-click / bookmark still work, but left-click is
+ * intercepted and routed through `onClick` to the in-container overlay
+ * handler. Design update 2026-12-19 per owner: "nice buttons links
+ * landscape with icon on left side".
+ */
+function MenuRow({
+  label,
+  icon,
+  onClick,
+  href,
+  accent,
+  trailing,
+}: {
+  label: string;
+  icon: React.ReactNode;
+  onClick: () => void;
+  href?: string;
+  accent?: boolean;
+  trailing?: React.ReactNode;
+}) {
+  const body = (
+    <div
+      className={`flex items-center gap-3 px-3 py-3 rounded-xl hover:bg-ink-50 active:bg-ink-100 transition-colors ${
+        accent ? 'text-brand-600' : 'text-ink-800'
+      }`}
+    >
+      {/* Owner directive 2026-12-19: icon container colour must match
+          the shop-cart badge on contact cards (ContactsDrawer.tsx:638,
+          `bg-brand-500/10 text-brand-600`) — same brand tint on both
+          accent and non-accent rows. Accent rows keep their font-weight
+          + label-colour distinction on the label span below. */}
+      <span className="flex-none w-10 h-10 rounded-xl grid place-items-center bg-brand-500/10 text-brand-600">
+        {icon}
+      </span>
+      <span className={`flex-1 text-sm ${accent ? 'font-semibold' : 'font-medium'}`}>
+        {label}
+      </span>
+      {trailing && <span className="flex-none">{trailing}</span>}
+    </div>
+  );
+  if (href) {
+    return (
+      <a
+        href={href}
+        onClick={(e) => {
+          e.preventDefault();
+          onClick();
+        }}
+        className="block"
+      >
+        {body}
+      </a>
+    );
+  }
+  return (
+    <button type="button" onClick={onClick} className="w-full text-left block">
+      {body}
+    </button>
   );
 }
 
 function BurgerMenu({
   owner,
   visitor,
-  onClose,
   onAddToHomeScreen,
   onOpenTranslator,
-  onOpenPreviewPage,
+  onOpenMenuPage,
   onPreviewAlert,
 }: {
   owner: NexUser;
   visitor: NexUser;
-  onClose: () => void;
   onAddToHomeScreen: () => void;
   onOpenTranslator: () => void;
   /**
-   * Preview-mode interceptor for links that would otherwise navigate the
-   * visitor OFF the landing page (`/me`, `/inbox`, `/claim`). On the live
-   * route this is undefined — the plain `<a href>` still fires and real
-   * navigation happens. In preview we open a chassis-contained mock
-   * page view instead.
+   * In-container menu-page opener (owner-authorised 2026-12-19). The
+   * burger items for Account / Inbox / Claim / Packages all route
+   * through this callback instead of navigating to the standalone
+   * routes — the hosting `PersonalDestination` displays the matching
+   * content inside a chassis-contained MenuPage overlay. The standalone
+   * routes (/me, /inbox, /claim, /packages) remain reachable via deep
+   * links, bookmarks and the LandingNav Sign In link.
    */
-  onOpenPreviewPage?: (which: 'account' | 'inbox' | 'claim') => void;
+  onOpenMenuPage: (which: MenuPageWhich) => void;
   /**
-   * Preview-mode replacement for browser alert(). On the live route this
-   * is undefined — alert() still fires and the OS dialog appears. In
-   * preview we render a chassis-contained info card instead so the
-   * dialog can never paint outside the iPhone frame.
+   * Container-contained notice callback. Replaces browser alert()
+   * on both preview AND live paths — native OS dialogs escape the
+   * app container and violate the owner directive that menu actions
+   * stay inside the existing container. The host renders a
+   * chassis-contained info card anchored to its `relative
+   * overflow-hidden` root; the geometric verifier proves it stays
+   * inside the container bounds.
    */
-  onPreviewAlert?: (title: string, body: string) => void;
+  onPreviewAlert: (title: string, body: string) => void;
 }) {
-  const { preview } = usePreviewMode();
   const [translatorActive] = useTranslatorActive();
   // Computed at click-time so this never participates in SSR/hydration.
   function getShareUrl() {
@@ -2998,93 +3904,198 @@ function BurgerMenu({
     const url = getShareUrl();
     try {
       await navigator.clipboard.writeText(url);
-      if (preview) onPreviewAlert?.('Link copied', url);
-      else alert('Link copied');
+      onPreviewAlert('Link copied', url);
     } catch {
-      if (preview) onPreviewAlert?.('Share link', url);
-      else alert(url);
+      onPreviewAlert('Share link', url);
     }
-    onClose();
   }
   return (
-    <div className="absolute right-2 top-14 z-20 w-60 rounded-xl bg-white shadow-soft border border-ink-100 py-1 text-sm">
-      <a
-        className="block px-3 py-2 hover:bg-ink-50"
+    /*
+     * Root menu list — renders as the body of the chassis-contained
+     * MenuPage overlay when `which === 'menu'`. No absolute positioning,
+     * no own header: the enclosing MenuPage back-bar provides the title
+     * strip + close control, and the chassis clipping is already handled
+     * by the dialog wrapper.
+     *
+     * Items for Account / Packages / Inbox / Claim replace the current
+     * MenuPage with the chosen destination (owner default "Replace
+     * overlay", 2026-12-19). Translator / Share / Add to home / Sign
+     * out trigger their action inline and either stay in the menu or
+     * close the overlay depending on handler semantics.
+     *
+     * Shop stats row removed per owner strict directive 2026-12-20:
+     * "Remove it from the visible burger menu until the actual feature
+     * exists. Do not expose a placeholder as a working destination."
+     * The /shop/stats direct route is left untouched.
+     */
+    /*
+     * Landscape row buttons — icon on the left, label on the right,
+     * comfortable phone-friendly hit area (owner design update
+     * 2026-12-19). Each row is a full-width flex container; icons sit
+     * in a tinted 40x40 rounded-square so the list reads like a real
+     * mobile app menu, not a plain link list.
+     *
+     * The `href`s are kept for right-click / middle-click / bookmark;
+     * the overlay intercept lives in each row's onClick.
+     */
+    <div className="px-3 py-2 flex flex-col gap-2">
+      <MenuRow
+        label="Account settings"
         href="/me"
-        onClick={preview ? (e) => { e.preventDefault(); onOpenPreviewPage?.('account'); } : undefined}
-      >Account settings</a>
-      <button
-        className="w-full text-left px-3 py-2 hover:bg-ink-50 flex items-center justify-between gap-3"
+        onClick={() => onOpenMenuPage('account')}
+        icon={(
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <circle cx="12" cy="8" r="4" />
+            <path d="M4 21c0-4 4-6 8-6s8 2 8 6" />
+          </svg>
+        )}
+      />
+      <MenuRow
+        label="Packages"
+        href="/packages"
+        onClick={() => onOpenMenuPage('packages')}
+        icon={(
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M3 7l9-4 9 4-9 4-9-4z" />
+            <path d="M3 7v10l9 4V11" />
+            <path d="M21 7v10l-9 4" />
+          </svg>
+        )}
+      />
+      <MenuRow
+        label="Auto translate"
         onClick={onOpenTranslator}
-      >
-        <span>Auto translate</span>
-        {translatorActive && (
+        trailing={translatorActive && (
           <span className="text-[10px] font-semibold uppercase tracking-wide text-brand-600 bg-brand-500/10 border border-brand-500/20 rounded-full px-1.5 py-0.5">
             On
           </span>
         )}
-      </button>
-      <button className="w-full text-left block px-3 py-2 hover:bg-ink-50" onClick={copyShare}>Share this NEX link</button>
-      <button className="w-full text-left block px-3 py-2 hover:bg-ink-50" onClick={onAddToHomeScreen}>Add to home screen</button>
-      <a
-        className="block px-3 py-2 hover:bg-ink-50"
+        icon={(
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="10" />
+            <path d="M2 12h20" />
+            <path d="M12 2a15 15 0 0 1 0 20M12 2a15 15 0 0 0 0 20" />
+          </svg>
+        )}
+      />
+      <MenuRow
+        label="Share this NEX link"
+        onClick={copyShare}
+        icon={(
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <circle cx="18" cy="5" r="3" />
+            <circle cx="6" cy="12" r="3" />
+            <circle cx="18" cy="19" r="3" />
+            <line x1="8.59" y1="13.51" x2="15.42" y2="17.49" />
+            <line x1="15.41" y1="6.51" x2="8.59" y2="10.49" />
+          </svg>
+        )}
+      />
+      <MenuRow
+        label="Add to home screen"
+        onClick={onAddToHomeScreen}
+        icon={(
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <rect x="5" y="2" width="14" height="20" rx="2" ry="2" />
+            <line x1="12" y1="18" x2="12" y2="18" />
+            <path d="M9 10h6M12 7v6" />
+          </svg>
+        )}
+      />
+      <MenuRow
+        label="Your inbox"
         href="/inbox"
-        onClick={preview ? (e) => { e.preventDefault(); onOpenPreviewPage?.('inbox'); } : undefined}
-      >Your inbox</a>
+        onClick={() => onOpenMenuPage('inbox')}
+        icon={(
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M22 12h-6l-2 3h-4l-2-3H2" />
+            <path d="M5.45 5.11L2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z" />
+          </svg>
+        )}
+      />
       {visitor.state === 'guest' && (
-        <a
-          className="block px-3 py-2 hover:bg-ink-50 text-brand-500 font-medium"
+        <MenuRow
+          label="Claim my NEX ID"
           href="/claim"
-          onClick={preview ? (e) => { e.preventDefault(); onOpenPreviewPage?.('claim'); } : undefined}
-        >Claim my NEX ID</a>
+          onClick={() => onOpenMenuPage('claim')}
+          accent
+          icon={(
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+              <path d="M9 12l2 2 4-4" />
+            </svg>
+          )}
+        />
       )}
-      <div className="border-t border-ink-100 my-1" />
       {/*
-       * Footer — three honest labels:
-       *   1. Which NEX destination is being viewed (owner.nexId).
-       *   2. The current user's own NEX ID (visitor.nexId), so the
-       *      signed-in identity is always visible from any screen.
-       *   3. A sign-out control with a door glyph. The actual sign-out
-       *      mechanism and the companion sign-back-in flow are being
-       *      designed separately — see the design report. The button
-       *      is intentionally wired to a lightweight placeholder
-       *      handler in this pass rather than silently clearing
-       *      cookies / IndexedDB.
+       * Terms + Privacy — moved out of the NEX header strip and into the
+       * burger menu (owner directive 2026-12-19). Content for both lives
+       * in `src/components/legal/{TermsContent,PrivacyContent}.tsx` and
+       * is rendered inside the chassis-contained MenuPage overlay, so
+       * tapping either row never leaves the NEX container.
+       *
+       * The `href` is retained purely so that right-click / middle-click
+       * / bookmark on desktop still hit the standalone `/terms` and
+       * `/privacy` pages — identical content, same source module. The
+       * normal left-click flow is intercepted by MenuRow and routed
+       * through `onOpenMenuPage`.
        */}
-      <div className="px-3 pt-2 pb-1 text-[11px] text-ink-400">
+      <MenuRow
+        label="Terms"
+        href="/terms"
+        onClick={() => onOpenMenuPage('terms')}
+        icon={(
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+            <polyline points="14 2 14 8 20 8" />
+            <line x1="8" y1="13" x2="16" y2="13" />
+            <line x1="8" y1="17" x2="16" y2="17" />
+          </svg>
+        )}
+      />
+      <MenuRow
+        label="Privacy"
+        href="/privacy"
+        onClick={() => onOpenMenuPage('privacy')}
+        icon={(
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+          </svg>
+        )}
+      />
+      {/*
+       * Footer — three honest labels (owner-sealed):
+       *   1. Which NEX destination is being viewed.
+       *   2. The current user's own NEX ID.
+       *   3. Sign-out: intentionally wired to a lightweight placeholder
+       *      until the sign-back-in design is approved, so we never
+       *      silently clear cookies / IndexedDB.
+       */}
+      <div className="px-2 pt-3 pb-0.5 text-[11px] text-ink-400">
         Viewing: <span className="font-mono text-ink-600">{owner.nexId}</span>
       </div>
-      <div className="px-3 pb-2 text-[11px] text-ink-400">
+      <div className="px-2 pb-2 text-[11px] text-ink-400">
         Your NEX ID: <span className="font-mono text-ink-600">{visitor.nexId}</span>
       </div>
-      <div className="border-t border-ink-100 my-1" />
-      <button
-        type="button"
+      <MenuRow
+        label="Sign out"
         onClick={() => {
           const title = 'Sign out is being finalised';
           const body =
             'The sign-back-in flow needs to work without exposing another ' +
             'user\u2019s details on a shared device. Until that design is ' +
             'approved, use "Account settings" to manage your identity.';
-          if (preview) onPreviewAlert?.(title, body);
-          else alert(`${title}.\n\n${body}`);
+          onPreviewAlert(title, body);
         }}
-        className="w-full text-left flex items-center gap-2 px-3 py-2 hover:bg-ink-50 text-ink-700"
-      >
-        <svg
-          width="16" height="16" viewBox="0 0 24 24"
-          fill="none" stroke="currentColor" strokeWidth="2"
-          strokeLinecap="round" strokeLinejoin="round"
-          aria-hidden="true"
-          className="flex-none"
-        >
-          {/* Door with an arrow stepping out — standard sign-out glyph. */}
-          <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
-          <polyline points="16 17 21 12 16 7" />
-          <line x1="21" y1="12" x2="9" y2="12" />
-        </svg>
-        <span>Sign out</span>
-      </button>
+        icon={(
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            {/* Door with an arrow stepping out — standard sign-out glyph. */}
+            <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+            <polyline points="16 17 21 12 16 7" />
+            <line x1="21" y1="12" x2="9" y2="12" />
+          </svg>
+        )}
+      />
     </div>
   );
 }

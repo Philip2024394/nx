@@ -10,7 +10,7 @@
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { getOrCreateVisitor } from '@/lib/session/session';
-import { getSubscription, listProductsByShop, setSubscription } from '@/lib/data/store';
+import { ensureFreeSubscription, listProductsByShop } from '@/lib/data/store';
 import { SHOP_PLANS } from '@/lib/plans';
 import PageShell from '@/components/PageShell';
 import ListingEditor from '@/components/ListingEditor';
@@ -26,12 +26,8 @@ export default async function NewListingPage({
   const me = await getOrCreateVisitor();
   if (me.state !== 'claimed') redirect('/me');
 
-  let sub = await getSubscription(me.id);
-  if (!sub) {
-    sub = await setSubscription({
-      userId: me.id, planId: 'free', market: null, status: 'none', billingActive: false,
-    });
-  }
+  // CC-W3-1: strictly create-if-absent; preserves any existing row.
+  const sub = await ensureFreeSubscription(me.id);
   const plan = SHOP_PLANS[sub.planId];
   const published = await listProductsByShop(me.id, { onlyPublished: true });
 

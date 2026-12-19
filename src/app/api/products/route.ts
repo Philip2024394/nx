@@ -1,11 +1,13 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { getOrCreateVisitor } from '@/lib/session/session';
-import { createProduct, getSubscription, listProductsByShop, setSubscription } from '@/lib/data/store';
+import { createProduct, ensureFreeSubscription, listProductsByShop } from '@/lib/data/store';
 import { SHOP_PLANS } from '@/lib/plans';
 import { classifyAccount } from '@/lib/policy/account-class';
 import { authorizeWrite } from '@/lib/policy/storage-boundary';
 import { DISCOUNT_OPTIONS } from '@/lib/promo/pricing';
+import { checkSameOrigin } from '@/lib/security/same-origin';
+import { allow } from '@/lib/ratelimit';
 
 /**
  * Image data URL validator. Mirrors the avatar contract in /api/profile:
@@ -42,8 +44,21 @@ const New = z.object({
  * caller tries to publish straight away.
  */
 export async function POST(req: Request) {
+  // CSRF: reject cross-origin product-create.
+  const origin = checkSameOrigin(req);
+  if (!origin.allow) {
+    return NextResponse.json({ error: 'forbidden_origin', reason: origin.reason }, { status: 403 });
+  }
+
   const visitor = await getOrCreateVisitor();
   if (visitor.state === 'guest') return bad('registration_required', 403);
+
+  // Rate limit: a legitimate seller might bulk-create a handful of
+  // listings in quick succession. 30/min covers that; a tight loop
+  // creating thousands of product rows hits the ceiling fast.
+  if (!allow(`product-create:${visitor.id}`, 30, 60_000)) {
+    return bad('rate_limited', 429);
+  }
 
   let json: unknown;
   try { json = await req.json(); } catch { return bad('invalid_json'); }
@@ -56,13 +71,9 @@ export async function POST(req: Request) {
     parsed.data.status ?? (parsed.data.published ? 'published' : 'draft');
   const published = status === 'published';
 
-  // Ensure the caller has a subscription row (defaults to free).
-  let sub = await getSubscription(visitor.id);
-  if (!sub) {
-    sub = await setSubscription({
-      userId: visitor.id, planId: 'free', market: null, status: 'none', billingActive: false,
-    });
-  }
+  // CC-W3-1: ensure a subscription row exists (create Free when absent;
+  // preserve any existing row unchanged).
+  const sub = await ensureFreeSubscription(visitor.id);
   const plan = SHOP_PLANS[sub.planId];
   const allowance = plan.productAllowance;
 

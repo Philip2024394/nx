@@ -19,6 +19,7 @@
  */
 import Link from 'next/link';
 import { listPublishedPromotionalProducts, getSubscription, getUser } from '@/lib/data/store';
+import OffersBackLink from './OffersBackLink';
 import { classifyAccount } from '@/lib/policy/account-class';
 import { calculatePromoPrice, isDiscountPct, isPromoActive } from '@/lib/promo/pricing';
 import { interleaveByShop, softCategory } from '@/lib/promo/carousel-ordering';
@@ -100,15 +101,7 @@ export default async function OffersPage() {
   return (
     <main className="min-h-screen max-w-2xl mx-auto bg-white/60 backdrop-blur-sm px-4 py-6">
       <div className="flex items-center gap-3 mb-4">
-        <Link
-          href="/"
-          aria-label="Back"
-          className="w-9 h-9 grid place-items-center rounded-full hover:bg-ink-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40"
-        >
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-            <polyline points="15 18 9 12 15 6" />
-          </svg>
-        </Link>
+        <OffersBackLink />
         <div>
           <h1 className="text-xl font-bold tracking-tight">Offers from NEX shops</h1>
           <p className="text-xs text-ink-400">Current promotions from paid shops on NEX.</p>

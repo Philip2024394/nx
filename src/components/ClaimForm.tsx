@@ -5,13 +5,32 @@ import { useState, useTransition } from 'react';
  * Props carry the server-controlled Terms and Privacy versions so the
  * form always submits the current revisions and cannot drift from the
  * server view. See `src/lib/legal/versions.ts`.
+ *
+ * `returnTo` is the post-claim destination. It MUST be pre-validated by
+ * the server component (see `src/lib/safe-redirect.ts`) before being
+ * passed in — this component treats the value as trusted and sends the
+ * browser there verbatim on success. When null/undefined, the default
+ * `/${slug}` destination is preserved so existing signup/claim
+ * behaviour is unchanged when no return path is supplied.
  */
 interface ClaimFormProps {
   termsVersion: string;
   privacyVersion: string;
+  returnTo?: string | null;
+  /**
+   * In-container caller hook (owner-authorised 2026-12-19 container
+   * extension). When supplied AND no `returnTo` is set, a successful
+   * claim calls `onClose()` instead of the historical
+   * `window.location.href = `/${slug}`` redirect — so the in-container
+   * MenuPage overlay can simply close, leaving the visitor on the
+   * current destination with their now-claimed identity active. When
+   * absent or when `returnTo` IS set, the historical redirect
+   * behaviour is preserved exactly.
+   */
+  onClose?: () => void;
 }
 
-export default function ClaimForm({ termsVersion, privacyVersion }: ClaimFormProps) {
+export default function ClaimForm({ termsVersion, privacyVersion, returnTo, onClose }: ClaimFormProps) {
   const [displayName, setDisplayName] = useState('');
   const [slug, setSlug] = useState('');
   const [country, setCountry] = useState('');
@@ -68,7 +87,17 @@ export default function ClaimForm({ termsVersion, privacyVersion }: ClaimFormPro
         return;
       }
       setOk(true);
-      setTimeout(() => { window.location.href = `/${slug}`; }, 800);
+      // Honour a server-validated return path when supplied; otherwise
+      // defer to the in-container `onClose` callback when the caller is
+      // the MenuPage overlay (no redirect needed — the visitor stays
+      // put with their claimed identity now active); otherwise fall
+      // back to the historical destination (the new NEX slug page).
+      if (!returnTo && onClose) {
+        setTimeout(() => onClose(), 800);
+        return;
+      }
+      const destination = returnTo ?? `/${slug}`;
+      setTimeout(() => { window.location.href = destination; }, 800);
     });
   }
 

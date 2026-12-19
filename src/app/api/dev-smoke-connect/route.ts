@@ -42,6 +42,13 @@ import {
 type Check = { name: string; ok: boolean; detail?: string };
 
 export async function GET() {
+  // Dev-only. In production this route must not exist — it injects
+  // synthetic users with hard-coded NEX-IDs (NX-900001..9) via the
+  // `__unsafe_*` escape hatch without auth or validation. Fail closed
+  // on any non-dev environment.
+  if (process.env.NODE_ENV === 'production') {
+    return NextResponse.json({ error: 'not_available' }, { status: 404 });
+  }
   const results: Check[] = [];
   function check(name: string, cond: unknown, detail?: string) {
     results.push({ name, ok: Boolean(cond), detail: cond ? undefined : (detail ?? 'assertion failed') });

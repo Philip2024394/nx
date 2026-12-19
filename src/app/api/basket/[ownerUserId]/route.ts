@@ -31,6 +31,7 @@ import {
   resolveUnitPrice,
 } from '@/lib/data/store';
 import { allow } from '@/lib/ratelimit';
+import { checkSameOrigin } from '@/lib/security/same-origin';
 import type { Basket, Currency } from '@/lib/types';
 
 interface HydratedLine {
@@ -141,6 +142,12 @@ const PostBody = z.object({
 });
 
 export async function POST(req: Request, context: { params: Promise<{ ownerUserId: string }> }) {
+  // CSRF: reject cross-origin basket add.
+  const origin = checkSameOrigin(req);
+  if (!origin.allow) {
+    return NextResponse.json({ error: 'forbidden_origin', reason: origin.reason }, { status: 403 });
+  }
+
   const { ownerUserId } = await context.params;
   const owner = await getUser(ownerUserId);
   if (!owner) return bad('owner_not_found', 404);
@@ -164,6 +171,12 @@ const PatchBody = z.object({
 });
 
 export async function PATCH(req: Request, context: { params: Promise<{ ownerUserId: string }> }) {
+  // CSRF: reject cross-origin basket quantity update.
+  const origin = checkSameOrigin(req);
+  if (!origin.allow) {
+    return NextResponse.json({ error: 'forbidden_origin', reason: origin.reason }, { status: 403 });
+  }
+
   const { ownerUserId } = await context.params;
   const owner = await getUser(ownerUserId);
   if (!owner) return bad('owner_not_found', 404);
@@ -180,6 +193,12 @@ export async function PATCH(req: Request, context: { params: Promise<{ ownerUser
 }
 
 export async function DELETE(req: Request, context: { params: Promise<{ ownerUserId: string }> }) {
+  // CSRF: reject cross-origin basket remove/clear.
+  const origin = checkSameOrigin(req);
+  if (!origin.allow) {
+    return NextResponse.json({ error: 'forbidden_origin', reason: origin.reason }, { status: 403 });
+  }
+
   const { ownerUserId } = await context.params;
   const owner = await getUser(ownerUserId);
   if (!owner) return bad('owner_not_found', 404);

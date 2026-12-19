@@ -456,73 +456,58 @@ export default function ContactsDrawer({ open, onClose, onOpenChat, demoContact,
 
   return (
     <>
-      {/* Scrim — in chassis-preview, anchor to the preview-root (`absolute`)
-          so the scrim is clipped to the iPhone frame instead of covering
-          the real browser viewport. Live route unchanged. */}
-      <div
-        className={`${inChassisPreview ? 'absolute' : 'fixed'} inset-0 z-40 bg-black/50 transition-opacity ${open ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'}`}
-        onClick={onClose}
-        aria-hidden="true"
-      />
-      {/* Panel */}
+      {/* Owner directive 2026-12-19 refinement: ContactsDrawer must
+          sit inside the CHAT CONTAINER rim — same bounding box as the
+          in-body MenuPage overlay (PersonalDestination.tsx MenuPage).
+          The caller renders this component as a child of the body
+          `<section className="relative overflow-hidden ...">`, so
+          `absolute` anchors to that section. We drop the old
+          `fixed` / viewport-scoped scrim + side-drawer side-rail and
+          replace them with `inset-3 rounded-xl2 ring-1 bg-ink-50`
+          chat-container styling, and swap the phone-wallpaper backdrop
+          for the chat-container-bg image the menu already uses — so a
+          visitor opening the drawer sees the SAME container with
+          different content, not a foreign sliding panel. */}
       <aside
         role="dialog"
         aria-label="Saved contacts"
         aria-hidden={!open}
-        style={{
-          // Same body wallpaper as the rest of the app, shown at full
-          // strength — no dark overlay. Phone wallpaper is used at all
-          // drawer sizes because the drawer is phone-chromed (max-w-md).
-          backgroundImage: "url('/nex-wallpaper-phone.png')",
-          backgroundSize: 'cover',
-          backgroundPosition: 'center',
-          backgroundRepeat: 'no-repeat',
-        }}
-        className={`${inChassisPreview ? 'absolute' : 'fixed'} top-0 right-0 bottom-0 z-50 w-full ${inChassisPreview ? '' : 'max-w-md'} text-ink-900 shadow-2xl flex flex-col transition-transform duration-200 ease-out ${open ? 'translate-x-0' : 'translate-x-full'}`}
+        className={`absolute inset-3 z-40 rounded-xl2 overflow-hidden ring-1 ring-ink-200/60 bg-ink-50 text-ink-900 flex flex-col transition-opacity duration-150 ease-out ${open ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'}`}
       >
-        {/* Header */}
-        <header className="shrink-0 px-4 py-3 flex items-center justify-between">
-          <div>
-            <h2 className="text-base font-bold text-ink-900">Contacts</h2>
-            <p className="text-xs text-ink-700 mt-0.5">your - NEX COMMUNITY</p>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close contacts"
-            className="w-9 h-9 grid place-items-center rounded-full bg-black hover:bg-ink-800 text-white shadow-sm"
-          >
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <line x1="6" y1="6" x2="18" y2="18" />
-              <line x1="18" y1="6" x2="6" y2="18" />
-            </svg>
-          </button>
-        </header>
-
-        {/* Search */}
-        <div className="shrink-0 px-4 pt-3 pb-2">
-          <label className="relative block">
-            <span className="sr-only">Search contacts</span>
-            <input
-              ref={firstFieldRef}
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search by name or NEX ID"
-              className="w-full h-10 pl-9 pr-3 rounded-full bg-white/90 text-sm text-ink-900 placeholder:text-ink-400 focus:outline-none focus:ring-2 focus:ring-brand-500/30 shadow-sm"
-            />
-            <svg
-              aria-hidden="true"
-              width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round" strokeLinejoin="round"
-              className="absolute left-3 top-1/2 -translate-y-1/2 text-ink-400"
-            >
-              <circle cx="11" cy="11" r="7" />
-              <line x1="20" y1="20" x2="16.65" y2="16.65" />
-            </svg>
-          </label>
+        {/* Chat-container background layer — mirrors ChatView's
+            backdrop (PersonalDestination.tsx:1307-1318) and MenuPage's
+            backdrop. Clipped by this aside's `overflow-hidden` so the
+            image follows the rounded rim. */}
+        <div
+          aria-hidden="true"
+          style={{
+            position: 'absolute',
+            top: 0, right: 0, bottom: 0, left: 0,
+            pointerEvents: 'none',
+            zIndex: 0,
+            backgroundImage: "url('/chat-container-bg.png')",
+            backgroundSize: 'cover',
+            backgroundPosition: 'center',
+            backgroundRepeat: 'no-repeat',
+          }}
+        />
+        {/* Content wrapper above the backdrop layer. */}
+        <div className="relative z-10 flex flex-col flex-1 min-h-0">
+        {/* Minimal header — owner directive 2026-12-19 refinement:
+            no centred title, no close button. A small "Contacts"
+            label sits flush at the top-left corner of the container
+            rim. Escape key still closes the drawer. */}
+        <div className="shrink-0 px-3 pt-1.5 pb-1 text-left text-xs font-medium text-ink-700">
+          Contacts
         </div>
 
+        {/* Search removed per owner directive 2026-12-19. The `query`
+            state is left in place (unused filter stays as empty
+            string → no-op filter) so downstream list-filter logic
+            doesn't need to be rewritten. */}
+
         {/* Lists */}
-        <div className="flex-1 min-h-0 overflow-y-auto px-2 pb-4">
+        <div className="flex-1 min-h-0 overflow-y-auto chat-scroll px-2 pb-4">
           {/* Incoming requests — only when something is waiting on us */}
           {incoming.length > 0 && (
             <Section title={`Contact requests (${incoming.length})`}>
@@ -834,6 +819,7 @@ export default function ContactsDrawer({ open, onClose, onOpenChat, demoContact,
         </div>
         )}
 
+        </div>
       </aside>
       <AddToHomeScreenModal contact={hsInvite} onClose={() => setHsInvite(null)} />
     </>

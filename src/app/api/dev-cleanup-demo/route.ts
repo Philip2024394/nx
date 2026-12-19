@@ -12,6 +12,12 @@ const REMOVED_SLUGS = new Set(['maya']);
 const REMOVED_NEX_IDS = new Set(['NX-100002']);
 
 export async function POST() {
+  // Dev-only. In production this route must not exist — it mutates the
+  // store via the `__unsafe_*` escape hatch without auth and without
+  // the normal validation path. Fail closed on any non-dev environment.
+  if (process.env.NODE_ENV === 'production') {
+    return NextResponse.json({ error: 'not_available' }, { status: 404 });
+  }
   const s = await __unsafe_loadStore();
   const victims: string[] = [];
   const removedNex: string[] = [];

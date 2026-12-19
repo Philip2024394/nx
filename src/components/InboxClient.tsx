@@ -20,7 +20,34 @@ interface Row {
   messages: { id: string; senderUserId: string; body: string; createdAt: string; readAt?: string }[];
 }
 
-export default function InboxClient({ me, rows }: { me: MeLite; rows: Row[] }) {
+/**
+ * In-container extension props (owner-authorised 2026-12-19). Both are
+ * optional — the standalone `/inbox` route passes neither and the
+ * behaviour is identical to the historical implementation.
+ *
+ *  - `onOpenConversation` wires Decision 10, Option Ia: when supplied,
+ *    tapping a conversation summary closes the containing MenuPage and
+ *    switches the surrounding `PersonalDestination` container to its
+ *    Chat tab instead of toggling inline expansion. The existing inline
+ *    expansion is only suppressed when a callback is provided; the
+ *    standalone route is unaffected.
+ *  - `embedded` suppresses the outer `<main>` wrapper and the sticky
+ *    inbox header. The in-container MenuPage overlay already renders a
+ *    back-bar with the surface title, so the inner sticky header would
+ *    double it. Content (requests / active / archived) renders
+ *    identically either way.
+ */
+interface InboxClientExtras {
+  onOpenConversation?: (row: Row) => void;
+  embedded?: boolean;
+}
+
+export default function InboxClient({
+  me,
+  rows,
+  onOpenConversation,
+  embedded = false,
+}: { me: MeLite; rows: Row[] } & InboxClientExtras) {
   const [state, setState] = useState<Row[]>(rows);
   const [contactsOpen, setContactsOpen] = useState(false);
   const [contactsRefreshKey, setContactsRefreshKey] = useState(0);
@@ -108,8 +135,20 @@ export default function InboxClient({ me, rows }: { me: MeLite; rows: Row[] }) {
     });
   }
 
+  // Embedded mode drops the outer `<main>` shell + sticky header so the
+  // MenuPage overlay can render the body inside its own scroll pane.
+  // We keep the remaining markup untouched so any future refactor of
+  // the inbox body does not have to be duplicated.
+  const Wrapper = embedded
+    ? ({ children }: { children: React.ReactNode }) => <>{children}</>
+    : ({ children }: { children: React.ReactNode }) => (
+        <main className="min-h-screen max-w-md mx-auto bg-white/60 backdrop-blur-sm">
+          {children}
+        </main>
+      );
+
   return (
-    <main className="min-h-screen max-w-md mx-auto bg-white/60 backdrop-blur-sm">
+    <Wrapper>
       {translatorToast && (
         <div
           role="status"
@@ -123,6 +162,7 @@ export default function InboxClient({ me, rows }: { me: MeLite; rows: Row[] }) {
           Translator is active
         </div>
       )}
+      {!embedded && (
       <header className="sticky top-0 bg-white border-b border-ink-100 px-4 py-3 z-30">
         <div className="flex items-center justify-between">
           <h1 className="text-lg font-bold">Your inbox</h1>
@@ -146,6 +186,7 @@ export default function InboxClient({ me, rows }: { me: MeLite; rows: Row[] }) {
         </div>
         <div className="mt-1 text-xs text-ink-400 font-mono">{me.nexId} · {me.state === 'guest' ? 'NEX Guest' : me.displayName}</div>
       </header>
+      )}
 
       <ContactsDrawer
         open={contactsOpen}
@@ -190,6 +231,7 @@ export default function InboxClient({ me, rows }: { me: MeLite; rows: Row[] }) {
             isDemo={r.conversation.id === DEMO_CONVERSATION_ID}
             onBlock={() => updateStatus(r.conversation.id, 'blocked')}
             detailsRef={(el) => { threadRefs.current[r.conversation.id] = el; }}
+            onOpenConversation={onOpenConversation}
           />
         ))}
       </Section>
@@ -203,7 +245,7 @@ export default function InboxClient({ me, rows }: { me: MeLite; rows: Row[] }) {
           ))}
         </Section>
       )}
-    </main>
+    </Wrapper>
   );
 }
 
@@ -241,7 +283,28 @@ function RequestBanner({ row, meId, onAccept, onDecline, onBlock }: { row: Row; 
   );
 }
 
-function Thread({ row, meId, onBlock, detailsRef, isDemo = false }: { row: Row; meId: string; onBlock: () => void; detailsRef?: (el: HTMLDetailsElement | null) => void; isDemo?: boolean }) {
+function Thread({
+  row,
+  meId,
+  onBlock,
+  detailsRef,
+  isDemo = false,
+  onOpenConversation,
+}: {
+  row: Row;
+  meId: string;
+  onBlock: () => void;
+  detailsRef?: (el: HTMLDetailsElement | null) => void;
+  isDemo?: boolean;
+  /**
+   * Decision 10, Option Ia. When provided, tapping the <summary>
+   * intercepts the default <details> toggle and routes to the
+   * surrounding container's Chat tab instead. When omitted
+   * (standalone `/inbox` route), the inline <details> expansion
+   * remains the historical behaviour.
+   */
+  onOpenConversation?: (row: Row) => void;
+}) {
   const [text, setText] = useState('');
   const [msgs, setMsgs] = useState(row.messages);
   const [isPending, startTransition] = useTransition();
@@ -285,7 +348,10 @@ function Thread({ row, meId, onBlock, detailsRef, isDemo = false }: { row: Row; 
   const photoPrefix = '[📷 photo]\n';
   return (
     <details ref={detailsRef} className="px-4 py-3 border-b border-ink-100" open>
-      <summary className="cursor-pointer text-sm">
+      <summary
+        className="cursor-pointer text-sm"
+        onClick={onOpenConversation ? (e) => { e.preventDefault(); onOpenConversation(row); } : undefined}
+      >
         <span className="font-semibold">{row.visitor?.displayName ?? 'NEX Guest'}</span>
         {isDemo && (
           <span className="ml-2 inline-block align-middle text-[9px] font-bold uppercase tracking-wide rounded-full bg-brand-500 text-white px-1.5 py-0.5">Demo</span>

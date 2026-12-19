@@ -32,6 +32,7 @@ import {
   updateConversationStatus,
 } from '@/lib/data/store';
 import { allow } from '@/lib/ratelimit';
+import { checkSameOrigin } from '@/lib/security/same-origin';
 
 // Canonical NEX IDs: NX-###### (claimed) or NG-###### (guest).
 const NEX_ID_RX = /^(NX|NG)-\d{6}$/;
@@ -88,6 +89,12 @@ const PostBody = z.object({
 });
 
 export async function POST(req: Request) {
+  // CSRF: reject cross-origin contact-add.
+  const origin = checkSameOrigin(req);
+  if (!origin.allow) {
+    return NextResponse.json({ error: 'forbidden_origin', reason: origin.reason }, { status: 403 });
+  }
+
   if (!req.headers.get('content-type')?.toLowerCase().includes('application/json')) {
     return NextResponse.json({ error: 'invalid_content_type' }, { status: 400 });
   }
@@ -184,6 +191,12 @@ export async function POST(req: Request) {
 }
 
 export async function DELETE(req: Request) {
+  // CSRF: reject cross-origin contact-remove.
+  const origin = checkSameOrigin(req);
+  if (!origin.allow) {
+    return NextResponse.json({ error: 'forbidden_origin', reason: origin.reason }, { status: 403 });
+  }
+
   const me = await getOrCreateVisitor();
   const url = new URL(req.url);
   const userId = url.searchParams.get('userId');

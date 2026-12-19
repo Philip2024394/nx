@@ -15,15 +15,17 @@ import { z } from 'zod';
 import { getOrCreateVisitor } from '@/lib/session/session';
 import {
   deleteProduct,
+  ensureFreeSubscription,
   getProduct,
   getSubscription,
   listProductsByShop,
-  setSubscription,
   updateProduct,
 } from '@/lib/data/store';
 import { SHOP_PLANS } from '@/lib/plans';
 import { classifyAccount } from '@/lib/policy/account-class';
 import { DISCOUNT_OPTIONS } from '@/lib/promo/pricing';
+import { checkSameOrigin } from '@/lib/security/same-origin';
+import { allow } from '@/lib/ratelimit';
 
 const DATA_IMAGE = z.string().max(600_000).regex(
   /^data:image\/(webp|jpeg|png);base64,[A-Za-z0-9+/=]+$/,
@@ -51,9 +53,22 @@ const Patch = z.object({
 });
 
 export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }> }) {
+  // CSRF: reject cross-origin product-edit.
+  const origin = checkSameOrigin(req);
+  if (!origin.allow) {
+    return NextResponse.json({ error: 'forbidden_origin', reason: origin.reason }, { status: 403 });
+  }
+
   const { id } = await ctx.params;
   const visitor = await getOrCreateVisitor();
   if (visitor.state === 'guest') return bad('registration_required', 403);
+
+  // Rate limit before fetching the product: shared budget with
+  // product-create (same caller, same editing session) at 60/min. Covers
+  // "save every keystroke" edge cases without allowing a hostile loop.
+  if (!allow(`product-mutate:${visitor.id}`, 60, 60_000)) {
+    return bad('rate_limited', 429);
+  }
 
   const existing = await getProduct(id);
   if (!existing) return bad('not_found', 404);
@@ -74,12 +89,8 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
   const willBePublished = patch.published === true;
   const wasPublished = existing.published === true;
   if (willBePublished && !wasPublished) {
-    let sub = await getSubscription(visitor.id);
-    if (!sub) {
-      sub = await setSubscription({
-        userId: visitor.id, planId: 'free', market: null, status: 'none', billingActive: false,
-      });
-    }
+    // CC-W3-1: strictly create-if-absent; preserves any existing row.
+    const sub = await ensureFreeSubscription(visitor.id);
     const allowance = SHOP_PLANS[sub.planId].productAllowance;
     const current = await listProductsByShop(visitor.id, { onlyPublished: true });
     if (current.length >= allowance) {
@@ -122,10 +133,22 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
   return NextResponse.json({ product: next });
 }
 
-export async function DELETE(_req: Request, ctx: { params: Promise<{ id: string }> }) {
+export async function DELETE(req: Request, ctx: { params: Promise<{ id: string }> }) {
+  // CSRF: reject cross-origin product-delete.
+  const origin = checkSameOrigin(req);
+  if (!origin.allow) {
+    return NextResponse.json({ error: 'forbidden_origin', reason: origin.reason }, { status: 403 });
+  }
+
   const { id } = await ctx.params;
   const visitor = await getOrCreateVisitor();
   if (visitor.state === 'guest') return bad('registration_required', 403);
+
+  // Share the mutate budget with PATCH; 60/min is generous for a
+  // seller cleaning up a catalogue but caps a hostile loop.
+  if (!allow(`product-mutate:${visitor.id}`, 60, 60_000)) {
+    return bad('rate_limited', 429);
+  }
 
   const existing = await getProduct(id);
   if (!existing) return bad('not_found', 404);

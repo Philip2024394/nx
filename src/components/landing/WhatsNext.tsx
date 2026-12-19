@@ -19,7 +19,7 @@
  *
  * Content (preserved verbatim from prior-session approved essay):
  *  - 9 chapters per owner's structural table; former 08 + 09 merged
- *    into chapter 08 "Conversations become commerce."
+ *    into chapter 08 "Conversations become's e- commerce."
  *  - All citations and source links preserved.
  *  - Chapter 06 (the turning point) embeds the REAL `PersonalDestination`
  *    in preview mode — no invented functionality.
@@ -679,10 +679,55 @@ function Chapter06Slide({
   visitor: NexUser;
   products: Product[];
 }) {
+  /**
+   * Owner directive 2026-12-19: the iPhone on this slide must visibly
+   * show a conversation between friends — not an empty chat tab. We
+   * pass a short scripted thread that the real PreviewModeProvider +
+   * ChatView will render as the initial state inside the chassis. The
+   * same shape is used by the landing hero (see `src/app/page.tsx`) —
+   * `senderUserId: visitor.id` → right-aligned ("mine"), any other id
+   * → left-aligned incoming. Point incoming at `owner.id` so the real
+   * BubbleShell labels them as the destination owner.
+   */
+  const now = Date.now();
+  const friendsChatScript = owner
+    ? [
+        {
+          id: 'c06-m1',
+          senderUserId: owner.id,
+          body: 'Family dinner Saturday? \uD83C\uDF5D',
+          createdAt: new Date(now - 5 * 60_000).toISOString(),
+        },
+        {
+          id: 'c06-m2',
+          senderUserId: visitor.id,
+          body: 'Count me in \u2764\uFE0F',
+          createdAt: new Date(now - 4 * 60_000).toISOString(),
+        },
+        {
+          id: 'c06-m3',
+          senderUserId: owner.id,
+          body: 'Nice. I\u2019ll grab the pastries from the shop on the way \uD83E\uDD50',
+          createdAt: new Date(now - 3 * 60_000).toISOString(),
+        },
+        {
+          id: 'c06-m4',
+          senderUserId: visitor.id,
+          body: 'Perfect \uD83D\uDE0A see you there',
+          createdAt: new Date(now - 2 * 60_000).toISOString(),
+        },
+      ]
+    : undefined;
   return (
     <>
       <ChapterHeading number="06" lead="This is why" accent="we created NEX." />
-      <div className="mt-4 grid grid-cols-1 md:grid-cols-[1fr_auto] gap-8 items-center">
+      {/* Owner directive 2026-12-19: pull the text block up from the
+          footer of the card. `items-start` aligns the text column to
+          the TOP of the grid row so the copy no longer sits low
+          against the card's bottom edge, and the headline sits tight
+          under the chapter heading. The phone is still centred inside
+          its column via its own flex wrapper. */}
+      <div className="mt-4 grid grid-cols-1 md:grid-cols-[1fr_auto] gap-8 items-start">
         <div>
           <EditorialBody dense>
             <p>NEX is for family and friends too — not just business. The same destination that carries your shop also carries your conversations.</p>
@@ -703,6 +748,7 @@ function Chapter06Slide({
                 owner={owner}
                 visitor={visitor}
                 products={products}
+                scriptedMessages={friendsChatScript}
               />
             </div>
             <figcaption className="mt-1 text-[10px] uppercase tracking-[0.2em] font-bold text-brand-400 text-center">
@@ -718,17 +764,34 @@ function Chapter06Slide({
 function Chapter07Slide() {
   return (
     <>
-      <ChapterHeading number="07" lead="Your audience is" accent="not your community." />
-      <div className="mt-4">
-        <EditorialBody twoColumn>
-          <p>There is a difference between having followers and having people you can actually reach. A follower count looks impressive — but how many of those people can you contact directly?</p>
-          <p>Think about your family WhatsApp group, your school friends, your college community, your local team, your customers.</p>
-          <p className="font-semibold text-white">These relationships already exist. But they&rsquo;re scattered across different platforms and accounts.</p>
-          <p>NEX is built around a simple idea: bring the people who matter closer. Share your NEX link or ID. Give your community a destination where conversation, discovery and shopping come together.</p>
-          <p className="font-semibold text-white">You don&rsquo;t need millions of followers. You need meaningful connections.</p>
-        </EditorialBody>
-        <PullQuote>Because a community is worth more than a number on a screen.</PullQuote>
+      {/* Text block — constrained to the left so the lower-right
+          "Social Media Freedom Squad" portrait has room to breathe
+          without colliding with the editorial copy. */}
+      <div className="relative z-10 max-w-xl sm:max-w-2xl lg:max-w-3xl">
+        <ChapterHeading number="07" lead="Your audience is" accent="not your community." />
+        <div className="mt-4">
+          <EditorialBody>
+            <p>There is a difference between having followers and having people you can actually reach. A follower count looks impressive — but how many of those people can you contact directly?</p>
+            <p>Think about your family WhatsApp group, your school friends, your college community, your local team, your customers.</p>
+            <p className="font-semibold text-white">These relationships already exist. But they&rsquo;re scattered across different platforms and accounts.</p>
+            <p>NEX is built around a simple idea: bring the people who matter closer. Share your NEX link or ID. Give your community a destination where conversation, discovery and shopping come together.</p>
+            <p className="font-semibold text-white">You don&rsquo;t need millions of followers. You need meaningful connections.</p>
+          </EditorialBody>
+          <PullQuote>Because a community is worth more than a number on a screen.</PullQuote>
+        </div>
       </div>
+
+      {/* Lower-right accent portrait — "Social Media Freedom Squad".
+          Same decorative-image pattern as OpeningSlide / CentrepieceSlide:
+          pointer-events-none + aria-hidden so it doesn't catch clicks and
+          doesn't double-announce to screen readers. */}
+      <img
+        src="/whatsnext-social-media-freedom-squad.png"
+        alt=""
+        aria-hidden="true"
+        draggable={false}
+        className="pointer-events-none select-none absolute bottom-0 right-0 h-[55%] sm:h-[70%] lg:h-[85%] w-auto object-contain object-right-bottom z-0"
+      />
     </>
   );
 }
@@ -736,19 +799,42 @@ function Chapter07Slide() {
 function Chapter08Slide() {
   return (
     <>
-      <ChapterHeading number="08" lead="Conversations" accent="become commerce." />
-      <div className="mt-4">
-        <EditorialBody twoColumn>
-          <p>Friday afternoon. Friends are chatting. Someone suggests food. Within seconds the conversation turns into a plan — someone discovers a shop, shares a product, everyone participates.</p>
-          <p>A college community arranges lunch. A customer discovers something and reaches the merchant directly. A family member already knows where to find you.</p>
-          <p>These aren&rsquo;t technological dreams. They are everyday human activities that deserve a simpler digital experience.</p>
-          <p className="font-semibold text-white">NEX follows a merchant-direct approach.</p>
-          <p>Merchants connect with customers directly — NEX does not take a marketplace commission from every sale or hold customer funds as an intermediary.</p>
-        </EditorialBody>
-        <PullQuote>
-          The magic isn&rsquo;t another feature. It&rsquo;s removing the distance between people and the things they want to do together.
-        </PullQuote>
+      {/* Text block constrained to the left half so the lower-right
+          "Tech-Savvy Skater Shopping Assistant" portrait has room to
+          breathe. Owner directive 2026-12-19. Single-column body (not
+          twoColumn) because half the card width is reserved for the
+          image — a two-column body inside half-width would be cramped.
+          Follow-up tweak 2026-12-19: nudge the text block upward with a
+          small negative top margin so the heading sits closer to the
+          card's top edge; owner request "move this container up little". */}
+      <div className="relative z-10 max-w-xl sm:max-w-2xl lg:max-w-3xl -mt-2 sm:-mt-4 lg:-mt-6">
+        <ChapterHeading number="08" lead="Conversations" accent="become&rsquo;s e- commerce." />
+        <div className="mt-4">
+          <EditorialBody dense>
+            <p>Friday afternoon. Friends are chatting. Someone suggests food. Within seconds the conversation turns into a plan — someone discovers a shop, shares a product, everyone participates.</p>
+            <p>A college community arranges lunch. A customer discovers something and reaches the merchant directly. A family member already knows where to find you.</p>
+            <p>These aren&rsquo;t technological dreams. They are everyday human activities that deserve a simpler digital experience.</p>
+            <p className="font-semibold text-white">NEX follows a merchant-direct approach.</p>
+            <p>Merchants connect with customers directly — NEX does not take a marketplace commission from every sale or hold customer funds as an intermediary.</p>
+          </EditorialBody>
+          <PullQuote>
+            The magic isn&rsquo;t another feature. It&rsquo;s removing the distance between people and the things they want to do together.
+          </PullQuote>
+        </div>
       </div>
+
+      {/* Lower-right accent portrait — "Tech-Savvy Skater Shopping
+          Assistant". Same decorative-image pattern as OpeningSlide /
+          Chapter07Slide / CentrepieceSlide. pointer-events-none +
+          aria-hidden so it doesn't catch clicks and doesn't
+          double-announce to screen readers. */}
+      <img
+        src="/whatsnext-tech-savvy-skater.png"
+        alt=""
+        aria-hidden="true"
+        draggable={false}
+        className="pointer-events-none select-none absolute bottom-0 right-0 h-[55%] sm:h-[70%] lg:h-[85%] w-auto object-contain object-right-bottom z-0"
+      />
     </>
   );
 }
@@ -801,7 +887,25 @@ function CentrepieceSlide() {
 
 function ClosingCtaSlide({ onClose }: { onClose: () => void }) {
   return (
-    <div className="text-center">
+    <div className="relative h-full flex flex-col justify-center text-center">
+      {/* Owner directive 2026-12-19: Connected in the Neon City as a
+          background image for this container. Sits BENEATH the content
+          (z-0) with a dark-to-transparent overlay that keeps the white
+          headline + body legible. The SlideFrame card already clips
+          overflow, so inset-0 + object-cover fills the card edge-to-edge
+          without leaking past the rounded corners. */}
+      <img
+        src="/whatsnext-connected-neon-city.png"
+        alt=""
+        aria-hidden="true"
+        draggable={false}
+        className="pointer-events-none select-none absolute inset-0 w-full h-full object-cover object-center z-0"
+      />
+      <div
+        className="pointer-events-none absolute inset-0 bg-gradient-to-b from-black/60 via-black/45 to-black/75 z-0"
+        aria-hidden="true"
+      />
+      <div className="relative z-10">
       <Eyebrow center>What&rsquo;s Next?</Eyebrow>
       <h2 className="hero-shade mt-5 font-black tracking-tight text-white text-4xl sm:text-5xl lg:text-6xl leading-[0.98]">
         Your people. Your world. <span className="text-brand-500">One NEX.</span>
@@ -865,6 +969,7 @@ function ClosingCtaSlide({ onClose }: { onClose: () => void }) {
             </svg>
           </a>
         </div>
+      </div>
       </div>
     </div>
   );

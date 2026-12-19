@@ -5,6 +5,7 @@ import { addMessage, findOrCreateConversation, getConversation, getSubscription,
 import { allow } from '@/lib/ratelimit';
 import { classifyAccount } from '@/lib/policy/account-class';
 import { authorizeWrite } from '@/lib/policy/storage-boundary';
+import { checkSameOrigin } from '@/lib/security/same-origin';
 
 // Server body cap. 4000 chars is a chat-text ceiling; inline
 // attachments (base64 blobs that the client wraps with the
@@ -29,6 +30,12 @@ const Body = z.object({
  * - Owner-side authorisation is enforced here, not in the client.
  */
 export async function POST(req: Request) {
+  // CSRF: reject cross-origin message post.
+  const origin = checkSameOrigin(req);
+  if (!origin.allow) {
+    return NextResponse.json({ error: 'forbidden_origin', reason: origin.reason }, { status: 403 });
+  }
+
   let json: unknown;
   try { json = await req.json(); } catch { return bad('invalid_json'); }
   const parsed = Body.safeParse(json);

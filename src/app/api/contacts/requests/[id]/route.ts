@@ -27,12 +27,19 @@ import {
   updateConversationStatus,
 } from '@/lib/data/store';
 import { allow } from '@/lib/ratelimit';
+import { checkSameOrigin } from '@/lib/security/same-origin';
 
 const PatchBody = z.object({
   action: z.enum(['accept', 'reject', 'decline']),
 });
 
 export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
+  // CSRF: reject cross-origin contact-request action.
+  const origin = checkSameOrigin(req);
+  if (!origin.allow) {
+    return NextResponse.json({ error: 'forbidden_origin', reason: origin.reason }, { status: 403 });
+  }
+
   const { id } = await params;
   if (!id) return NextResponse.json({ error: 'missing_id' }, { status: 400 });
   if (!req.headers.get('content-type')?.toLowerCase().includes('application/json')) {

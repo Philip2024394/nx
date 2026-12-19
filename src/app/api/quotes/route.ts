@@ -37,6 +37,7 @@ import {
   updateUser,
 } from '@/lib/data/store';
 import { allow } from '@/lib/ratelimit';
+import { checkSameOrigin } from '@/lib/security/same-origin';
 import type { Currency, QuoteItemSnapshot, QuoteRequest } from '@/lib/types';
 
 const AddressSchema = z.object({
@@ -110,6 +111,12 @@ function renderStructuredMessage(q: QuoteRequest): string {
 }
 
 export async function POST(req: Request) {
+  // CSRF: reject cross-origin quote submission.
+  const origin = checkSameOrigin(req);
+  if (!origin.allow) {
+    return NextResponse.json({ error: 'forbidden_origin', reason: origin.reason }, { status: 403 });
+  }
+
   if (!req.headers.get('content-type')?.toLowerCase().includes('application/json')) {
     return bad('invalid_content_type');
   }

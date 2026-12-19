@@ -2,11 +2,12 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
 import { rotateSession, revokeSession, COOKIE_OPTS } from './rotate.ts';
+import { getSessionSecret } from './secret.ts';
+
 import { __unsafe_loadStore } from '../data/store.ts';
 
 function expectedMac(sid: string): string {
-  const secret = process.env.NEX_SESSION_SECRET || 'dev-insecure-secret-change-me';
-  return createHmac('sha256', secret).update(sid).digest('base64url');
+  return createHmac('sha256', getSessionSecret()).update(sid).digest('base64url');
 }
 
 test('rotateSession writes a new session row bound to userId', async () => {

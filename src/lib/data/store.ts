@@ -29,6 +29,12 @@ import type {
   ShopSubscription,
 } from '../types';
 import { claimedPublicId, guestPublicId, internalId, rid } from '../ids';
+import {
+  sanitiseRestoredSubscription,
+  sanitiseInMemorySubscriptionsForPersist,
+} from '../billing/restore-policy';
+import { isReservedSlug } from '../slug/reserved';
+import { withSlugClaimLock } from '../slug/claim-mutex';
 
 interface Store {
   users: Record<string, NexUser>;
@@ -54,6 +60,35 @@ const DATA_FILE = path.join(process.cwd(), 'data', 'store.json');
 // Module-level singleton. Shared across the Next.js dev server process.
 let store: Store | null = null;
 let loadPromise: Promise<Store> | null = null;
+
+/**
+ * CC-W3-1 Option C restore wrapper. For each on-disk subscription row:
+ *  - Well-formed Free rows are passed through.
+ *  - Paid-looking rows are rewritten to Free non-entitled; a diagnostic
+ *    is logged naming the userId and the rejected fields.
+ *  - Malformed rows are dropped with a diagnostic.
+ * The policy is pure — see `sanitiseRestoredSubscription`.
+ */
+function restoreSubscriptions(
+  raw: Record<string, ShopSubscription> | undefined,
+): Record<string, ShopSubscription> {
+  const out: Record<string, ShopSubscription> = {};
+  if (!raw || typeof raw !== 'object') return out;
+  for (const [userIdKey, row] of Object.entries(raw)) {
+    const { row: safe, diagnostic } = sanitiseRestoredSubscription(userIdKey, row);
+    if (diagnostic) {
+      // Fail-closed diagnostic: never silent. One line per rejection so
+      // an operator reading dev-server logs can tell exactly which user
+      // downgraded on boot and which disk-side fields were suspect.
+      // eslint-disable-next-line no-console
+      console.warn(
+        `[CC-W3-1] restore rejected subscription for user=${diagnostic.userId}: ${diagnostic.reason} rejectedFields=${JSON.stringify(diagnostic.rejected ?? {})}`,
+      );
+    }
+    if (safe) out[safe.userId] = safe;
+  }
+  return out;
+}
 
 function emptyStore(): Store {
   return {
@@ -85,7 +120,13 @@ async function load(): Promise<Store> {
         conversations: parsed.conversations ?? {},
         messages: parsed.messages ?? {},
         products: parsed.products ?? {},
-        subscriptions: parsed.subscriptions ?? {},
+        // CC-W3-1 Option C (owner-sealed 2026-12-19): never trust a
+        // persisted paid-looking row. Every subscription row passes
+        // through `sanitiseRestoredSubscription` before entering memory.
+        // Paid-looking inputs are rewritten to Free non-entitled and a
+        // diagnostic is logged (NOT silent). See
+        // `src/lib/billing/restore-policy.ts` for the exact policy.
+        subscriptions: restoreSubscriptions(parsed.subscriptions),
         baskets: parsed.baskets ?? {},
         quotes: parsed.quotes ?? {},
         contactInvitations: parsed.contactInvitations ?? {},
@@ -194,6 +235,20 @@ async function persistSoon(): Promise<void> {
   writeTimer = setTimeout(async () => {
     if (!store) return;
     try {
+      // CC-W3-1 persist-boundary sanitiser (owner-sealed 2026-12-19).
+      // Demote any paid-looking in-memory subscription row before it can
+      // reach disk. This mirrors the Option C restore guarantee at the
+      // write boundary — closing the escape hatch where ordinary code
+      // (or future code) could use __unsafe_loadStore to inject a paid
+      // row into `store.subscriptions`. Every demotion logs a loud
+      // diagnostic naming the userId + the rejected fields so an
+      // operator can trace the origin.
+      const demotions = sanitiseInMemorySubscriptionsForPersist(store.subscriptions);
+      for (const d of demotions) {
+        console.error(
+          `[CC-W3-1] persist sanitiser demoted paid-looking subscription for user=${d.userId} rejectedFields=${JSON.stringify(d.rejected ?? {})}`,
+        );
+      }
       await fs.mkdir(path.dirname(DATA_FILE), { recursive: true });
       await fs.writeFile(DATA_FILE, JSON.stringify(store, null, 2), 'utf8');
     } catch {
@@ -236,6 +291,16 @@ async function seed(s: Store): Promise<void> {
   };
   s.users[alex.id] = alex;
 
+  // CC-W3-1 seed-data note (owner-sealed 2026-12-19): this is a
+  // DEVELOPMENT FIXTURE row. The shape is deliberately Free + non-
+  // entitled — planId:'free', status:'none', billingActive:false — so
+  // that the seed cannot grant paid entitlement under any code path.
+  // We write it directly (bypassing `ensureFreeSubscription`) only
+  // because `load()` is the one place the store is being bootstrapped
+  // from empty; there is no "already exists" branch to protect here.
+  // Do NOT elevate this row to a paid planId or set billingActive:true
+  // — the fail-closed restore policy would demote it on next boot
+  // anyway, and that would be the correct outcome.
   s.subscriptions[alex.id] = {
     userId: alex.id,
     planId: 'free',
@@ -676,6 +741,7 @@ export async function updateProfile(
     profileImage?: string | null;
     hideOnline?: boolean;
     socials?: NexUser['socials'];
+    location?: NexUser['location'];
   }
 ): Promise<NexUser | null> {
   const s = await load();
@@ -691,6 +757,7 @@ export async function updateProfile(
     profileImage: patch.profileImage === undefined ? u.profileImage : patch.profileImage,
     hideOnline: patch.hideOnline ?? u.hideOnline,
     socials: patch.socials === undefined ? (u.socials ?? null) : patch.socials,
+    location: patch.location === undefined ? u.location : patch.location,
   };
   s.users[userId] = next;
   void persistSoon();
@@ -865,28 +932,42 @@ export async function claimGuest(
     acceptedFromVisitorId: string;
   }
 ): Promise<NexUser | null> {
-  const s = await load();
-  const u = s.users[guestId];
-  if (!u || u.state !== 'guest') return null;
-  const slugTaken = Object.values(s.users).some((x) => x.slug === input.slug && x.id !== guestId);
-  if (slugTaken) throw new Error('slug_taken');
-  const next: NexUser = {
-    ...u,
-    state: 'claimed',
-    displayName: input.displayName,
-    slug: input.slug,
-    country: input.country ?? u.country,
-    about: input.about ?? u.about,
-    guestLineageNexId: u.nexId,
-    nexId: claimedPublicId(),
-    acceptedTermsVersion: input.acceptedTermsVersion,
-    acceptedPrivacyVersion: input.acceptedPrivacyVersion,
-    acceptedAt: input.acceptedAt,
-    acceptedFromVisitorId: input.acceptedFromVisitorId,
-  };
-  s.users[guestId] = next;
-  void persistSoon();
-  return next;
+  // The whole check-and-write runs under the slug-claim mutex. Node
+  // already serialises the current body (there is no `await` between
+  // the uniqueness check and the write), but the explicit lock pins
+  // that guarantee against future refactors that add an await and
+  // against two callers racing on the SAME slug — see
+  // `src/lib/slug/claim-mutex.ts` for the honest multi-process limit.
+  return withSlugClaimLock(async () => {
+    const s = await load();
+    const u = s.users[guestId];
+    if (!u || u.state !== 'guest') return null;
+    // Reserved-slug check — defence in depth. The /api/claim Zod
+    // validator rejects reserved names up front with a friendly error;
+    // this second check guarantees that no other caller (future
+    // migration script, dev harness, internal utility) can plant a
+    // reserved slug on a user row.
+    if (isReservedSlug(input.slug)) throw new Error('slug_reserved');
+    const slugTaken = Object.values(s.users).some((x) => x.slug === input.slug && x.id !== guestId);
+    if (slugTaken) throw new Error('slug_taken');
+    const next: NexUser = {
+      ...u,
+      state: 'claimed',
+      displayName: input.displayName,
+      slug: input.slug,
+      country: input.country ?? u.country,
+      about: input.about ?? u.about,
+      guestLineageNexId: u.nexId,
+      nexId: claimedPublicId(),
+      acceptedTermsVersion: input.acceptedTermsVersion,
+      acceptedPrivacyVersion: input.acceptedPrivacyVersion,
+      acceptedAt: input.acceptedAt,
+      acceptedFromVisitorId: input.acceptedFromVisitorId,
+    };
+    s.users[guestId] = next;
+    void persistSoon();
+    return next;
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -1056,11 +1137,67 @@ export async function getSubscription(userId: string): Promise<ShopSubscription 
   return s.subscriptions[userId] ?? null;
 }
 
-export async function setSubscription(sub: ShopSubscription): Promise<ShopSubscription> {
+/**
+ * CC-W3-1 subscription write boundary — owner-sealed 2026-12-19.
+ *
+ * The previous general-purpose `setSubscription(sub)` export is REMOVED.
+ * It accepted arbitrary `billingActive: true` without any verification,
+ * which meant any application code reachable from a request path could
+ * establish paid status. That is the vulnerability closed by this pass.
+ *
+ * Ordinary application code now has ONE way to write a subscription:
+ * `ensureFreeSubscription(userId)`. It is strictly create-if-absent and
+ * only ever writes a Free, non-entitled row. It never overwrites or
+ * downgrades an existing row.
+ *
+ * There is intentionally NO exported function that writes
+ * `billingActive: true`. A future paid-write path requires the gated
+ * workstream documented below.
+ *
+ * ── Future paid-write seam (NOT IMPLEMENTED) ───────────────────────
+ * A production paid-write boundary must be designed around:
+ *   (a) the actual payment provider's cryptographic verification
+ *       contract (webhook signature scheme, key rotation, timing-safe
+ *       equality);
+ *   (b) durable event identity + atomic replay protection (provider
+ *       event id de-duplicated in a persistent store, not in memory);
+ *   (c) verified subscription state (the row written reflects the
+ *       provider's view, not the client's).
+ * A generic NEX-owned HMAC secret is NOT sufficient — it only proves
+ * that something holding the NEX secret signed the payload, not that
+ * the payment provider confirmed anything. A TypeScript branded type
+ * is NOT a security boundary either. Both are ergonomics on top of
+ * the real boundary, which is the provider signature verifier.
+ * When this workstream is authorised, the paid-write export MUST live
+ * in `src/lib/billing/` behind a function whose only input is a
+ * `BillingConfirmation` produced by that verifier, and this file will
+ * expose a second module-private writer it calls. Until then, nothing
+ * in the codebase can set `billingActive: true` at runtime.
+ */
+async function writeSubscriptionRow(sub: ShopSubscription): Promise<ShopSubscription> {
   const s = await load();
   s.subscriptions[sub.userId] = sub;
   void persistSoon();
   return sub;
+}
+
+export async function ensureFreeSubscription(userId: string): Promise<ShopSubscription> {
+  const s = await load();
+  const existing = s.subscriptions[userId];
+  if (existing) {
+    // Strictly create-if-absent. Return the existing row unchanged —
+    // never overwrite, never downgrade. (If the row on disk looked
+    // paid it has already been sanitised to Free non-entitled by the
+    // restore boundary; by the time we see it here, it is safe.)
+    return existing;
+  }
+  return writeSubscriptionRow({
+    userId,
+    planId: 'free',
+    market: null,
+    status: 'none',
+    billingActive: false,
+  });
 }
 
 // ---------------------------------------------------------------------------

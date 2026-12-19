@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { getSessionSecret } from '@/lib/session/secret';
 
 /**
  * Guest-first session cookie — minted by middleware so that server components
@@ -12,10 +13,6 @@ import { NextRequest, NextResponse } from 'next/server';
 
 const COOKIE = 'nex_sid';
 const COOKIE_MAX_AGE = 60 * 60 * 24 * 365;
-
-function secret(): string {
-  return process.env.NEX_SESSION_SECRET || 'dev-insecure-secret-change-me';
-}
 
 function toBase64Url(bytes: ArrayBuffer | Uint8Array): string {
   const arr = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
@@ -32,7 +29,7 @@ function randomSid(bytes = 24): string {
 
 async function sign(sid: string): Promise<string> {
   const enc = new TextEncoder();
-  const key = await crypto.subtle.importKey('raw', enc.encode(secret()), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const key = await crypto.subtle.importKey('raw', enc.encode(getSessionSecret()), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
   const sig = await crypto.subtle.sign('HMAC', key, enc.encode(sid));
   return `${sid}.${toBase64Url(sig)}`;
 }
@@ -43,7 +40,7 @@ async function verify(signed: string): Promise<string | null> {
   const sid = signed.slice(0, dot);
   const mac = signed.slice(dot + 1);
   const enc = new TextEncoder();
-  const key = await crypto.subtle.importKey('raw', enc.encode(secret()), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const key = await crypto.subtle.importKey('raw', enc.encode(getSessionSecret()), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
   const sig = await crypto.subtle.sign('HMAC', key, enc.encode(sid));
   return toBase64Url(sig) === mac ? sid : null;
 }

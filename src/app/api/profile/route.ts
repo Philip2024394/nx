@@ -18,6 +18,7 @@ import { allow } from '@/lib/ratelimit';
 import { normaliseSocialUrl } from '@/lib/socials';
 import { classifyAccount } from '@/lib/policy/account-class';
 import { authorizeWrite } from '@/lib/policy/storage-boundary';
+import { checkSameOrigin } from '@/lib/security/same-origin';
 
 const Body = z.object({
   displayName: z.string().min(1).max(80).optional(),
@@ -56,6 +57,21 @@ const Body = z.object({
     }),
     z.null(),
   ]).optional(),
+  // Owner-volunteered coarse location. City/region are free text,
+  // length-capped. No coordinates, no precise address — the destination
+  // explicitly surfaces "shared voluntarily by the account owner". The
+  // whole object may be `null` to clear sharing entirely, matching the
+  // NexUser.location: null case. `enabled` is the authoritative gate for
+  // whether the location is shown to visitors; empty city+region with
+  // enabled=true is allowed (owner may enable before typing).
+  location: z.union([
+    z.object({
+      city: z.union([z.string().max(80), z.null()]).optional(),
+      region: z.union([z.string().max(80), z.null()]).optional(),
+      enabled: z.boolean(),
+    }),
+    z.null(),
+  ]).optional(),
 });
 
 // URL validation + per-platform host allow-lists live in @/lib/socials
@@ -63,6 +79,12 @@ const Body = z.object({
 // route graph.
 
 export async function PATCH(req: Request) {
+  // CSRF: reject cross-origin PATCH before any state read.
+  const origin = checkSameOrigin(req);
+  if (!origin.allow) {
+    return NextResponse.json({ error: 'forbidden_origin', reason: origin.reason }, { status: 403 });
+  }
+
   const me = await getOrCreateVisitor();
   if (me.state !== 'claimed') {
     // Guests shouldn't reach this endpoint; if they do, be explicit.
@@ -128,6 +150,30 @@ export async function PATCH(req: Request) {
           youtube:   normaliseSocialUrl('youtube',   patch.socials.youtube),
         };
 
+  // Normalise location. Trim city/region strings; treat empty string the
+  // same as null so an owner clearing the input does not persist "". A
+  // whole `null` means "stop sharing and clear fields" — consistent with
+  // how socials: null clears all social slots.
+  const normalisedLocation = patch.location === undefined
+    ? undefined
+    : patch.location === null
+      ? null
+      : {
+          city:
+            patch.location.city === undefined
+              ? undefined
+              : patch.location.city === null
+                ? undefined
+                : (patch.location.city.trim() === '' ? undefined : patch.location.city.trim()),
+          region:
+            patch.location.region === undefined
+              ? undefined
+              : patch.location.region === null
+                ? undefined
+                : (patch.location.region.trim() === '' ? undefined : patch.location.region.trim()),
+          enabled: patch.location.enabled,
+        };
+
   const next = await updateProfile(me.id, {
     displayName: patch.displayName,
     country: normalisedCountry,
@@ -135,6 +181,7 @@ export async function PATCH(req: Request) {
     about: patch.about,
     profileImage: patch.profileImage,
     socials: normalisedSocials,
+    location: normalisedLocation,
   });
   if (!next) return NextResponse.json({ error: 'update_failed' }, { status: 400 });
   return NextResponse.json({ user: next });

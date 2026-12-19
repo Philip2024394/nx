@@ -3,6 +3,9 @@ import { z } from 'zod';
 import { getOrCreateVisitor } from '@/lib/session/session';
 import { claimGuest } from '@/lib/data/store';
 import { TERMS_VERSION, PRIVACY_VERSION } from '@/lib/legal/versions';
+import { checkSameOrigin } from '@/lib/security/same-origin';
+import { isReservedSlug } from '@/lib/slug/reserved';
+import { allow } from '@/lib/ratelimit';
 
 /**
  * Request body for /api/claim.
@@ -23,7 +26,16 @@ import { TERMS_VERSION, PRIVACY_VERSION } from '@/lib/legal/versions';
  */
 const Body = z.object({
   displayName: z.string().min(1).max(80),
-  slug: z.string().regex(/^[a-z0-9][a-z0-9-]{1,30}$/, 'slug_invalid'),
+  // Slug shape AND reserved-word gate. Shape is enforced first so the
+  // reserved check only runs on well-formed input. Reserved slugs
+  // (top-level app routes + brand/admin-impersonation words) would
+  // otherwise shadow the catch-all `/[slug]` route or enable phishing —
+  // see `src/lib/slug/reserved.ts` for the full list and rationale.
+  // The store writer applies the same check as defence in depth.
+  slug: z
+    .string()
+    .regex(/^[a-z0-9][a-z0-9-]{1,30}$/, 'slug_invalid')
+    .refine((s) => !isReservedSlug(s), { message: 'slug_reserved' }),
   country: z.string().length(2).optional(),
   about: z.string().max(500).optional(),
   acceptedTerms: z.literal(true, {
@@ -55,8 +67,26 @@ const Body = z.object({
  * blindly. See `src/lib/legal/versions.ts`.
  */
 export async function POST(req: Request) {
+  // CSRF: reject cross-origin state-changing requests before any state
+  // read. See src/lib/security/same-origin.ts for the policy rationale.
+  const origin = checkSameOrigin(req);
+  if (!origin.allow) {
+    return NextResponse.json({ error: 'forbidden_origin', reason: origin.reason }, { status: 403 });
+  }
+
   const visitor = await getOrCreateVisitor();
   if (visitor.state !== 'guest') return NextResponse.json({ error: 'already_claimed' }, { status: 400 });
+
+  // Rate limit: a legitimate human claim is a one-shot action. Allowing
+  // up to 5 attempts in 60s covers retry + typo recovery and bounds the
+  // slug-enumeration brute-force window for a single guest session.
+  // Keyed on visitor.id — an attacker rotating cookies would still pay
+  // the cost of a fresh session mint per attempt. HONEST LIMIT: this is
+  // process-local (see src/lib/ratelimit.ts); a durable per-IP gate
+  // belongs at the edge and is not solved in this file.
+  if (!allow(`claim:${visitor.id}`, 5, 60_000)) {
+    return NextResponse.json({ error: 'rate_limited' }, { status: 429 });
+  }
 
   let json: unknown;
   try { json = await req.json(); } catch { return NextResponse.json({ error: 'invalid_json' }, { status: 400 }); }

@@ -8,10 +8,9 @@ import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
 import { getOrCreateVisitor } from '@/lib/session/session';
 import {
+  ensureFreeSubscription,
   getProduct,
-  getSubscription,
   listProductsByShop,
-  setSubscription,
 } from '@/lib/data/store';
 import { SHOP_PLANS } from '@/lib/plans';
 import PageShell from '@/components/PageShell';
@@ -32,12 +31,8 @@ export default async function EditListingPage({
   if (!product) notFound();
   if (product.shopUserId !== me.id) notFound();
 
-  let sub = await getSubscription(me.id);
-  if (!sub) {
-    sub = await setSubscription({
-      userId: me.id, planId: 'free', market: null, status: 'none', billingActive: false,
-    });
-  }
+  // CC-W3-1: strictly create-if-absent; preserves any existing row.
+  const sub = await ensureFreeSubscription(me.id);
   const plan = SHOP_PLANS[sub.planId];
   const published = await listProductsByShop(me.id, { onlyPublished: true });
 

@@ -34,13 +34,10 @@
  *     verify() and vice versa.
  */
 import { createHmac, randomBytes } from 'node:crypto';
+import { getSessionSecret } from './secret.ts';
 import type { Session } from '../types';
 
 const COOKIE_NAME = 'nex_sid';
-
-function secret(): string {
-  return process.env.NEX_SESSION_SECRET || 'dev-insecure-secret-change-me';
-}
 
 function toB64Url(buf: Buffer): string {
   return buf.toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -51,7 +48,7 @@ export function randomSid(): string {
 }
 
 export function sign(sid: string): string {
-  const mac = createHmac('sha256', secret()).update(sid).digest('base64url');
+  const mac = createHmac('sha256', getSessionSecret()).update(sid).digest('base64url');
   return `${sid}.${mac}`;
 }
 

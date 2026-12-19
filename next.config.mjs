@@ -8,7 +8,86 @@ const nextConfig = {
     ],
   },
   async headers() {
+    // ── Baseline response security headers ──────────────────────────────
+    // Applied to every path (source: '/(.*)'). Narrower entries below
+    // override per-asset Content-Type / Cache-Control.
+    //
+    // Scope:
+    //   • X-Content-Type-Options: nosniff — prevent MIME-sniffing attacks
+    //     on user-uploaded data URLs decoded to blobs, etc.
+    //   • Referrer-Policy: strict-origin-when-cross-origin — matches
+    //     browser default but explicit so audits catch misconfiguration.
+    //   • Permissions-Policy — deny all non-essential browser
+    //     capabilities by default; opt back in per-route when needed.
+    //   • Content-Security-Policy — kept intentionally permissive at
+    //     launch (unsafe-inline for styles/scripts) because the app
+    //     bundles inline Tailwind directives and Next.js injects inline
+    //     script for hydration. The policy still forbids object/embed,
+    //     mixed-content and restricts frame-ancestors to self (replaces
+    //     the legacy X-Frame-Options header — CSP frame-ancestors is
+    //     the modern, superseding directive). Tighten script-src once
+    //     Next 15 nonce support is wired through middleware.
+    //
+    // Deliberately NOT including:
+    //   • HSTS (Strict-Transport-Security) — set by the deployment
+    //     platform (Vercel / Cloudflare) at the edge, not by Next; adding
+    //     here would conflict if the same header is also emitted edge.
+    //   • X-Frame-Options — subsumed by CSP frame-ancestors.
+    //   • X-XSS-Protection — deprecated in modern browsers.
+    const securityHeaders = [
+      { key: 'X-Content-Type-Options', value: 'nosniff' },
+      { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
+      {
+        key: 'Permissions-Policy',
+        value: [
+          'camera=()',
+          'microphone=()',
+          'geolocation=()',
+          'payment=()',
+          'usb=()',
+          'bluetooth=()',
+          'accelerometer=()',
+          'gyroscope=()',
+          'magnetometer=()',
+        ].join(', '),
+      },
+      {
+        key: 'Content-Security-Policy',
+        value: [
+          "default-src 'self'",
+          // data: for data-URL images (avatars, product photos).
+          // blob: for client-generated previews.
+          "img-src 'self' data: blob: https:",
+          // Styles: self + inline (Tailwind JIT + Next.js injected styles).
+          "style-src 'self' 'unsafe-inline'",
+          // Scripts: self + inline + eval (Next 15 hydration still uses
+          // inline scripts; eval is used by webpack HMR in dev and by
+          // certain React internals in prod builds).
+          "script-src 'self' 'unsafe-inline' 'unsafe-eval'",
+          // Fonts limited to self; adjust when Google Fonts added.
+          "font-src 'self' data:",
+          // Only same-origin API calls allowed. Service worker uses this
+          // host origin; no third-party endpoints.
+          "connect-src 'self'",
+          // No <frame>/<iframe> embedding into other sites — supersedes
+          // the legacy X-Frame-Options: SAMEORIGIN header.
+          "frame-ancestors 'self'",
+          // No object/embed — blocks legacy plugin vectors.
+          "object-src 'none'",
+          // Base URI locked to self — prevents <base> injection attacks
+          // that would redirect relative URLs to attacker origins.
+          "base-uri 'self'",
+          // Form submissions constrained to self.
+          "form-action 'self'",
+        ].join('; '),
+      },
+    ];
+
     return [
+      {
+        source: '/(.*)',
+        headers: securityHeaders,
+      },
       {
         source: '/sw.js',
         headers: [
