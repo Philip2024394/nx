@@ -11,3 +11,7 @@ coverage
 .turbo
 # runtime JSON store (dev persistence — real DB arrives with Supabase gate)
 data/store.json
+# Playwright
+/test-results/
+/playwright-report/
+/playwright/.cache/

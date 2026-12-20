@@ -1,0 +1,56 @@
+/**
+ * Playwright configuration for NEX end-to-end tests.
+ *
+ * Owner directive 2026-12-20 ("launch readiness"): Status Creator must
+ * be exercised through real browser flows, not just unit tests. This
+ * config is the minimum viable harness — a single project pointed at
+ * the dev server — so that the first smoke test can run. Mobile/desktop
+ * matrix, trace-on-retry, and video capture will be added once the
+ * initial flow is green and the owner has approved the trade-off between
+ * CI run time and coverage.
+ *
+ * Scope boundaries (follow §7 of the sealed directive):
+ *   - No new runtime dependencies. Playwright is a devDependency only.
+ *   - No change to app source. Tests exercise the running dev server
+ *     at port 3000 (matches `pnpm dev`).
+ *   - No coupling to Supabase or any external service. Tests use the
+ *     mock store that already drives local dev.
+ */
+import { defineConfig, devices } from '@playwright/test';
+
+export default defineConfig({
+  testDir: './e2e',
+  // One worker keeps the mock store deterministic until we add per-test
+  // isolation. CI time is not a concern yet — correctness is.
+  workers: 1,
+  fullyParallel: false,
+  reporter: [['list']],
+  timeout: 30_000,
+  expect: {
+    timeout: 5_000,
+  },
+  use: {
+    baseURL: 'http://localhost:3000',
+    // Trace only on failure so successful runs stay fast. Review via
+    // `pnpm exec playwright show-trace <path>` when a test fails.
+    trace: 'retain-on-failure',
+    // 390×844 is the primary mobile chassis NEX is designed around
+    // (owner-sealed presentation standard, 2026-12-19). Desktop coverage
+    // comes as a second project once mobile is green.
+    viewport: { width: 390, height: 844 },
+    userAgent: devices['iPhone 13'].userAgent,
+    deviceScaleFactor: 3,
+    isMobile: true,
+    hasTouch: true,
+  },
+  projects: [
+    {
+      name: 'mobile-chromium',
+      use: { ...devices['iPhone 13'] },
+    },
+  ],
+  // The dev server is NOT auto-started by this config. Reason: owner
+  // environment runs `pnpm dev` manually so the server survives across
+  // multiple test executions and manual exploration. CI will add a
+  // `webServer` entry here once CI integration is approved.
+});
