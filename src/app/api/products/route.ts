@@ -71,6 +71,16 @@ export async function POST(req: Request) {
     parsed.data.status ?? (parsed.data.published ? 'published' : 'draft');
   const published = status === 'published';
 
+  // S3 (launch-readiness blocker, data integrity): a published product
+  // with zero images renders as a blank shop-grid tile and is silently
+  // dropped by the /offers filter. Reject at the publish boundary.
+  // Drafts and paused listings may legitimately exist without images
+  // (sellers often add photos last). The per-item image regex + 6-item
+  // array cap remain in force via the Zod schema above.
+  if (published && parsed.data.images.length === 0) {
+    return bad('image_required_for_publish', 422);
+  }
+
   // CC-W3-1: ensure a subscription row exists (create Free when absent;
   // preserve any existing row unchanged).
   const sub = await ensureFreeSubscription(visitor.id);

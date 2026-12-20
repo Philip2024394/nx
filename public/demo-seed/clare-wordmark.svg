@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 96" width="320" height="96" role="img" aria-label="Clare Davies — Ceramics, Bath">
+  <!--
+    Demo wordmark for the seeded Clare Davies NEX destination.
+    Rendered under the user's About tab when `wordmark` is set.
+    Transparent background so it sits cleanly over the About card.
+    Drawn in SVG (no raster asset) so it scales crisply on retina.
+  -->
+  <g fill="none">
+    <text x="160" y="46"
+          text-anchor="middle"
+          font-family="Georgia, 'Times New Roman', serif"
+          font-size="34"
+          font-weight="600"
+          fill="#2b1f14"
+          letter-spacing="0.5">Clare Davies</text>
+    <line x1="92" y1="58" x2="228" y2="58" stroke="#c7a37a" stroke-width="1" />
+    <text x="160" y="80"
+          text-anchor="middle"
+          font-family="Georgia, 'Times New Roman', serif"
+          font-size="12"
+          font-weight="500"
+          fill="#8a6b4a"
+          letter-spacing="6">CERAMICS &#183; BATH</text>
+  </g>
+</svg>

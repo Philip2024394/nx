@@ -1,5 +1,6 @@
 'use client';
 import { useEffect, useMemo, useRef, useState, useTransition } from 'react';
+import Link from 'next/link';
 import CallCentre, { CallCentreTriggerButton } from './CallCentre';
 import ContactsDrawer, { type ContactRow } from './ContactsDrawer';
 import ContactsUnreadDot from './ContactsUnreadDot';
@@ -180,7 +181,7 @@ export default function InboxClient({
               </svg>
               <ContactsUnreadDot refreshKey={contactsRefreshKey} />
             </button>
-            <a href="/" className="text-xs text-brand-500">Home</a>
+            <Link href="/" className="text-xs text-brand-500">Home</Link>
             <HeaderMenu returnTo="/inbox" />
           </div>
         </div>

@@ -27,6 +27,13 @@ import type {
   QuoteRequestStatus,
   Session,
   ShopSubscription,
+  Status,
+  StatusAudience,
+  StatusMedia,
+  StatusMention,
+  StatusOverlay,
+  StatusView,
+  ContributionPolicy,
 } from '../types';
 import { claimedPublicId, guestPublicId, internalId, rid } from '../ids';
 import {
@@ -49,6 +56,14 @@ interface Store {
   quotes: Record<string, QuoteRequest>;
   /** Contact invitations keyed by invitation.id. Direction-sensitive. */
   contactInvitations: Record<string, ContactInvitation>;
+  /** Status items keyed by status.id. Contributions live in the same
+   *  collection with `contributorUserId` and `parentStatusId` set. */
+  statuses: Record<string, Status>;
+  /** Status views keyed by view.id. One row per (statusId, viewerUserId);
+   *  repeat views update `lastViewedAt` rather than inserting duplicates. */
+  statusViews: Record<string, StatusView>;
+  /** Status mentions keyed by mention.id. */
+  statusMentions: Record<string, StatusMention>;
 }
 
 function basketKey(ownerUserId: string, visitorUserId: string): string {
@@ -101,6 +116,9 @@ function emptyStore(): Store {
     baskets: {},
     quotes: {},
     contactInvitations: {},
+    statuses: {},
+    statusViews: {},
+    statusMentions: {},
   };
 }
 
@@ -130,10 +148,15 @@ async function load(): Promise<Store> {
         baskets: parsed.baskets ?? {},
         quotes: parsed.quotes ?? {},
         contactInvitations: parsed.contactInvitations ?? {},
+        statuses: parsed.statuses ?? {},
+        statusViews: parsed.statusViews ?? {},
+        statusMentions: parsed.statusMentions ?? {},
       };
       migrateLegacyContactPointers(store);
       dropRemovedDemoUsers(store);
       upgradeAlexDemo(store);
+      ensureClareDemo(store);
+      upgradeClareDemo(store);
     } catch {
       store = emptyStore();
       await seed(store);
@@ -211,8 +234,195 @@ function upgradeAlexDemo(s: Store): void {
       };
       changed = true;
     }
+    // Backfill Bristol city-centre coords for the Location-tab map
+    // (added 2026-12-20). Only touches records with location enabled
+    // and no coords already set, so a user who customised their
+    // location is not overwritten.
+    if (u.location?.enabled && u.location.coords == null) {
+      u.location = { ...u.location, coords: { lat: 51.4545, lng: -2.5879 } };
+      changed = true;
+    }
+    // Profile tagline + occupation (added 2026-12-20). Only fill when
+    // absent so a developer who customised either is preserved.
+    if (u.tagline == null) {
+      u.tagline = 'Furniture maker · hand-tools, solid wood';
+      changed = true;
+    }
+    if (u.occupation == null) {
+      u.occupation = 'Rivera Furniture Workshop';
+      changed = true;
+    }
+    // Clear any legacy `interests` field — the Profile tab no longer
+    // renders it (owner directive 2026-12-20). Safe delete: the type
+    // declares the property optional and nothing else reads it.
+    if ('interests' in u) {
+      delete (u as { interests?: unknown }).interests;
+      changed = true;
+    }
   }
   if (changed) void persistSoon();
+}
+
+/**
+ * Backfill the fields added to Clare's seed on 2026-12-20 (wordmark +
+ * location coords) onto an existing persisted Clare record. Separate
+ * from `ensureClareDemo` because that one only runs when Clare is
+ * missing — once she already exists, new seed fields need their own
+ * idempotent upgrade pass.
+ */
+function upgradeClareDemo(s: Store): void {
+  let changed = false;
+  for (const u of Object.values(s.users)) {
+    if (u.slug !== 'clare' || u.nexId !== 'NX-100003') continue;
+    if (u.wordmark == null) {
+      u.wordmark = '/demo-seed/clare-wordmark.svg';
+      changed = true;
+    }
+    if (u.location?.enabled && u.location.coords == null) {
+      u.location = { ...u.location, coords: { lat: 51.3813, lng: -2.359 } };
+      changed = true;
+    }
+    // Backfill the three social slots left null in the earlier seed —
+    // owner directive 2026-12-20: Clare's profile should render the full
+    // 5-across social row (matches Alex's demo seed). Only fills slots
+    // currently null so a developer who customised them is not clobbered.
+    if (u.socials) {
+      const s2 = u.socials;
+      if (s2.x == null) { s2.x = 'https://x.com/claredaviesceramics'; changed = true; }
+      if (s2.facebook == null) { s2.facebook = 'https://facebook.com/clare.davies.ceramics'; changed = true; }
+      if (s2.youtube == null) { s2.youtube = 'https://youtube.com/@claredaviesceramics'; changed = true; }
+    }
+    if (u.tagline == null) {
+      u.tagline = 'Ceramicist · wheel-thrown stoneware';
+      changed = true;
+    }
+    if (u.occupation == null) {
+      u.occupation = 'Davies Ceramics Studio';
+      changed = true;
+    }
+    if ('interests' in u) {
+      delete (u as { interests?: unknown }).interests;
+      changed = true;
+    }
+  }
+  if (changed) void persistSoon();
+}
+
+/**
+ * Backfill Clare Davies (NX-100003) into pre-existing dev stores that
+ * were persisted before she was added to seed(). Idempotent — no-op if
+ * a user with slug='clare' already exists. Mirrors the Alex seed shape
+ * exactly so an existing store picks her up on next load, without any
+ * data wipe.
+ *
+ * Why this exists: `seed()` only runs on a fresh cold boot (empty
+ * store or parse failure). Any developer whose store.json already has
+ * Alex but no Clare would never get Clare otherwise. This runs on
+ * every load() so the first page-load after the update backfills her
+ * and persists.
+ */
+function ensureClareDemo(s: Store): void {
+  const existing = Object.values(s.users).find((u) => u.slug === 'clare');
+  if (existing) return;
+  const now = new Date().toISOString();
+  const clare: NexUser = {
+    id: internalId(),
+    nexId: 'NX-100003',
+    slug: 'clare',
+    state: 'claimed',
+    displayName: 'Clare Davies',
+    country: 'GB',
+    currencyPref: 'GBP',
+    profileImage: 'preset:nex-05',
+    // Demo wordmark (seeded 2026-12-20) rendered above the About copy
+    // so the owner can preview the "with-logo" About layout. Alex's
+    // record is left `wordmark`-less so `/alex` shows the "no-logo"
+    // layout — the two seeds together demonstrate both states.
+    wordmark: '/demo-seed/clare-wordmark.svg',
+    tagline: 'Ceramicist · wheel-thrown stoneware',
+    occupation: 'Davies Ceramics Studio',
+    about:
+      'Ceramicist in Bath, England. Wheel-thrown stoneware, kiln-fired weekly — mugs, bowls and the occasional larger vessel when the clay cooperates.\n\nEvery piece is one of a handful and goes out with a hand-written note. Message me if you\u2019d like to commission something specific, or scroll through the latest batch below.',
+    // City-centre coords only (no street-level precision) — powers the
+    // OpenStreetMap mini-embed on the Location tab.
+    location: {
+      city: 'Bath',
+      region: 'England',
+      enabled: true,
+      coords: { lat: 51.3813, lng: -2.359 },
+    },
+    hideOnline: false,
+    socials: {
+      instagram: 'https://instagram.com/clare.davies.ceramics',
+      tiktok: 'https://tiktok.com/@clare.davies.ceramics',
+      x: 'https://x.com/claredaviesceramics',
+      facebook: 'https://facebook.com/clare.davies.ceramics',
+      youtube: 'https://youtube.com/@claredaviesceramics',
+    },
+    createdAt: now,
+    lastSeenAt: now,
+  };
+  s.users[clare.id] = clare;
+  // Free + non-entitled per CC-W3-1 seed rule.
+  s.subscriptions[clare.id] = {
+    userId: clare.id,
+    planId: 'free',
+    market: null,
+    status: 'none',
+    billingActive: false,
+  };
+  // Seed her two products so her Shop tab isn't an empty panel on
+  // first visit. Same product shape as Alex's — no new types, no new
+  // UI, just fixture rows.
+  const clareProducts: Array<Omit<Product, 'id' | 'createdAt' | 'updatedAt'>> = [
+    {
+      shopUserId: clare.id,
+      name: 'Stoneware mug',
+      description: 'Wheel-thrown stoneware mug, speckled glaze, holds about 300 ml. Each one is a one-off — expect small variation in glaze and handle.',
+      priceMinor: 2800,
+      currency: 'GBP',
+      images: [],
+      published: true,
+      sku: 'CDM-300',
+      condition: 'new',
+      specifications: [
+        { label: 'Capacity', value: '~300 ml' },
+        { label: 'Height', value: '9 cm' },
+        { label: 'Material', value: 'Stoneware' },
+        { label: 'Finish', value: 'Speckled glaze' },
+      ],
+      variants: [
+        { id: 'cdm-oatmeal', label: 'Oatmeal', attributes: [{ name: 'Glaze', value: 'Oatmeal' }] },
+        { id: 'cdm-moss',    label: 'Moss',    attributes: [{ name: 'Glaze', value: 'Moss' }] },
+      ],
+    },
+    {
+      shopUserId: clare.id,
+      name: 'Hand-thrown vase',
+      description: 'Tall hand-thrown vase in matt stoneware. Watertight and suitable for fresh stems; also looks right empty on a shelf.',
+      priceMinor: 6500,
+      currency: 'GBP',
+      images: [],
+      published: true,
+      sku: 'CDV-250',
+      condition: 'new',
+      specifications: [
+        { label: 'Height', value: '25 cm' },
+        { label: 'Diameter at mouth', value: '9 cm' },
+        { label: 'Material', value: 'Stoneware' },
+        { label: 'Finish', value: 'Matt glaze' },
+      ],
+      variants: [
+        { id: 'cdv-sand',  label: 'Sand',  attributes: [{ name: 'Glaze', value: 'Sand' }] },
+        { id: 'cdv-slate', label: 'Slate', attributes: [{ name: 'Glaze', value: 'Slate' }] },
+      ],
+    },
+  ];
+  for (const p of clareProducts) {
+    const id = rid();
+    s.products[id] = { ...p, id, createdAt: now, updatedAt: now };
+  }
+  void persistSoon();
 }
 
 /**
@@ -274,8 +484,22 @@ async function seed(s: Store): Promise<void> {
     // The `preset:` prefix is resolved by UserAvatar / Avatar to the
     // shipped PNG at /public/avatar-presets/av1.png.
     profileImage: 'preset:nex-01',
-    about: 'Furniture maker in Bristol. Message me to commission a piece.',
-    location: { city: 'Bristol', region: 'England', enabled: true },
+    tagline: 'Furniture maker · hand-tools, solid wood',
+    occupation: 'Rivera Furniture Workshop',
+    // About is intentionally two short paragraphs so the AboutView has
+    // enough text to show its real layout (not a single line stuck at
+    // the top of a mostly-empty panel). Owner directive 2026-12-20.
+    about:
+      'Solid-wood furniture maker in Bristol, England. Hand-tools first, finished in matt beeswax — small-batch pieces I can usually ship within two to three weeks of a confirmed commission.\n\nCommissions welcome. Message me to talk sizes, species or shipping — happy to send photos of work-in-progress as the piece takes shape.',
+    // Alex is seeded WITHOUT a wordmark so `/alex` demonstrates the
+    // empty-state About layout (plain paragraphs, no logo above).
+    // Clare's seed carries a wordmark for the opposite layout.
+    location: {
+      city: 'Bristol',
+      region: 'England',
+      enabled: true,
+      coords: { lat: 51.4545, lng: -2.5879 },
+    },
     hideOnline: false,
     // Mock social links so the SocialIconRow is visible on the demo
     // profile. These are display-only URLs — no fetch / iframe / OAuth.
@@ -290,6 +514,72 @@ async function seed(s: Store): Promise<void> {
     lastSeenAt: now,
   };
   s.users[alex.id] = alex;
+
+  // ---------------------------------------------------------------------
+  // Clare Davies — second seeded claimed user (owner directive 2026-12-20).
+  //
+  // Why she exists in the seed:
+  //   • The landing hero temporarily overrides Alex's displayName to
+  //     "Clare" for storytelling (page.tsx:255-274), but there has been
+  //     no real NexUser behind that alias — so /clare 404'd and her
+  //     Profile / About / Location / Shop tabs couldn't be visited.
+  //   • Seeding her as a real user gives /clare its own destination
+  //     page with populated inner tabs — the owner can see the layout
+  //     filled with realistic content instead of empty panels.
+  //   • Same shape as Alex, same CC-W3-1 Free + non-entitled
+  //     subscription below — she carries no paid entitlement.
+  //
+  // Scope rules observed:
+  //   • No new types. No new API surface. No new UI. Pure fixture data.
+  //   • profileImage uses `preset:nex-05`, which is the same portrait
+  //     already referenced by the hero's Clare-alias override — so the
+  //     hero landing continues to look identical and now matches her
+  //     real seed page when the visitor clicks through.
+  // ---------------------------------------------------------------------
+  const clare: NexUser = {
+    id: internalId(),
+    // NX-100002 is a tombstone (removed demo "maya" — see
+    // `dropRemovedDemoUsers`), so Clare takes NX-100003. If she were
+    // given NX-100002 she would be purged on every boot.
+    nexId: 'NX-100003',
+    slug: 'clare',
+    state: 'claimed',
+    displayName: 'Clare Davies',
+    country: 'GB',
+    currencyPref: 'GBP',
+    profileImage: 'preset:nex-05',
+    wordmark: '/demo-seed/clare-wordmark.svg',
+    tagline: 'Ceramicist · wheel-thrown stoneware',
+    occupation: 'Davies Ceramics Studio',
+    about:
+      'Ceramicist in Bath, England. Wheel-thrown stoneware, kiln-fired weekly — mugs, bowls and the occasional larger vessel when the clay cooperates.\n\nEvery piece is one of a handful and goes out with a hand-written note. Message me if you\u2019d like to commission something specific, or scroll through the latest batch below.',
+    location: {
+      city: 'Bath',
+      region: 'England',
+      enabled: true,
+      coords: { lat: 51.3813, lng: -2.359 },
+    },
+    hideOnline: false,
+    socials: {
+      instagram: 'https://instagram.com/clare.davies.ceramics',
+      tiktok: 'https://tiktok.com/@clare.davies.ceramics',
+      x: 'https://x.com/claredaviesceramics',
+      facebook: 'https://facebook.com/clare.davies.ceramics',
+      youtube: 'https://youtube.com/@claredaviesceramics',
+    },
+    createdAt: now,
+    lastSeenAt: now,
+  };
+  s.users[clare.id] = clare;
+
+  // Same Free + non-entitled shape as Alex above — CC-W3-1 seed rule.
+  s.subscriptions[clare.id] = {
+    userId: clare.id,
+    planId: 'free',
+    market: null,
+    status: 'none',
+    billingActive: false,
+  };
 
   // CC-W3-1 seed-data note (owner-sealed 2026-12-19): this is a
   // DEVELOPMENT FIXTURE row. The shape is deliberately Free + non-
@@ -352,6 +642,50 @@ async function seed(s: Store): Promise<void> {
       variants: [
         { id: 'wsh-80', label: '80 cm', attributes: [{ name: 'Length', value: '80 cm' }] },
         { id: 'wsh-120', label: '120 cm', attributes: [{ name: 'Length', value: '120 cm' }], priceMinor: 16900, sku: 'WSH-120' },
+      ],
+    },
+    // Clare's seeded products — stoneware ceramics, same shape rules as
+    // Alex's so the shop tab can render against real-looking content.
+    {
+      shopUserId: clare.id,
+      name: 'Stoneware mug',
+      description: 'Wheel-thrown stoneware mug, speckled glaze, holds about 300 ml. Each one is a one-off — expect small variation in glaze and handle.',
+      priceMinor: 2800,
+      currency: 'GBP',
+      images: [],
+      published: true,
+      sku: 'CDM-300',
+      condition: 'new',
+      specifications: [
+        { label: 'Capacity', value: '~300 ml' },
+        { label: 'Height', value: '9 cm' },
+        { label: 'Material', value: 'Stoneware' },
+        { label: 'Finish', value: 'Speckled glaze' },
+      ],
+      variants: [
+        { id: 'cdm-oatmeal', label: 'Oatmeal', attributes: [{ name: 'Glaze', value: 'Oatmeal' }] },
+        { id: 'cdm-moss',    label: 'Moss',    attributes: [{ name: 'Glaze', value: 'Moss' }] },
+      ],
+    },
+    {
+      shopUserId: clare.id,
+      name: 'Hand-thrown vase',
+      description: 'Tall hand-thrown vase in matt stoneware. Watertight and suitable for fresh stems; also looks right empty on a shelf.',
+      priceMinor: 6500,
+      currency: 'GBP',
+      images: [],
+      published: true,
+      sku: 'CDV-250',
+      condition: 'new',
+      specifications: [
+        { label: 'Height', value: '25 cm' },
+        { label: 'Diameter at mouth', value: '9 cm' },
+        { label: 'Material', value: 'Stoneware' },
+        { label: 'Finish', value: 'Matt glaze' },
+      ],
+      variants: [
+        { id: 'cdv-sand',  label: 'Sand',  attributes: [{ name: 'Glaze', value: 'Sand' }] },
+        { id: 'cdv-slate', label: 'Slate', attributes: [{ name: 'Glaze', value: 'Slate' }] },
       ],
     },
   ];
@@ -1396,4 +1730,260 @@ export async function setQuoteRequestStatus(
   q.status = status;
   void persistSoon();
   return q;
+}
+
+// ---------------------------------------------------------------------------
+// NEX Status — CRUD + 24h lazy expiry sweep.
+//
+// Expiry strategy (Section 10 D12 — doctrine-aligned, not owner-pending):
+//   D:\nx has no scheduler today. The lazy-sweep pattern used for
+//   contact invitations (`sweepExpiredInvitations`) is replicated here:
+//   every read path that observes statuses calls `sweepExpiredStatuses`
+//   first, which flips `lifecycle` to 'expired' for any row whose
+//   `expiresAt` has passed. This is marker-only — media on disk still
+//   exists until a real cleanup job lands in Batch 9 (gated on
+//   Supabase). The viewer filter MUST hide expired rows for non-owner
+//   reads so the lazy sweep is a correctness primitive, not a "nice to
+//   have". Honest limitation: a signed URL issued before expiry would
+//   still work until Batch 9 ships — that is why signed-URL TTL is
+//   bounded by `expiresAt` in the storage design.
+// ---------------------------------------------------------------------------
+
+const STATUS_TTL_MS = 24 * 60 * 60 * 1000;
+
+/** Return the expiry ISO string for a status created `at`. */
+export function statusExpiryFor(at: string): string {
+  const base = Date.parse(at);
+  const t = Number.isFinite(base) ? base : Date.now();
+  return new Date(t + STATUS_TTL_MS).toISOString();
+}
+
+/**
+ * Mutate the store in place: every published status whose `expiresAt`
+ * has passed is flipped to `lifecycle='expired'`. Mirrors
+ * `sweepExpiredInvitations`; returns true if anything changed. Does
+ * NOT delete media — that is Batch 9's concern.
+ */
+function sweepExpiredStatuses(s: Store): boolean {
+  const now = Date.now();
+  let changed = false;
+  for (const st of Object.values(s.statuses)) {
+    if (st.lifecycle !== 'published') continue;
+    const exp = Date.parse(st.expiresAt);
+    if (Number.isFinite(exp) && exp <= now) {
+      st.lifecycle = 'expired';
+      changed = true;
+    }
+  }
+  if (changed) void persistSoon();
+  return changed;
+}
+
+function isStatusVisibleBase(st: Status): boolean {
+  if (st.lifecycle === 'deleted') return false;
+  return true;
+}
+
+/** Create and publish a status immediately. Draft-state editing happens
+ *  client-side before POST; the server-side `lifecycle='draft'` path is
+ *  reserved for future editor-autosave. */
+export async function createStatus(input: {
+  ownerUserId: string;
+  contributorUserId: string | null;
+  parentStatusId: string | null;
+  audience: StatusAudience;
+  audienceUserIds: string[];
+  media: StatusMedia;
+  caption: string | null;
+  overlays: StatusOverlay[];
+  link: string | null;
+  contributionPolicy: ContributionPolicy;
+  contributionAllowlist: string[];
+}): Promise<Status> {
+  const s = await load();
+  const now = new Date().toISOString();
+  const id = internalId();
+  const row: Status = {
+    id,
+    ownerUserId: input.ownerUserId,
+    contributorUserId: input.contributorUserId,
+    parentStatusId: input.parentStatusId,
+    lifecycle: 'published',
+    audience: input.audience,
+    audienceUserIds: [...input.audienceUserIds],
+    media: input.media,
+    caption: input.caption,
+    overlays: [...input.overlays],
+    link: input.link,
+    contributionPolicy: input.contributionPolicy,
+    contributionAllowlist: [...input.contributionAllowlist],
+    viewerCount: 0,
+    createdAt: now,
+    publishedAt: now,
+    expiresAt: statusExpiryFor(now),
+    deletedAt: null,
+  };
+  s.statuses[id] = row;
+  void persistSoon();
+  return row;
+}
+
+/** Fetch a status by id. Returns null for deleted rows; returns the row
+ *  (with `lifecycle='expired'`) for expired rows so the viewer can
+ *  render a "This status has expired" screen for the owner. Callers
+ *  enforce audience checks. */
+export async function getStatus(id: string): Promise<Status | null> {
+  const s = await load();
+  sweepExpiredStatuses(s);
+  const row = s.statuses[id];
+  if (!row) return null;
+  if (!isStatusVisibleBase(row)) return null;
+  return row;
+}
+
+/** All of a user's own non-deleted statuses, newest first. Includes
+ *  expired rows so the owner can see their own history until a real
+ *  cleanup runs. */
+export async function listOwnStatuses(ownerUserId: string): Promise<Status[]> {
+  const s = await load();
+  sweepExpiredStatuses(s);
+  const out: Status[] = [];
+  for (const st of Object.values(s.statuses)) {
+    if (st.ownerUserId !== ownerUserId) continue;
+    if (st.contributorUserId !== null) continue; // contributions are rendered on the parent
+    if (!isStatusVisibleBase(st)) continue;
+    out.push(st);
+  }
+  out.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  return out;
+}
+
+/** Group every currently-viewable status in the viewer's feed by owner.
+ *  Caller is responsible for running an audience check on each row —
+ *  this helper is PURE listing, not access control. */
+export async function listPublishedStatuses(): Promise<Status[]> {
+  const s = await load();
+  sweepExpiredStatuses(s);
+  const out: Status[] = [];
+  for (const st of Object.values(s.statuses)) {
+    if (st.lifecycle !== 'published') continue;
+    if (!isStatusVisibleBase(st)) continue;
+    out.push(st);
+  }
+  out.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  return out;
+}
+
+/** Soft delete. Row is retained for audit; viewer filters hide it.
+ *
+ *  Cascade (directive 2026-12-20 SHARED STATUS CONTRIBUTIONS, final
+ *  clause): when the owner deletes a top-level Status, every
+ *  contribution attached to it must disappear too. For a contribution
+ *  row the delete is scoped to just that row — the parent is
+ *  untouched (contributor cannot remove the owner's content).
+ */
+export async function deleteStatus(id: string): Promise<boolean> {
+  const s = await load();
+  const row = s.statuses[id];
+  if (!row) return false;
+  const now = new Date().toISOString();
+  row.lifecycle = 'deleted';
+  row.deletedAt = now;
+
+  // Cascade to attached contributions only when the deleted row is a
+  // top-level own Status. `contributorUserId === null` identifies an
+  // own-row; a contribution row has non-null contributorUserId and the
+  // predicate skips the sweep (preserving owner-posts).
+  if (row.contributorUserId === null && row.parentStatusId === null) {
+    for (const other of Object.values(s.statuses)) {
+      if (other.parentStatusId === id && other.lifecycle !== 'deleted') {
+        other.lifecycle = 'deleted';
+        other.deletedAt = now;
+      }
+    }
+  }
+  void persistSoon();
+  return true;
+}
+
+/** List currently-published contributions attached to a parent status.
+ *  Pure listing — callers are responsible for audience gating (which
+ *  for contributions always equals the parent's audience). */
+export async function listContributionsFor(parentStatusId: string): Promise<Status[]> {
+  const s = await load();
+  sweepExpiredStatuses(s);
+  const out: Status[] = [];
+  for (const st of Object.values(s.statuses)) {
+    if (st.parentStatusId !== parentStatusId) continue;
+    if (st.contributorUserId === null) continue;
+    if (!isStatusVisibleBase(st)) continue;
+    if (st.lifecycle !== 'published') continue;
+    out.push(st);
+  }
+  out.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  return out;
+}
+
+/** Upsert a view record. Repeat views update `lastViewedAt` and do not
+ *  insert a second row — this keeps viewer counts honest. Returns the
+ *  (new or existing) row. */
+export async function recordStatusView(input: {
+  statusId: string;
+  viewerUserId: string;
+  viewerState: NexUser['state'];
+}): Promise<StatusView | null> {
+  const s = await load();
+  sweepExpiredStatuses(s);
+  const st = s.statuses[input.statusId];
+  if (!st) return null;
+  if (!isStatusVisibleBase(st)) return null;
+  // Don't record the owner viewing their own status — keeps the viewer
+  // list meaningful.
+  if (st.ownerUserId === input.viewerUserId) return null;
+  const now = new Date().toISOString();
+  for (const v of Object.values(s.statusViews)) {
+    if (v.statusId === input.statusId && v.viewerUserId === input.viewerUserId) {
+      v.lastViewedAt = now;
+      void persistSoon();
+      return v;
+    }
+  }
+  const row: StatusView = {
+    id: internalId(),
+    statusId: input.statusId,
+    viewerUserId: input.viewerUserId,
+    viewerState: input.viewerState,
+    firstViewedAt: now,
+    lastViewedAt: now,
+  };
+  s.statusViews[row.id] = row;
+  st.viewerCount = (st.viewerCount ?? 0) + 1;
+  void persistSoon();
+  return row;
+}
+
+/** Every view row written by `viewerUserId`. Used by the feed to tag
+ *  unread groups. */
+export async function getStatusViewsForViewer(viewerUserId: string): Promise<StatusView[]> {
+  const s = await load();
+  const out: StatusView[] = [];
+  for (const v of Object.values(s.statusViews)) {
+    if (v.viewerUserId === viewerUserId) out.push(v);
+  }
+  return out;
+}
+
+/** Viewer list for a status. OWNER-ONLY — caller must gate. Returns
+ *  rows with the viewer's NexUser resolved. Sorted most-recent first. */
+export async function listStatusViewers(statusId: string): Promise<Array<{ view: StatusView; user: NexUser }>> {
+  const s = await load();
+  const out: Array<{ view: StatusView; user: NexUser }> = [];
+  for (const v of Object.values(s.statusViews)) {
+    if (v.statusId !== statusId) continue;
+    const u = s.users[v.viewerUserId];
+    if (!u) continue;
+    out.push({ view: v, user: u });
+  }
+  out.sort((a, b) => b.view.lastViewedAt.localeCompare(a.view.lastViewedAt));
+  return out;
 }

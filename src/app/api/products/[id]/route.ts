@@ -88,6 +88,23 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
   // Gate: moving from non-published → published re-checks allowance.
   const willBePublished = patch.published === true;
   const wasPublished = existing.published === true;
+
+  // S3 (launch-readiness blocker, data integrity): the merged post-patch
+  // state must not be `published` with zero images. Three cases covered:
+  //   1. draft → published with patch.images missing or empty   → reject
+  //   2. already-published, patch sets images: []               → reject
+  //   3. already-published, patch omits images (unchanged)       → OK
+  // The per-item regex + 6-item cap are already enforced by the Zod
+  // Patch schema above.
+  const willBePublishedAfter =
+    patch.published !== undefined ? willBePublished : wasPublished;
+  if (willBePublishedAfter) {
+    const finalImages =
+      parsed.data.images !== undefined ? parsed.data.images : existing.images;
+    if (!finalImages || finalImages.length === 0) {
+      return bad('image_required_for_publish', 422);
+    }
+  }
   if (willBePublished && !wasPublished) {
     // CC-W3-1: strictly create-if-absent; preserves any existing row.
     const sub = await ensureFreeSubscription(visitor.id);

@@ -1,5 +1,6 @@
 'use client';
-import { useEffect, useMemo, useRef, useState, useTransition } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, useTransition } from 'react';
+import Link from 'next/link';
 import type { NexUser, Product, ProductVariant, QuoteRequest, SavedQuoteDetails } from '@/lib/types';
 import Avatar from './Avatar';
 import { flagEmoji } from '@/lib/flags';
@@ -22,6 +23,15 @@ import { loadMenuAccount, loadMenuInbox, loadMenuPackages } from '@/lib/menu/act
 import { TERMS_VERSION, PRIVACY_VERSION } from '@/lib/legal/versions';
 import TermsContent from './legal/TermsContent';
 import PrivacyContent from './legal/PrivacyContent';
+// NEX Status integration adapter — mounts the real Status strip +
+// creator + viewer + owner viewers list INSIDE the existing Status
+// overlay (reached by tapping the header status badge), directly under
+// that overlay's header row. Owner directive 2026-12-20: the strip is
+// part of the Status experience, not the shared destination header.
+// See `src/components/status/StatusHome.tsx` for chassis-containment
+// notes.
+import StatusHome from './status/StatusHome';
+import type { StatusFeedGroup } from '@/lib/status/client';
 
 type MenuPageWhich = 'menu' | 'account' | 'inbox' | 'claim' | 'packages' | 'terms' | 'privacy';
 /**
@@ -58,9 +68,53 @@ type StatusFrame = {
   id: string;
   text: string;
   bgClass: string;
+  // Optional inline background colour. When present, the container
+  // paints this as an inline style instead of applying `bgClass`.
+  // Used when the viewer is playing a feed group's status (which
+  // carries a hex colour in `media.backgroundColor`) rather than a
+  // Tailwind gradient class from the Alex mock.
+  backgroundColor?: string;
   postedAgo: string;
   expiresIn: string;
 };
+
+/**
+ * Convert a `StatusFeedGroup.statuses` entry to the local `StatusFrame`
+ * shape so the single-container viewer below can play any contact's
+ * statuses in the SAME visual chrome as Alex's mock. Owner directive
+ * 2026-12-20: tapping another contact in the strip must NOT open a
+ * different UI; it swaps the frames inside the existing container.
+ */
+function groupStatusToFrame(s: {
+  id: string;
+  caption: string | null;
+  media: { backgroundColor?: string | null };
+  createdAt: string;
+  expiresAt: string;
+}): StatusFrame {
+  const ms = Date.now() - Date.parse(s.createdAt);
+  const mins = Math.max(0, Math.floor(ms / 60_000));
+  const posted =
+    mins < 1 ? 'just now' :
+    mins < 60 ? `${mins}m ago` :
+    mins < 60 * 24 ? `${Math.floor(mins / 60)}h ago` :
+    `${Math.floor(mins / (60 * 24))}d ago`;
+  const untilMs = Date.parse(s.expiresAt) - Date.now();
+  const untilMins = Math.max(0, Math.floor(untilMs / 60_000));
+  const expires =
+    untilMins <= 0 ? 'expired' :
+    untilMins < 60 ? `expires in ${untilMins}m` :
+    untilMins < 60 * 24 ? `expires in ${Math.floor(untilMins / 60)}h` :
+    `expires in ${Math.floor(untilMins / (60 * 24))}d`;
+  return {
+    id: s.id,
+    text: s.caption ?? '',
+    bgClass: '',
+    backgroundColor: s.media.backgroundColor ?? '#0a0a1a',
+    postedAgo: posted,
+    expiresIn: expires,
+  };
+}
 // Proposed NEX Status rules (not yet implemented — see mock comment
 // above): up to FIVE active status frames per owner, each with a
 // SEVEN-DAY expiry enforced on the record. The mock below stays
@@ -204,6 +258,13 @@ export default function PersonalDestination({
   // destination it is rendering.
   const isOwner = visitor.id === owner.id && !preview;
   const [tab, setTab] = useState<Tab>(initialTab);
+  // CU2 (launch-readiness, 2026-12-20): keyboard navigation for the
+  // 4-tab destination nav row. Roving-tabindex + arrow-key focus
+  // movement; manual activation (Enter/Space still required to switch
+  // tabs — matches APG's "tabs with manual activation" pattern so that
+  // moving focus does not trigger expensive tab-switch side effects
+  // like `setShopResetKey`).
+  const tabBaseId = useId();
   const [currency, setCurrency] = useState<string>(owner.currencyPref);
   /*
    * Presence lives at the top level so the header's Avatar can render
@@ -317,18 +378,28 @@ export default function PersonalDestination({
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const onPop = (ev: PopStateEvent) => {
-      const s = ev.state as { nex?: string; epoch?: string } | null;
+      const s = ev.state as {
+        nex?: string;
+        step?: string;
+        which?: MenuPageWhich;
+        epoch?: string;
+      } | null;
       // Only consume entries this mount authored. Everything else
       // (cross-route Next.js nav, stale pre-refresh entries) is left
       // for the browser's default behaviour.
       if (!s || s.nex !== 'pd' || s.epoch !== historyEpochRef.current) {
         return;
       }
-      // The browser popped one of our menu-page entries. Close the
-      // overlay without pushing anything new — the browser's history
-      // stack is already correct.
+      // The browser popped to one of our entries. Mirror the overlay
+      // state to the popped entry so Back AND Forward both restore the
+      // correct dialog without us pushing a compensating entry (the
+      // stack is already correct for either direction).
       suppressPushRef.current = true;
-      setMenuPage(null);
+      if (s.step === 'menuPage' && typeof s.which === 'string') {
+        setMenuPage(s.which);
+      } else {
+        setMenuPage(null);
+      }
     };
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
@@ -482,20 +553,102 @@ export default function PersonalDestination({
           </button>
         </div>
 
-        {/* 4 PRIMARY NAV ICONS (above the chat container) */}
-        <nav className="grid grid-cols-4">
+        {/* PRIMARY NAV ICONS (above the chat container). An earlier
+         * revision briefly mounted the Status strip in this shared
+         * header area, which caused it to paint on every destination
+         * tab. Owner directive 2026-12-20 (urgent correction): the
+         * Status strip belongs INSIDE the existing Status overlay
+         * (reached by tapping the header status badge — see the
+         * `statusFrames.length > 0 ? <button …setStatusViewerOpen> …`
+         * block above). The nav grid returns to the original 4 icons.
+         * CU2 (2026-12-20): ARIA tablist + roving-tabindex +
+         * arrow/home/end key navigation. Manual activation — Enter /
+         * Space still required to switch tabs.
+         */}
+        <nav
+          role="tablist"
+          aria-label="Destination"
+          aria-orientation="horizontal"
+          className="grid grid-cols-4"
+          onKeyDown={(e) => {
+            const order: Tab[] = ['shop', 'profile', 'about', 'location'];
+            // Determine `from` from the currently-FOCUSED tab, not the
+            // `tab` state. With manual activation `tab` does not change
+            // as focus moves between tabs — using it would trap the
+            // user on the first arrow press.
+            const activeEl = document.activeElement as HTMLElement | null;
+            const activeId = activeEl?.id ?? '';
+            const prefix = `${tabBaseId}-tab-`;
+            let from = -1;
+            if (activeId.startsWith(prefix)) {
+              const suffix = activeId.slice(prefix.length);
+              from = order.indexOf(suffix as Tab);
+            }
+            if (from < 0) {
+              const current = order.indexOf(tab as Tab);
+              from = current >= 0 ? current : 0;
+            }
+            let next: number | null = null;
+            switch (e.key) {
+              case 'ArrowRight':
+                next = (from + 1) % order.length;
+                break;
+              case 'ArrowLeft':
+                next = (from - 1 + order.length) % order.length;
+                break;
+              case 'Home':
+                next = 0;
+                break;
+              case 'End':
+                next = order.length - 1;
+                break;
+              default:
+                return;
+            }
+            e.preventDefault();
+            const el = document.getElementById(`${tabBaseId}-tab-${order[next]}`);
+            if (el) (el as HTMLButtonElement).focus();
+          }}
+        >
           <NavIcon
             label="SHOP"
+            tabId={`${tabBaseId}-tab-shop`}
+            controlsPanelId={`${tabBaseId}-panel`}
             active={tab === 'shop'}
+            focusable={tab === 'shop' || (tab !== 'profile' && tab !== 'about' && tab !== 'location')}
             onClick={() => {
               setTab('shop');
               setShopResetKey((k) => k + 1);
             }}
             icon="shop"
           />
-          <NavIcon label="PROFILE" active={tab === 'profile'} onClick={() => setTab('profile')} icon="profile" />
-          <NavIcon label="ABOUT" active={tab === 'about'} onClick={() => setTab('about')} icon="about" />
-          <NavIcon label="LOCATION" active={tab === 'location'} onClick={() => setTab('location')} icon="location" />
+          <NavIcon
+            label="PROFILE"
+            tabId={`${tabBaseId}-tab-profile`}
+            controlsPanelId={`${tabBaseId}-panel`}
+            active={tab === 'profile'}
+            focusable={tab === 'profile'}
+            onClick={() => setTab('profile')}
+            icon="profile"
+          />
+          <NavIcon
+            label="ABOUT"
+            tabId={`${tabBaseId}-tab-about`}
+            controlsPanelId={`${tabBaseId}-panel`}
+            active={tab === 'about'}
+            focusable={tab === 'about'}
+            onClick={() => setTab('about')}
+            icon="about"
+          />
+          <NavIcon
+            label="LOCATION"
+            tabId={`${tabBaseId}-tab-location`}
+            controlsPanelId={`${tabBaseId}-panel`}
+            active={tab === 'location'}
+            focusable={tab === 'location'}
+            onClick={() => setTab('location')}
+            icon="location"
+          />
         </nav>
         {/*
          * Terms + Privacy are no longer rendered in the NEX header strip
@@ -521,10 +674,19 @@ export default function PersonalDestination({
           row stay visible above the menu; the menu opens inside the
           same area the chat scroll surface occupies (the "Chat with
           {owner.displayName} in your own language" surface). */}
-      <section className="relative overflow-hidden flex-1 min-h-0 flex flex-col">
+      <section
+        id={`${tabBaseId}-panel`}
+        role={tab === 'chat' || tab === 'translator' ? undefined : 'tabpanel'}
+        aria-labelledby={
+          tab === 'shop' || tab === 'profile' || tab === 'about' || tab === 'location'
+            ? `${tabBaseId}-tab-${tab}`
+            : undefined
+        }
+        className="relative overflow-hidden flex-1 min-h-0 flex flex-col"
+      >
         {tab === 'chat' && <ChatView owner={owner} visitor={visitor} onOpenContacts={() => setContactsOpen(true)} ownerPresence={ownerPresence} setOwnerPresence={setOwnerPresence} />}
         {tab === 'shop' && <ShopView products={products} currency={currency} owner={owner} visitor={visitor} resetKey={shopResetKey} />}
-        {tab === 'profile' && <ProfileView owner={owner} isOwner={isOwner} onUpdate={setOwner} />}
+        {tab === 'profile' && <ProfileView owner={owner} isOwner={isOwner} onUpdate={setOwner} ownerPresence={ownerPresence} />}
         {tab === 'about' && <AboutView owner={owner} isOwner={isOwner} onUpdate={setOwner} />}
         {tab === 'location' && <LocationView owner={owner} isOwner={isOwner} onUpdate={setOwner} preview={preview} />}
         {tab === 'translator' && (
@@ -545,7 +707,20 @@ export default function PersonalDestination({
             owner={owner}
             visitor={visitor}
             preview={preview}
-            onClose={() => setMenuPage(null)}
+            onClose={() => {
+              // Progressive back: on a destination subpage, the shell's
+              // top-left button reads "Back" (not "Close menu") and
+              // should return to the menu root, not collapse the entire
+              // overlay. Trigger browser history.back() so the popstate
+              // handler mirrors us to the menu entry we pushed on open.
+              // On the menu root itself, the button reads "Close menu"
+              // and unmounts the dialog directly.
+              if (menuPage !== 'menu' && typeof window !== 'undefined') {
+                window.history.back();
+              } else {
+                setMenuPage(null);
+              }
+            }}
             onRequestClaim={() => setMenuPage('claim')}
             onOpenMenuPage={(w) => setMenuPage(w)}
             onOpenTranslator={() => {
@@ -662,6 +837,7 @@ export default function PersonalDestination({
         <StatusViewer
           owner={owner}
           frames={statusFrames}
+          ownerPresence={ownerPresence}
           onClose={() => setStatusViewerOpen(false)}
         />
       )}
@@ -692,10 +868,12 @@ export default function PersonalDestination({
 function StatusViewer({
   owner,
   frames,
+  ownerPresence,
   onClose,
 }: {
   owner: NexUser;
   frames: StatusFrame[];
+  ownerPresence: 'online' | 'offline' | 'unknown';
   onClose: () => void;
 }) {
   // Chassis containment: on the live route this viewer is a true
@@ -708,6 +886,30 @@ function StatusViewer({
   const TICK_MS = 50;
   const [progress, setProgress] = useState(0);
 
+  // Active group tracking. When a strip contact is tapped we swap the
+  // playing frames in-place (same container, same chrome) rather than
+  // mounting a second StatusViewer overlay. `activeGroup === null`
+  // means: play the owner-provided frames (Alex's mock). Non-null =
+  // play that contact's status frames mapped through
+  // `groupStatusToFrame`. Owner directive 2026-12-20: tapping another
+  // contact must NOT change the UI design — it just swaps what's
+  // playing inside the existing container.
+  const [activeGroup, setActiveGroup] = useState<StatusFeedGroup | null>(null);
+  const effectiveOwner: Pick<NexUser, 'displayName' | 'profileImage' | 'hideOnline'> & {
+    country: string | null;
+  } =
+    activeGroup
+      ? {
+          displayName: activeGroup.owner.displayName,
+          profileImage: activeGroup.owner.profileImage,
+          hideOnline: true, // we don't have presence for contacts yet
+          country: null, // contacts' feed-group owner doesn't carry country
+        }
+      : { ...owner, country: owner.country };
+  const effectiveFrames: StatusFrame[] = activeGroup
+    ? activeGroup.statuses.map((s) => groupStatusToFrame(s))
+    : frames;
+
   // Advance progress every TICK_MS and move to the next frame when full.
   // Closes the viewer after the last frame to mirror the Stories pattern.
   useEffect(() => {
@@ -718,26 +920,49 @@ function StatusViewer({
       setProgress(pct);
       if (pct >= 1) {
         window.clearInterval(timer);
-        if (idx < frames.length - 1) setIdx((i) => i + 1);
-        else onClose();
+        if (idx < effectiveFrames.length - 1) {
+          setIdx((i) => i + 1);
+        } else if (activeGroup) {
+          // Contact's last frame finished — fall back to owner mock
+          // rather than closing the overlay. Owner directive 2026-12-20.
+          setActiveGroup(null);
+          setIdx(0);
+        } else {
+          onClose();
+        }
       }
     }, TICK_MS);
     return () => window.clearInterval(timer);
-  }, [idx, frames.length, onClose]);
+  }, [idx, effectiveFrames.length, activeGroup, onClose]);
 
   // Keyboard flow — Esc closes, arrows step. Nice for desktop verification
   // without taking away from the tap-first design.
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
       if (e.key === 'Escape') onClose();
-      if (e.key === 'ArrowRight') setIdx((i) => Math.min(frames.length - 1, i + 1));
+      if (e.key === 'ArrowRight') setIdx((i) => Math.min(effectiveFrames.length - 1, i + 1));
       if (e.key === 'ArrowLeft') setIdx((i) => Math.max(0, i - 1));
     }
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [frames.length, onClose]);
+  }, [effectiveFrames.length, onClose]);
 
-  const frame = frames[idx]!;
+  const frame = effectiveFrames[idx]!;
+
+  // When the active contact's last frame finishes, fall back to the
+  // owner's mock (Alex) rather than closing the whole page — the strip
+  // stays visible, the container keeps the same chrome, only what's
+  // playing changes.
+  function advanceOrFinish() {
+    if (idx < effectiveFrames.length - 1) {
+      setIdx(idx + 1);
+    } else if (activeGroup) {
+      setActiveGroup(null);
+      setIdx(0);
+    } else {
+      onClose();
+    }
+  }
 
   // Tap-left goes back, tap-right advances. Centre of the frame has no
   // handler so long-press gestures (future feature) stay reachable.
@@ -745,31 +970,51 @@ function StatusViewer({
     if (idx > 0) setIdx(idx - 1);
   }
   function onRightTap() {
-    if (idx < frames.length - 1) setIdx(idx + 1);
-    else onClose();
+    advanceOrFinish();
   }
 
   return (
     <div
       role="dialog"
       aria-modal="true"
-      aria-label={`${owner.displayName}'s status`}
-      className={`${preview ? 'absolute' : 'fixed'} inset-0 z-50 bg-black/95 flex flex-col`}
+      aria-label={`${effectiveOwner.displayName}'s status`}
+      className={`${preview ? 'absolute' : 'fixed'} inset-0 z-50 flex flex-col`}
       style={{
-        // Full-bleed overlay with safe-area padding so the progress bar
-        // never hides behind the notch and the footer never hides behind
-        // the home indicator in standalone PWA mode.
         paddingTop: 'env(safe-area-inset-top)',
         paddingBottom: 'env(safe-area-inset-bottom)',
         paddingLeft: 'env(safe-area-inset-left)',
         paddingRight: 'env(safe-area-inset-right)',
       }}
     >
+      {/* Page background image — `/nex-wallpaper-phone.png`, the colored
+          orange graffiti cityscape wallpaper applied to the body in
+          globals.css:79. Owner directive 2026-12-20: the Status page
+          uses the colored PAGE wallpaper, not the misty chat-container
+          wallpaper. Header, contacts strip and action footer sit ON
+          this image; only the status frame body plays inside the
+          rounded container below. */}
+      <div
+        aria-hidden="true"
+        style={{
+          position: 'absolute',
+          top: 0, right: 0, bottom: 0, left: 0,
+          pointerEvents: 'none',
+          zIndex: 0,
+          backgroundImage: "url('/nex-wallpaper-phone.png')",
+          backgroundSize: 'cover',
+          backgroundPosition: 'center',
+          backgroundRepeat: 'no-repeat',
+        }}
+      />
+      {/* Content layer sits on the bg image. `pb-20` leaves space for the
+          absolute-anchored StatusActionFooter (inside StatusHome) at the
+          overlay bottom so the container never slides under the + button. */}
+      <div className="relative flex-1 flex flex-col z-[1] pb-20">
       {/* Segmented progress bar — one segment per frame. The active segment
           fills based on the auto-advance timer; prior segments are full,
           later segments are empty. */}
-      <div className="px-3 pt-3 flex gap-1.5">
-        {frames.map((f, i) => (
+      <div className="px-3 pt-1 flex gap-1">
+        {effectiveFrames.map((f, i) => (
           <div key={f.id} className="flex-1 h-0.5 bg-white/25 rounded overflow-hidden">
             <div
               className="h-full bg-white"
@@ -781,25 +1026,57 @@ function StatusViewer({
         ))}
       </div>
 
-      {/* Header — avatar, name, "mock" tag, posted-ago, close. */}
-      <div className="px-4 pt-3 pb-2 flex items-center gap-3 text-white">
-        <Avatar name={owner.displayName} src={owner.profileImage} size={32} />
+      {/* Status header — matches the home-page header pattern. Avatar +
+          name + location (map-pin icon + country) in BLACK text so it
+          reads against the colored wallpaper. `pt-6` nudges the whole
+          header down past the phone earpiece / Dynamic Island area that
+          `env(safe-area-inset-top)` on the overlay root doesn't always
+          clear on non-notched devices. Owner directive 2026-12-20. */}
+      <div className="px-4 pt-6 pb-1 flex items-center gap-3 text-ink-900">
+        <span
+          className={
+            'relative inline-block rounded-xl ' +
+            (!effectiveOwner.hideOnline && ownerPresence === 'online' && !activeGroup
+              ? 'p-[2px] bg-emerald-500 rim-pulse'
+              : '')
+          }
+        >
+          <Avatar name={effectiveOwner.displayName} src={effectiveOwner.profileImage} size={44} />
+        </span>
         <div className="min-w-0 flex-1">
-          <div className="text-sm font-semibold truncate flex items-center gap-2">
-            <span className="truncate">{owner.displayName}</span>
-            <span className="text-[9px] uppercase tracking-wide bg-white/20 border border-white/30 rounded-full px-1.5 py-0.5">
-              mock
-            </span>
+          <div className="flex items-center gap-2">
+            <span className="font-semibold truncate">{effectiveOwner.displayName}</span>
+            {!activeGroup && (
+              <span className="text-[9px] uppercase tracking-wide bg-ink-900/10 border border-ink-900/20 text-ink-900 rounded-full px-1.5 py-0.5">
+                mock
+              </span>
+            )}
           </div>
-          <div className="text-[11px] text-white/70">
-            {frame.postedAgo} · {frame.expiresIn}
-          </div>
+          {effectiveOwner.country ? (
+            <div className="flex items-center gap-1 text-[11px] text-ink-900 mt-0.5">
+              <svg
+                width="11" height="11" viewBox="0 0 24 24"
+                fill="none" stroke="currentColor" strokeWidth="2"
+                strokeLinecap="round" strokeLinejoin="round"
+                aria-hidden="true"
+                className="flex-none"
+              >
+                <path d="M12 21s-7-6.5-7-12a7 7 0 1 1 14 0c0 5.5-7 12-7 12z" />
+                <circle cx="12" cy="9" r="2.5" />
+              </svg>
+              <span className="truncate">{countryName(effectiveOwner.country)}</span>
+            </div>
+          ) : (
+            <div className="text-[11px] text-ink-900/70 mt-0.5 truncate">
+              {frame.postedAgo}
+            </div>
+          )}
         </div>
         <button
           type="button"
           onClick={onClose}
           aria-label="Close status"
-          className="w-9 h-9 grid place-items-center rounded-full hover:bg-white/10"
+          className="w-9 h-9 grid place-items-center rounded-full text-ink-900 hover:bg-ink-900/10"
         >
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
             <line x1="6" y1="6" x2="18" y2="18" /><line x1="18" y1="6" x2="6" y2="18" />
@@ -807,10 +1084,36 @@ function StatusViewer({
         </button>
       </div>
 
-      {/* Frame body — centred text on a coloured gradient. Tap zones split
-          the frame left/right for prev/next. */}
-      <div className="flex-1 relative">
-        <div className={`absolute inset-0 ${frame.bgClass} flex items-center justify-center px-8 text-center`}>
+      {/* Updated Status contacts strip — owner directive 2026-12-20
+          (urgent correction). The contacts strip lives INSIDE the
+          existing Status overlay, directly under its header (avatar +
+          displayName + close). It is NOT a new destination tab, NOT in
+          the shared header. Tapping a contact tile opens the new
+          StatusViewer (chassis-contained via usePreviewMode). Tapping
+          the owner's self-tile plus opens StatusCreator. Both sheets
+          layer on top with z-50 / z-[60]. The mock owner-frames below
+          remain the fallback presentation of the owner's own history
+          (ALEX_MOCK_STATUSES). */}
+      <div className="shrink-0">
+        <StatusHome
+          onPlayGroup={(g) => {
+            setActiveGroup(g);
+            setIdx(0);
+          }}
+        />
+      </div>
+
+      {/* Status container — rounded box matching the home-page chat
+          container (rounded-xl2, ring-1, overflow-hidden). Starts under
+          the contacts strip and ends above the + button footer per owner
+          directive 2026-12-20. Only the frame body (gradient story +
+          tap zones) plays inside this container; header, strip and
+          footer sit outside on the page background image. */}
+      <div className="flex-1 mx-3 relative rounded-xl2 overflow-hidden ring-1 ring-ink-200/60">
+        <div
+          className={`absolute inset-0 ${frame.backgroundColor ? '' : frame.bgClass} flex items-center justify-center px-8 text-center`}
+          style={frame.backgroundColor ? { backgroundColor: frame.backgroundColor } : undefined}
+        >
           <p className="text-white text-xl font-semibold leading-snug whitespace-pre-wrap max-w-sm">
             {frame.text}
           </p>
@@ -829,10 +1132,11 @@ function StatusViewer({
         />
       </div>
 
-      {/* Footer — flow hint. In the real feature this will become a reply
-          composer for the viewer and a "viewed by N" strip for the owner. */}
-      <div className="px-5 py-4 text-center text-white/70 text-xs">
-        {idx + 1} of {frames.length} · tap the right edge for next · press Esc to close
+      {/* Old flow-hint footer removed 2026-12-20 — the Status action
+          footer (StatusActionFooter inside StatusHome, absolute-anchored
+          to the bottom of this overlay) now owns the footer area with
+          the + add-status button on the left and viewer avatars + count
+          on the right. */}
       </div>
     </div>
   );
@@ -843,17 +1147,38 @@ function NavIcon({
   icon,
   active,
   onClick,
+  tabId,
+  controlsPanelId,
+  focusable,
 }: {
   label: string;
   icon: 'shop' | 'profile' | 'about' | 'location';
   active: boolean;
   onClick: () => void;
+  /** CU2 — stable DOM id so the tablist key handler can focus the right tab. */
+  tabId?: string;
+  /** CU2 — associates this tab with the destination body panel region. */
+  controlsPanelId?: string;
+  /** CU2 — roving tabindex: exactly one tab in the list has focusable=true. */
+  focusable?: boolean;
 }) {
+  const asTab = tabId != null;
   return (
     <button
+      id={tabId}
+      type="button"
       onClick={onClick}
       className="flex flex-col items-center gap-1.5 py-3 group"
-      aria-current={active ? 'page' : undefined}
+      {...(asTab
+        ? {
+            role: 'tab' as const,
+            'aria-selected': active,
+            'aria-controls': controlsPanelId,
+            tabIndex: focusable ? 0 : -1,
+          }
+        : {
+            'aria-current': active ? ('page' as const) : undefined,
+          })}
     >
       <span
         className={`w-12 h-12 grid place-items-center rounded-full text-white shadow-[0_4px_12px_rgba(255,114,0,0.35)] transition
@@ -1287,7 +1612,7 @@ function ChatView({
     return (
       <div className="p-6 text-sm text-ink-400">
         This is your own NEX destination. Share your link with people and messages will appear in your{' '}
-        <a href="/inbox" className="text-brand-500 underline">inbox</a>.
+        <Link href="/inbox" className="text-brand-500 underline">inbox</Link>.
       </div>
     );
   }
@@ -1468,7 +1793,7 @@ function ChatView({
         {visitor.state === 'guest' && (
           <>
             {' · '}
-            <a href="/claim" className="text-brand-500 underline">Claim my NEX ID</a>
+            <Link href="/claim" className="text-brand-500 underline">Claim my NEX ID</Link>
           </>
         )}
       </div>
@@ -1688,6 +2013,65 @@ function deliveryLabel(s: DeliveryState): string {
 }
 
 // ---------------------------------------------------------------------------
+// C5 (launch-readiness, 2026-12-20): safe URL linkify in chat messages.
+// Detects bare http(s) URLs in plain-text bodies and renders them as
+// anchors with rel="noopener noreferrer nofollow" + target="_blank".
+// Strict allow-list: only http:/https: protocols are linked. Anything
+// else (javascript:, data:, ftp:, mailto:, bare "www.*") stays as plain
+// text so a hostile sender cannot craft a clickable javascript: URL.
+// Trailing punctuation is stripped from the match so "visit http://x.y."
+// yields a link on "http://x.y" and keeps the "." as text. React
+// escapes all string children, so the text halves are XSS-safe by
+// construction; only the href goes through URL() to validate protocol.
+// ---------------------------------------------------------------------------
+const URL_REGEX = /\bhttps?:\/\/[^\s<>"'`]+/gi;
+const TRAILING_PUNCT = /[.,;:!?)\]}>'"]+$/;
+
+function linkifyBody(body: string): React.ReactNode[] {
+  const out: React.ReactNode[] = [];
+  let lastIdx = 0;
+  let key = 0;
+  URL_REGEX.lastIndex = 0;
+  let m: RegExpExecArray | null;
+  while ((m = URL_REGEX.exec(body)) !== null) {
+    let raw = m[0];
+    let trailing = '';
+    const tp = raw.match(TRAILING_PUNCT);
+    if (tp) {
+      trailing = tp[0];
+      raw = raw.slice(0, raw.length - trailing.length);
+    }
+    if (raw.length === 0) continue;
+    let safeHref: string | null = null;
+    try {
+      const u = new URL(raw);
+      if (u.protocol === 'http:' || u.protocol === 'https:') {
+        safeHref = u.toString();
+      }
+    } catch {
+      safeHref = null;
+    }
+    if (safeHref == null) continue;
+    const start = m.index;
+    if (start > lastIdx) out.push(body.slice(lastIdx, start));
+    out.push(
+      <a
+        key={`lk-${key++}`}
+        href={safeHref}
+        target="_blank"
+        rel="noopener noreferrer nofollow"
+        className="underline break-all"
+      >
+        {raw}
+      </a>,
+    );
+    if (trailing) out.push(trailing);
+    lastIdx = start + m[0].length;
+  }
+  if (lastIdx < body.length) out.push(body.slice(lastIdx));
+  return out.length > 0 ? out : [body];
+}
+
 // MessageBubble — body renderer (name retained for backwards compatibility).
 //
 // Routes special-prefix message bodies to their structured renderers (photo,
@@ -1696,7 +2080,8 @@ function deliveryLabel(s: DeliveryState): string {
 // wraps content in a bubble — the surrounding `BubbleShell` row supplies
 // sender identity, timestamp, and dividers. Media appears directly in the
 // row, constrained to a reasonable width so it doesn't force horizontal
-// scroll on 360 / 390px mobile viewports.
+// scroll on 360 / 390px mobile viewports. URL linkification via linkifyBody
+// above preserves the Status-workstream XSS-safe anchor policy.
 // ---------------------------------------------------------------------------
 function MessageBubble({ mine, body, isLastOfGroup: _isLastOfGroup = true }: { mine: boolean; body: string; isLastOfGroup?: boolean }) {
   const photoPrefix = '[📷 photo]\n';
@@ -1725,7 +2110,7 @@ function MessageBubble({ mine, body, isLastOfGroup: _isLastOfGroup = true }: { m
   }
   return (
     <div className="whitespace-pre-wrap break-words">
-      {body}
+      {linkifyBody(body)}
     </div>
   );
 }
@@ -1873,11 +2258,11 @@ export function ConnectionRequestCard({ mine, body }: { mine: boolean; body: str
       {!mine && (
         <div className="px-3 pb-3 flex gap-2">
           {resolved === 'accepted' ? (
-            <div className="text-[12px] text-ok font-medium">You accepted — you're now contacts.</div>
+            <div className="text-[12px] text-ok font-medium">You accepted — you&apos;re now contacts.</div>
           ) : resolved === 'rejected' ? (
             <div className="text-[12px] text-ink-400">You declined this request.</div>
           ) : resolved === 'failed' ? (
-            <div className="text-[12px] text-off">Couldn't record your reply — try again from the Contacts drawer.</div>
+            <div className="text-[12px] text-off">Couldn&apos;t record your reply — try again from the Contacts drawer.</div>
           ) : (
             <>
               <button
@@ -2926,10 +3311,12 @@ function ProfileView({
   owner,
   isOwner,
   onUpdate,
+  ownerPresence,
 }: {
   owner: NexUser;
   isOwner: boolean;
   onUpdate: (next: NexUser) => void;
+  ownerPresence: 'online' | 'offline' | 'unknown';
 }) {
   const socials = owner.socials ?? null;
   const hasSocials = !!socials && (
@@ -2974,7 +3361,22 @@ function ProfileView({
           <EditPencilButton onClick={nameEdit.startEdit} label="Edit your name" />
         )}
         <div style={{ position: 'relative', zIndex: 1 }} className="flex-1 overflow-y-auto p-5 flex flex-col items-center text-center gap-3 justify-center">
-          <Avatar name={owner.displayName} src={owner.profileImage} size={112} rounded="xl2" />
+          {/*
+           * Online-presence green rim around the profile avatar. Mirrors
+           * the ChatView header pattern: only drawn when `hideOnline` is
+           * false AND presence is actively online. Uses the same pulse
+           * class and emerald token so the two surfaces stay in lock-step.
+           */}
+          <span
+            className={
+              'relative inline-block rounded-xl2 ' +
+              (!owner.hideOnline && ownerPresence === 'online'
+                ? 'p-[3px] bg-emerald-500 rim-pulse'
+                : '')
+            }
+          >
+            <Avatar name={owner.displayName} src={owner.profileImage} size={112} rounded="xl2" />
+          </span>
           <div>
             {nameEdit.editing ? (
               <div className="flex flex-col items-center gap-2">
@@ -3002,13 +3404,54 @@ function ProfileView({
               </div>
             )}
             {/*
-             * Owner directive 2026-12-19: NEX ID line, location/country
-             * line and about paragraph are no longer rendered at the top
-             * of the Profile view inside the chat container. The seed
-             * data on `owner` (nexId, slug, country, location, about) is
-             * preserved and continues to drive /me, the About tab and
-             * other surfaces — only this ProfileView header is trimmed.
+             * Owner directive 2026-12-20 (supersedes the 2026-12-19
+             * full trim): restore the address line on the Profile tab —
+             * name and address sit together above the social icons, as
+             * they did in the earlier design. The `about` paragraph
+             * stays OWNED by the About tab (never duplicated here) and
+             * the NEX ID stays reserved for /me — only the city+region
+             * line is re-introduced here.
              */}
+            {owner.location?.enabled && (owner.location.city || owner.location.region) && (
+              <div className="mt-1 text-sm text-ink-500">
+                {owner.location.city}
+                {owner.location.city && owner.location.region ? ', ' : ''}
+                {owner.location.region}
+              </div>
+            )}
+            {/*
+             * Short tagline — one line below the address. Distinct from
+             * the longer About paragraph (which stays on the About tab);
+             * this is the 60-char headline visitors see at a glance.
+             * Rendered only when the owner has set one.
+             */}
+            {owner.tagline && (
+              <div className="mt-2 text-sm text-ink-600 italic max-w-[16rem] mx-auto">
+                {owner.tagline}
+              </div>
+            )}
+            {/*
+             * Occupation line — job title, studio name or "role at
+             * company" concatenation. Preceded by an inline briefcase
+             * icon so it reads as a formal "works at / occupation" row
+             * rather than a second tagline. Rendered only when set.
+             */}
+            {owner.occupation && (
+              <div className="mt-1 inline-flex items-center justify-center gap-1.5 text-sm text-ink-600 max-w-[16rem] mx-auto">
+                <svg
+                  width="14" height="14" viewBox="0 0 24 24"
+                  fill="none" stroke="currentColor" strokeWidth="2"
+                  strokeLinecap="round" strokeLinejoin="round"
+                  aria-hidden="true"
+                  className="shrink-0 text-ink-400"
+                >
+                  <rect x="2" y="7" width="20" height="14" rx="2" />
+                  <path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+                  <path d="M2 13h20" />
+                </svg>
+                <span className="truncate">{owner.occupation}</span>
+              </div>
+            )}
           </div>
           {hasSocials && <SocialIconRow socials={socials!} displayName={owner.displayName} />}
         </div>
@@ -3157,6 +3600,23 @@ function AboutView({
           <EditPencilButton onClick={aboutEdit.startEdit} label="Edit about" />
         )}
         <div style={{ position: 'relative', zIndex: 1 }} className="flex-1 overflow-y-auto p-5 flex flex-col items-center text-center gap-3 justify-center">
+          {/*
+           * Optional user-uploaded wordmark/logo, rendered above the
+           * heading. Only when `owner.wordmark` is set — if the user
+           * hasn't added a mark, the About tab shows only the heading
+           * and copy (never an empty placeholder). Capped height so a
+           * wide logo stays proportionate; width constrained so a very
+           * tall logo doesn't dominate the card.
+           */}
+          {owner.wordmark && (
+            <img
+              src={owner.wordmark}
+              alt={`${owner.displayName} wordmark`}
+              className="max-h-16 w-auto max-w-[220px] object-contain"
+              loading="lazy"
+              decoding="async"
+            />
+          )}
           <h2 className="text-lg font-semibold">About {owner.displayName}</h2>
           {aboutEdit.editing ? (
             <div className="w-full max-w-xs flex flex-col items-center gap-2">
@@ -3228,6 +3688,10 @@ function LocationView({
         city: v.city.trim() === '' ? null : v.city.trim(),
         region: v.region.trim() === '' ? null : v.region.trim(),
         enabled: v.enabled,
+        // Preserve existing city-centre coords. The inline editor only
+        // mutates text + enabled flag — coords are owned by a separate
+        // (future) opt-in flow, so they must not be wiped on save.
+        coords: owner.location?.coords ?? null,
       };
       return patchProfile({ location: next });
     },
@@ -3241,6 +3705,20 @@ function LocationView({
   const directionsQuery = [city, region].filter((p) => p.trim() !== '').join(', ').trim();
   const showDirections = enabled && directionsQuery !== '';
   const directionsHref = `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(directionsQuery)}`;
+
+  // OpenStreetMap mini-embed. Uses the public export/embed endpoint —
+  // no API key, no npm package. City-centre coords only; we compute a
+  // ±0.015° bounding box so the view opens at city-neighbourhood zoom
+  // rather than street-level, matching the honesty rule that NEX only
+  // ever shows the city the user typed.
+  const coords = owner.location?.coords ?? null;
+  const showMap = enabled && coords !== null;
+  const mapBbox = coords
+    ? `${coords.lng - 0.015},${coords.lat - 0.0075},${coords.lng + 0.015},${coords.lat + 0.0075}`
+    : '';
+  const mapSrc = coords
+    ? `https://www.openstreetmap.org/export/embed.html?bbox=${mapBbox}&layer=mapnik&marker=${coords.lat},${coords.lng}`
+    : '';
   return (
     <div className="flex-1 flex flex-col p-3 gap-3">
       <div className="relative flex-1 flex flex-col rounded-xl2 bg-ink-50 min-h-[55vh] overflow-hidden">
@@ -3351,6 +3829,23 @@ function LocationView({
                     Get directions
                   </a>
                 )
+              )}
+              {showMap && (
+                <div className="w-full max-w-xs rounded-xl overflow-hidden border border-ink-200 bg-white">
+                  <iframe
+                    title={`Map of ${city || 'location'}`}
+                    src={mapSrc}
+                    width="100%"
+                    height={160}
+                    style={{ border: 0, display: 'block' }}
+                    loading="lazy"
+                    referrerPolicy="no-referrer"
+                    aria-label={`City-level map showing ${directionsQuery || 'location'}`}
+                  />
+                  <div className="px-2 py-1 text-[10px] text-ink-400 text-right bg-ink-50/70">
+                    © OpenStreetMap contributors
+                  </div>
+                </div>
               )}
               <div className="text-xs text-ink-400 max-w-xs">
                 Shared voluntarily by the account owner. No live or private address.

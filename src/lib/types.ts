@@ -35,7 +35,48 @@ export interface NexUser {
   profileImage: string | null;
   about: string | null;
   /** Owner must enable location; never automatic. */
-  location: { city?: string; region?: string; enabled: boolean } | null;
+  location: {
+    city?: string;
+    region?: string;
+    enabled: boolean;
+    /**
+     * Optional city-centre coordinates. Added 2026-12-20 to power the
+     * OpenStreetMap mini-embed under the Location tab. City granularity
+     * ONLY — do not store street-level precision without an explicit
+     * user opt-in (same spirit as `phone` being deliberately coarse).
+     * Missing = no map rendered; the text block stands alone.
+     */
+    coords?: { lat: number; lng: number } | null;
+  } | null;
+  /**
+   * Optional brand wordmark/logo — a small horizontal image rendered
+   * above the About paragraphs on the user's Personal destination.
+   * Only makers / shop owners who HAVE a mark will set this. When null
+   * or absent the About tab shows only paragraphs — never an empty
+   * placeholder. Stored as a URL or data: URI; the uploader (future
+   * work) should enforce a minimum width and prefer transparent PNG
+   * or SVG so the mark reads cleanly against the card background.
+   */
+  wordmark?: string | null;
+  /**
+   * Short profile tagline — one line, distinct from the longer `about`
+   * paragraph. Rendered on the Profile tab under the address line so
+   * visitors see "who this person is" at a glance without jumping to
+   * the About tab. Null/absent → the tagline line is not rendered.
+   * Soft cap: keep under ~60 chars; the UI truncates visually anyway.
+   */
+  tagline?: string | null;
+  /**
+   * Occupation line shown on the Profile tab — the user's job title,
+   * studio/workshop name, or a short "role at company" concatenation.
+   * Deliberately generic so the field can carry whichever one the
+   * user considers most representative (e.g. "Ceramicist", "Davies
+   * Ceramics Studio", or "Senior designer at Acme"). Freeform string,
+   * soft cap ~60 chars. Null / absent → the row is not rendered.
+   * Preceded in the UI by a small briefcase icon to distinguish it
+   * from the address line above and the tagline below.
+   */
+  occupation?: string | null;
   /** Hidden online status. */
   hideOnline: boolean;
   createdAt: string;
@@ -354,6 +395,15 @@ export interface Message {
   body: string;
   createdAt: string;
   readAt?: string | null;
+  /**
+   * When present, this message is a reply addressed to a specific Status
+   * item the recipient owns. The viewer surfaces a small quoted-context
+   * header ("Re: your status at HH:MM") so the status owner can tell
+   * which post the reply refers to. Added for NEX Status 2026-12-20 per
+   * Section-10 D15 of the approved assessment — the field is nullable and
+   * absent on every message written before Status shipped.
+   */
+  replyToStatusId?: string | null;
 }
 
 /** A device/session binding — never trust a public id. */
@@ -362,4 +412,157 @@ export interface Session {
   userId: string;
   createdAt: string;
   lastSeenAt: string;
+}
+
+// ---------------------------------------------------------------------------
+// NEX Status
+//
+// A short-lived first-class post with per-item 24h expiry, audience-scoped
+// access, owner-only viewer list, optional contact mentions, and optional
+// owner-approved contributions. Media handling is a Batch-8 concern (gated
+// on the Supabase/storage decision in `src/lib/data/store.ts:4-10`); for
+// this batch the media payload is described structurally but content lives
+// in whatever destination the storage-boundary policy already accepts.
+//
+// Owner-approval items still pending (Section 10 of the 2026-12-20
+// assessment): D1 audience mutability after publish, D2 mention removal
+// after publish, D13 reaction model. Those feature paths are isolated so
+// the rest of Status can ship.
+// ---------------------------------------------------------------------------
+
+/** Owner-chosen visibility. No `public`/`followers` mode — directive is
+ *  explicit about the three options. */
+export type StatusAudience =
+  | 'private'   // owner only — useful for drafts and self-notes
+  | 'contacts'  // every accepted contact
+  | 'selected'; // subset of contacts explicitly listed in `audienceUserIds`
+
+export type StatusMediaKind = 'image' | 'video' | 'text';
+
+/**
+ * Structural media descriptor. For `text` kind the `src` is null and the
+ * caption/background colour carry the content. For `image`/`video` the
+ * `src` is a store-local reference today and will become a signed-URL
+ * key when Supabase Storage lands (Batch 8). We keep `width`/`height`
+ * on every media item because the viewer sizes the chassis from them
+ * before the asset loads to avoid layout shift.
+ */
+export interface StatusMedia {
+  kind: StatusMediaKind;
+  /** Null for `text` kind. Opaque identifier otherwise. */
+  src: string | null;
+  mimeType: string | null;
+  width: number | null;
+  height: number | null;
+  /** Duration in milliseconds for video; null otherwise. */
+  durationMs: number | null;
+  /** Dominant background used by the text kind and by the chassis
+   *  placeholder before image/video decode. Hex string. */
+  backgroundColor: string | null;
+}
+
+/**
+ * A single text/sticker/image overlay anchored on top of the base media.
+ * Position is normalised 0-1 relative to media dimensions so the viewer
+ * renders consistently across viewports. Rotation is in degrees, scale
+ * is a multiplier. `href` makes the overlay clickable — null means
+ * inert. The editor caps `href` to the social/media allowlist before
+ * writing; the server re-checks on POST.
+ */
+export interface StatusOverlay {
+  id: string;
+  kind: 'text' | 'sticker' | 'image';
+  /** For `text`: the rendered string (<=140 chars). For `sticker`/`image`:
+   *  null. */
+  text: string | null;
+  /** For `sticker`/`image`: store key. For `text`: null. */
+  src: string | null;
+  /** Normalised position/scale/rotation. */
+  x: number;         // 0..1
+  y: number;         // 0..1
+  scale: number;     // >0
+  rotationDeg: number;
+  /** z-order; higher draws on top. */
+  layer: number;
+  /** Text styling fields; ignored for non-text overlays. */
+  fontFamily: string | null;
+  fontSizePx: number | null;
+  color: string | null;
+  backgroundColor: string | null;
+  /** Clickable link; must pass the social/media allowlist on write. */
+  href: string | null;
+}
+
+export type StatusLifecycle = 'draft' | 'published' | 'expired' | 'deleted';
+
+export type ContributionPolicy = 'nobody' | 'contacts' | 'selected';
+
+export type MentionPolicy = 'nobody' | 'contacts' | 'everybody';
+
+/** A single Status item. Contributions are modelled as their own row with
+ *  `contributorUserId` set and `parentStatusId` pointing at the Status
+ *  they attach to — this keeps the home-strip separation "own vs
+ *  contributed" honest (directive 2.H). */
+export interface Status {
+  id: string;
+  /** Status owner. For contributions this is still the owner — see
+   *  `contributorUserId` for the author. */
+  ownerUserId: string;
+  /** Null for own-status. Set for contributed status rows. */
+  contributorUserId: string | null;
+  /** Null for a top-level status. Set for contributions attaching to
+   *  another status; never set for own-feed items. */
+  parentStatusId: string | null;
+  lifecycle: StatusLifecycle;
+  audience: StatusAudience;
+  /** When audience=='selected', the whitelist of allowed viewer userIds.
+   *  Empty when audience is 'private' or 'contacts'. */
+  audienceUserIds: string[];
+  media: StatusMedia;
+  /** Optional caption shown underneath media; separate from overlays. */
+  caption: string | null;
+  overlays: StatusOverlay[];
+  /** External link attached to the whole Status (click-through in viewer).
+   *  Must be on the social/media allowlist; null otherwise. */
+  link: string | null;
+  /** Contribution policy for THIS status — owner may enable/disable
+   *  on a per-status basis (directive 2.H). */
+  contributionPolicy: ContributionPolicy;
+  /** When `contributionPolicy==='selected'`, the whitelist of allowed
+   *  contributor userIds. */
+  contributionAllowlist: string[];
+  /** Count maintained by the store; owner-only reads bypass the audience
+   *  check. Contributor identity lives in StatusView rows, this is a
+   *  convenience counter. */
+  viewerCount: number;
+  createdAt: string;
+  publishedAt: string | null;
+  /** Exactly 24h after createdAt per directive. Server authoritative. */
+  expiresAt: string;
+  /** Null until the sweep or a delete handler marks it. */
+  deletedAt: string | null;
+}
+
+/** One view by one viewer on one status. One row per viewer per status —
+ *  subsequent views update `lastViewedAt`, they do NOT append. */
+export interface StatusView {
+  id: string;
+  statusId: string;
+  viewerUserId: string;
+  /** `guest` when the viewer is unclaimed — Section 10 D14 resolved to
+   *  include guests in the viewer list with a `NG-XXXX` label. */
+  viewerState: IdentityState;
+  firstViewedAt: string;
+  lastViewedAt: string;
+}
+
+/** A user tagged in a status caption/overlay. One row per mention. */
+export interface StatusMention {
+  id: string;
+  statusId: string;
+  mentionedUserId: string;
+  /** The user who authored the mention — usually the status owner but
+   *  for contributions this is the contributor. */
+  byUserId: string;
+  createdAt: string;
 }

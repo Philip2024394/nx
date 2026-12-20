@@ -14,12 +14,13 @@
  * text, so there is a single source of truth for the Terms.
  */
 import React from 'react';
+import Link from 'next/link';
 
 export default function TermsContent() {
   return (
     <>
       <nav className="text-xs text-ink-400">
-        <a href="/" className="hover:underline">Home</a>
+        <Link href="/" className="hover:underline">Home</Link>
         <span className="mx-1">/</span>
         <span>Terms of Service</span>
       </nav>
@@ -417,7 +418,7 @@ export default function TermsContent() {
           If any provision of these Terms is found unenforceable, the remaining provisions will
           continue to apply to the extent permitted by law. Failure to enforce a provision does not
           constitute a waiver of that provision. These Terms, together with applicable
-          service-specific terms and the <a className="underline hover:no-underline" href="/privacy">NEX Privacy Policy</a>, form the
+          service-specific terms and the <Link className="underline hover:no-underline" href="/privacy">NEX Privacy Policy</Link>, form the
           agreement governing your use of the Services.
         </P>
       </Section>
@@ -434,7 +435,7 @@ export default function TermsContent() {
       </Section>
 
       <p className="mt-10 text-xs text-ink-400">
-        See also: <a className="underline hover:no-underline" href="/privacy">Privacy Policy</a>
+        See also: <Link className="underline hover:no-underline" href="/privacy">Privacy Policy</Link>
       </p>
     </>
   );

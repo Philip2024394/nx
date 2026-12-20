@@ -69,6 +69,18 @@ const Body = z.object({
       city: z.union([z.string().max(80), z.null()]).optional(),
       region: z.union([z.string().max(80), z.null()]).optional(),
       enabled: z.boolean(),
+      // Optional city-centre coords. Latitude bound to [-90, 90] and
+      // longitude to [-180, 180]. Added 2026-12-20 so the inline
+      // editor can round-trip without wiping a wordmark / map pin
+      // already present on the record. Not user-editable through
+      // this endpoint yet — passing it through unchanged is enough.
+      coords: z.union([
+        z.object({
+          lat: z.number().min(-90).max(90),
+          lng: z.number().min(-180).max(180),
+        }),
+        z.null(),
+      ]).optional(),
     }),
     z.null(),
   ]).optional(),
@@ -172,6 +184,10 @@ export async function PATCH(req: Request) {
                 ? undefined
                 : (patch.location.region.trim() === '' ? undefined : patch.location.region.trim()),
           enabled: patch.location.enabled,
+          coords:
+            patch.location.coords === undefined
+              ? undefined
+              : patch.location.coords,
         };
 
   const next = await updateProfile(me.id, {

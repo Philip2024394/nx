@@ -33,7 +33,7 @@ export default async function MePage() {
                     {plan.priceMinor === null ? 'Five free published products' : `£${(plan.priceMinor/100).toFixed(2)} / month · publish beyond 5 products`}
                   </div>
                 </div>
-                {plan.id === 'free' && <a href="/plans" className="text-brand-500 text-sm font-medium">Upgrade</a>}
+                {plan.id === 'free' && <Link href="/plans" className="text-brand-500 text-sm font-medium">Upgrade</Link>}
               </div>
             </div>
           </section>

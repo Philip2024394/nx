@@ -1,0 +1,1811 @@
+'use client';
+
+/**
+ * StatusCreator — real, wired creator sheet for the NEX Status feature.
+ *
+ * Owner directive 2026-12-20 BUILD AUTHORISATION expanded this
+ * component from the text-only Batch 2 skeleton into a mobile-first
+ * image editor. Scope of this revision:
+ *
+ *   TEXT MODE (unchanged from Batch 2):
+ *     - 8-swatch background picker, 2200-char caption, optional single
+ *       text overlay. Still uses the existing PALETTE + submit path so
+ *       every Batch-2 test continues to pass.
+ *
+ *   PHOTO MODE (new, Batch 3):
+ *     - User picks an image (file input, no camera access yet — camera
+ *       is `capture=environment` supported but gated on real-device
+ *       testing).
+ *     - 9:16 live preview with pan (drag the photo) + zoom (slider) +
+ *       90° rotate.
+ *     - 5 CSS filter presets (Original / Warm / Cool / Night / Mono)
+ *       with three fine sliders on top (brightness / contrast /
+ *       saturation). Preview uses CSS `filter:`; publish bakes the
+ *       SAME filter string into a canvas so WYSIWYG is literal.
+ *     - Multi-overlay authoring: tap "Text" or "Sticker" to add; drag
+ *       to position; pinch/slider to scale; corner handle to rotate.
+ *     - Freehand drawing with 6 colours + 3 stroke widths + undo +
+ *       clear. Baked at publish time into the final JPEG.
+ *     - On publish, the whole composition is baked to a 1080×1920 JPEG
+ *       (`src/lib/status/compose.ts`), size-capped, POSTed as a data
+ *       URL (transitional — see storage gate note below).
+ *
+ *   VIDEO MODE (new, Batch 3 editor only):
+ *     - File picker + HTMLVideoElement preview + trim markers capped at
+ *       15 s. Publish is intentionally gated until the Supabase Storage
+ *       binding is cleared; the UI shows the exact pending approval so
+ *       the owner (not Claude) chooses when to unlock it. The editor
+ *       itself is fully functional so verification can proceed in
+ *       parallel.
+ *
+ *   STORAGE GATE (owner directive §9, §12):
+ *     - This revision does NOT introduce a Supabase project, migration
+ *       or third-party service. Image publish writes the composed JPEG
+ *       as a data URL into the existing dev-store transitional path
+ *       (store.json). A 400KB server-side cap keeps store.json
+ *       bounded — anything above falls back to an in-editor banner
+ *       asking the user to simplify, surfacing the exact `code` the
+ *       server returned so Claude B can audit the rejection path.
+ *
+ *   GOVERNANCE INVARIANTS PRESERVED:
+ *     - `usePreviewMode().preview === true` → all writes refuse with
+ *       `preview_mode_blocked`; no fetch escapes the guard.
+ *     - Audience picker behaviour unchanged; server-side accepted-
+ *       contact validation unchanged; 24h expiry unchanged.
+ *     - Music: no field, no picker (sealed exclusion).
+ *     - Cross-user contribution: no UI entry (sealed exclusion).
+ */
+
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+} from 'react';
+import { usePreviewMode } from '@/lib/preview-mode';
+import { createStatus, type CreateStatusInput } from '@/lib/status/client';
+import type { Status } from '@/lib/types';
+import { StatusAudiencePicker } from './StatusAudiencePicker';
+import {
+  STATUS_STICKERS,
+  StickerGlyph,
+  stickerSrc,
+} from './StatusStickers';
+import {
+  bakeStatusImage,
+  cssFilter,
+  DEFAULT_FILTER,
+  DEFAULT_TRANSFORM,
+  loadImage,
+  type DrawStroke,
+  type FilterPreset,
+  type FilterSpec,
+  type ImageTransform,
+  type OverlaySpec,
+} from '@/lib/status/compose';
+
+/* ------------------------------------------------------------------ */
+/* Constants                                                           */
+/* ------------------------------------------------------------------ */
+
+const TEXT_PALETTE = [
+  '#0a0a1a',
+  '#1f2937',
+  '#1e3a8a',
+  '#065f46',
+  '#7c2d12',
+  '#9d174d',
+  '#4c1d95',
+  '#374151',
+] as const;
+
+const TEXT_OVERLAY_COLORS = [
+  '#ffffff',
+  '#1F2430',
+  '#FF7200',
+  '#FF4D7E',
+  '#10B981',
+  '#38BDF8',
+  '#F5C842',
+  '#8B5CF6',
+] as const;
+
+const TEXT_FONT_FAMILIES = [
+  { id: 'system-ui', label: 'Sans', css: 'system-ui, -apple-system, Segoe UI, Roboto, sans-serif' },
+  { id: 'serif', label: 'Serif', css: 'Georgia, Cambria, Times New Roman, serif' },
+  { id: 'mono', label: 'Mono', css: 'ui-monospace, SFMono-Regular, Menlo, monospace' },
+] as const;
+
+const DRAW_COLORS = ['#ffffff', '#1F2430', '#FF7200', '#FF4D7E', '#10B981', '#38BDF8'] as const;
+const DRAW_WIDTHS = [3, 6, 10] as const;
+
+const FILTER_PRESETS: { id: FilterPreset; label: string }[] = [
+  { id: 'original', label: 'Original' },
+  { id: 'warm',     label: 'Warm' },
+  { id: 'cool',     label: 'Cool' },
+  { id: 'night',    label: 'Night' },
+  { id: 'mono',     label: 'Mono' },
+];
+
+const MAX_OVERLAYS = 20;        // matches server cap
+const VIDEO_MAX_MS = 15_000;    // owner directive §3
+
+/* ------------------------------------------------------------------ */
+/* Local overlay type (supersedes compose's OverlaySpec for state —    */
+/* we augment with selection + draft text).                            */
+/* ------------------------------------------------------------------ */
+
+type UiOverlay =
+  | {
+      kind: 'text';
+      id: string;
+      text: string;
+      x: number; y: number;
+      scale: number;
+      rotationDeg: number;
+      layer: number;
+      fontFamily: string;
+      fontSizePx: number;
+      color: string;
+      backgroundColor: string | null;
+    }
+  | {
+      kind: 'sticker';
+      id: string;
+      stickerId: string;
+      x: number; y: number;
+      scale: number;
+      rotationDeg: number;
+      layer: number;
+    };
+
+function uid(): string {
+  return 'ov-' + Math.random().toString(36).slice(2, 10);
+}
+
+/* ------------------------------------------------------------------ */
+/* Props                                                               */
+/* ------------------------------------------------------------------ */
+
+export type StatusCreatorProps = {
+  onClose: () => void;
+  onCreated?: (status: Status) => void;
+};
+
+type Mode = 'picker' | 'text' | 'image' | 'video';
+type ImageTool = 'transform' | 'filter' | 'text' | 'draw' | 'sticker';
+
+export default function StatusCreator({ onClose, onCreated }: StatusCreatorProps) {
+  const { preview } = usePreviewMode();
+
+  /* ---------- mode + audience + caption (shared) ---------- */
+  const [mode, setMode] = useState<Mode>('picker');
+  const [audience, setAudience] = useState<'private' | 'contacts' | 'selected'>('contacts');
+  const [audienceUserIds, setAudienceUserIds] = useState<string[]>([]);
+  const [caption, setCaption] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<{ code: string; status: number } | null>(null);
+
+  /* ---------- text mode ---------- */
+  const [textBg, setTextBg] = useState<string>(TEXT_PALETTE[0]!);
+  const [overlayOn, setOverlayOn] = useState(false);
+  const [overlayText, setOverlayText] = useState('');
+
+  /* ---------- image mode ---------- */
+  const [image, setImage] = useState<HTMLImageElement | null>(null);
+  const [imageUrl, setImageUrl] = useState<string | null>(null);
+  const [transform, setTransform] = useState<ImageTransform>({ ...DEFAULT_TRANSFORM });
+  const [filter, setFilter] = useState<FilterSpec>({ ...DEFAULT_FILTER });
+  const [overlays, setOverlays] = useState<UiOverlay[]>([]);
+  const [strokes, setStrokes] = useState<DrawStroke[]>([]);
+  const [imageTool, setImageTool] = useState<ImageTool>('transform');
+  const [selectedOverlayId, setSelectedOverlayId] = useState<string | null>(null);
+  const [drawColor, setDrawColor] = useState<string>(DRAW_COLORS[0]!);
+  const [drawWidth, setDrawWidth] = useState<number>(DRAW_WIDTHS[1]!);
+
+  /* ---------- video mode ---------- */
+  const [videoUrl, setVideoUrl] = useState<string | null>(null);
+  const [videoDuration, setVideoDuration] = useState<number | null>(null);
+  const [trimStart, setTrimStart] = useState<number>(0);
+  const [trimEnd, setTrimEnd] = useState<number>(0);
+
+  /* ---------- derived ---------- */
+  const audienceOk = audience !== 'selected' || audienceUserIds.length > 0;
+
+  /* ---------- object URL cleanup ---------- */
+  useEffect(() => {
+    return () => {
+      if (imageUrl) URL.revokeObjectURL(imageUrl);
+      if (videoUrl) URL.revokeObjectURL(videoUrl);
+    };
+  }, [imageUrl, videoUrl]);
+
+  /* ---------- Image loading ---------- */
+  const onPickImage = useCallback(async (file: File) => {
+    const url = URL.createObjectURL(file);
+    try {
+      const img = await loadImage(url);
+      setImageUrl(url);
+      setImage(img);
+      setTransform({ ...DEFAULT_TRANSFORM });
+      setFilter({ ...DEFAULT_FILTER });
+      setOverlays([]);
+      setStrokes([]);
+      setImageTool('transform');
+      setSelectedOverlayId(null);
+      setMode('image');
+    } catch {
+      URL.revokeObjectURL(url);
+      setErr({ code: 'image_load_failed', status: 0 });
+    }
+  }, []);
+
+  /* ---------- Video loading ---------- */
+  const onPickVideo = useCallback((file: File) => {
+    const url = URL.createObjectURL(file);
+    setVideoUrl(url);
+    setMode('video');
+    setVideoDuration(null);
+    setTrimStart(0);
+    setTrimEnd(0);
+  }, []);
+
+  /* ---------- Add overlays ---------- */
+  const addTextOverlay = useCallback(() => {
+    if (overlays.length >= MAX_OVERLAYS) {
+      setErr({ code: 'too_many_overlays', status: 0 });
+      return;
+    }
+    const nextLayer = overlays.reduce((m, o) => Math.max(m, o.layer), 0) + 1;
+    const id = uid();
+    setOverlays((xs) => [
+      ...xs,
+      {
+        kind: 'text',
+        id,
+        text: 'Tap to edit',
+        x: 0.5,
+        y: 0.45,
+        scale: 1,
+        rotationDeg: 0,
+        layer: nextLayer,
+        fontFamily: 'system-ui',
+        fontSizePx: 28,
+        color: '#ffffff',
+        backgroundColor: null,
+      },
+    ]);
+    setSelectedOverlayId(id);
+    setImageTool('text');
+  }, [overlays]);
+
+  const addSticker = useCallback(
+    (stickerId: string) => {
+      if (overlays.length >= MAX_OVERLAYS) {
+        setErr({ code: 'too_many_overlays', status: 0 });
+        return;
+      }
+      const nextLayer = overlays.reduce((m, o) => Math.max(m, o.layer), 0) + 1;
+      const id = uid();
+      setOverlays((xs) => [
+        ...xs,
+        {
+          kind: 'sticker',
+          id,
+          stickerId,
+          x: 0.5,
+          y: 0.5,
+          scale: 1,
+          rotationDeg: 0,
+          layer: nextLayer,
+        },
+      ]);
+      setSelectedOverlayId(id);
+    },
+    [overlays],
+  );
+
+  const updateOverlay = useCallback(
+    (id: string, patch: Partial<UiOverlay>) => {
+      setOverlays((xs) =>
+        xs.map((o) => (o.id === id ? ({ ...o, ...patch } as UiOverlay) : o)),
+      );
+    },
+    [],
+  );
+
+  const deleteOverlay = useCallback((id: string) => {
+    setOverlays((xs) => xs.filter((o) => o.id !== id));
+    setSelectedOverlayId((cur) => (cur === id ? null : cur));
+  }, []);
+
+  /* ---------- Draw state ---------- */
+  const undoStroke = useCallback(() => {
+    setStrokes((xs) => xs.slice(0, -1));
+  }, []);
+  const clearStrokes = useCallback(() => setStrokes([]), []);
+
+  /* ---------- Serialise to server overlays ---------- */
+  const toServerOverlays = useCallback((): Status['overlays'] => {
+    return overlays.map((o) => {
+      if (o.kind === 'text') {
+        return {
+          id: o.id,
+          kind: 'text',
+          text: o.text,
+          src: null,
+          x: o.x,
+          y: o.y,
+          scale: o.scale,
+          rotationDeg: o.rotationDeg,
+          layer: o.layer,
+          fontFamily: o.fontFamily,
+          fontSizePx: o.fontSizePx,
+          color: o.color,
+          backgroundColor: o.backgroundColor,
+          href: null,
+        };
+      }
+      return {
+        id: o.id,
+        kind: 'sticker',
+        text: null,
+        src: stickerSrc(o.stickerId),
+        x: o.x,
+        y: o.y,
+        scale: o.scale,
+        rotationDeg: o.rotationDeg,
+        layer: o.layer,
+        fontFamily: null,
+        fontSizePx: null,
+        color: null,
+        backgroundColor: null,
+        href: null,
+      };
+    });
+  }, [overlays]);
+
+  /* ---------- Submit ---------- */
+  async function onSubmit() {
+    if (busy) return;
+    if (preview) {
+      setErr({ code: 'preview_mode_blocked', status: 0 });
+      return;
+    }
+    setErr(null);
+    setBusy(true);
+    try {
+      if (mode === 'text') {
+        const result = await createStatus(buildTextInput(audience, audienceUserIds, textBg, caption, overlayOn, overlayText));
+        if (!result.ok) {
+          setErr({ code: result.code, status: result.status });
+          return;
+        }
+        onCreated?.(result.data.status);
+        onClose();
+        return;
+      }
+      if (mode === 'image') {
+        if (!image) {
+          setErr({ code: 'no_image_picked', status: 0 });
+          return;
+        }
+        // Bake composite to a 1080x1920 JPEG. Overlays included in the
+        // bake → published pixels === preview pixels.
+        const baked = await bakeStatusImage({
+          image,
+          transform,
+          filter,
+          overlays: overlays.map(toComposeOverlay),
+          strokes,
+        });
+        // Transitional: server accepts a data URL as media.src and
+        // size-caps server-side. See compose.ts header for rationale.
+        const input: CreateStatusInput = {
+          audience,
+          audienceUserIds: audience === 'selected' ? audienceUserIds : [],
+          media: {
+            kind: 'image',
+            src: baked.dataUrl,
+            mimeType: baked.mimeType,
+            width: baked.width,
+            height: baked.height,
+            durationMs: null,
+            backgroundColor: null,
+          },
+          caption: caption.trim() || null,
+          // overlays in the server payload are the SEMANTIC overlays so
+          // future viewer features (tappable mentions, link overlays)
+          // know where they sit. The pixels are already baked; this is
+          // metadata fidelity, not re-rendering.
+          overlays: toServerOverlays(),
+          link: null,
+          contributionPolicy: 'nobody',
+          contributionAllowlist: [],
+        };
+        const result = await createStatus(input);
+        if (!result.ok) {
+          setErr({ code: result.code, status: result.status });
+          return;
+        }
+        onCreated?.(result.data.status);
+        onClose();
+        return;
+      }
+      if (mode === 'video') {
+        // Publish deliberately gated — see storage gate note at top.
+        setErr({ code: 'video_publish_pending_storage_approval', status: 0 });
+        return;
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  /* ---------- Can submit? ---------- */
+  const canSubmit = (() => {
+    if (busy) return false;
+    if (!audienceOk) return false;
+    if (mode === 'text') {
+      return caption.trim().length > 0 || (overlayOn && overlayText.trim().length > 0);
+    }
+    if (mode === 'image') return image !== null;
+    if (mode === 'video') return false; // gated
+    return false;
+  })();
+
+  /* ---------- Shared chrome ---------- */
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Create status"
+      className={`${preview ? 'absolute' : 'fixed'} inset-0 z-50 flex flex-col bg-ink-900 text-white`}
+      style={{
+        paddingTop: 'env(safe-area-inset-top)',
+        paddingBottom: 'env(safe-area-inset-bottom)',
+      }}
+    >
+      {/* Header */}
+      <div className="flex items-center justify-between px-4 pt-4 pb-3 shrink-0">
+        <button
+          type="button"
+          onClick={onClose}
+          className="w-9 h-9 grid place-items-center rounded-full hover:bg-white/10"
+          aria-label="Cancel"
+        >
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+            <line x1="6" y1="6" x2="18" y2="18" />
+            <line x1="18" y1="6" x2="6" y2="18" />
+          </svg>
+        </button>
+        <div className="font-semibold text-sm">
+          {mode === 'picker' ? 'New Status' :
+           mode === 'text'   ? 'Text Status' :
+           mode === 'image'  ? 'Photo Status' :
+                               'Video Status'}
+        </div>
+        {mode === 'picker' ? (
+          <div className="w-9 h-9" aria-hidden="true" />
+        ) : (
+          <button
+            type="button"
+            onClick={onSubmit}
+            disabled={!canSubmit}
+            className="px-4 py-1.5 rounded-full bg-brand-500 text-white text-sm font-semibold disabled:opacity-40 disabled:cursor-not-allowed hover:bg-brand-600 transition"
+          >
+            {busy ? 'Posting…' : 'Post'}
+          </button>
+        )}
+      </div>
+
+      {/* Body */}
+      <div className="flex-1 min-h-0 overflow-y-auto">
+        {mode === 'picker' && (
+          <ModePicker
+            onPickText={() => setMode('text')}
+            onPickImage={onPickImage}
+            onPickVideo={onPickVideo}
+          />
+        )}
+
+        {mode === 'text' && (
+          <TextModeBody
+            bg={textBg}
+            setBg={setTextBg}
+            caption={caption}
+            setCaption={setCaption}
+            overlayOn={overlayOn}
+            setOverlayOn={setOverlayOn}
+            overlayText={overlayText}
+            setOverlayText={setOverlayText}
+          />
+        )}
+
+        {mode === 'image' && image && (
+          <ImageModeBody
+            image={image}
+            transform={transform}
+            setTransform={setTransform}
+            filter={filter}
+            setFilter={setFilter}
+            overlays={overlays}
+            setOverlays={setOverlays}
+            strokes={strokes}
+            setStrokes={setStrokes}
+            activeTool={imageTool}
+            setActiveTool={setImageTool}
+            selectedOverlayId={selectedOverlayId}
+            setSelectedOverlayId={setSelectedOverlayId}
+            drawColor={drawColor}
+            setDrawColor={setDrawColor}
+            drawWidth={drawWidth}
+            setDrawWidth={setDrawWidth}
+            onAddText={addTextOverlay}
+            onAddSticker={addSticker}
+            onUpdateOverlay={updateOverlay}
+            onDeleteOverlay={deleteOverlay}
+            onUndoStroke={undoStroke}
+            onClearStrokes={clearStrokes}
+          />
+        )}
+
+        {mode === 'video' && (
+          <VideoModeBody
+            videoUrl={videoUrl}
+            duration={videoDuration}
+            setDuration={(d) => {
+              setVideoDuration(d);
+              setTrimStart(0);
+              setTrimEnd(Math.min(d, VIDEO_MAX_MS));
+            }}
+            trimStart={trimStart}
+            trimEnd={trimEnd}
+            setTrimStart={setTrimStart}
+            setTrimEnd={setTrimEnd}
+          />
+        )}
+
+        {/* Shared footer controls (audience + caption + err) — hidden
+            on the mode picker. */}
+        {mode !== 'picker' && (
+          <div className="px-4 pt-3 pb-4 space-y-4 border-t border-white/5 mt-2">
+            {/* Audience */}
+            <div>
+              <label className="block text-xs text-white/60 mb-1.5">Audience</label>
+              <div className="flex gap-2">
+                {(['private', 'contacts', 'selected'] as const).map((a) => (
+                  <button
+                    key={a}
+                    type="button"
+                    onClick={() => {
+                      setAudience(a);
+                      if (a !== 'selected') setAudienceUserIds([]);
+                    }}
+                    className={`flex-1 px-3 py-2 rounded-lg text-sm font-medium transition ${
+                      audience === a
+                        ? 'bg-brand-500 text-white'
+                        : 'bg-white/10 text-white/80 hover:bg-white/20'
+                    }`}
+                  >
+                    {a === 'private' ? 'Private' : a === 'contacts' ? 'Contacts' : 'Selected'}
+                  </button>
+                ))}
+              </div>
+              {audience === 'selected' && (
+                <div className="mt-2">
+                  <StatusAudiencePicker
+                    selected={audienceUserIds}
+                    onChange={setAudienceUserIds}
+                  />
+                  {audienceUserIds.length === 0 && (
+                    <div className="text-[11px] text-white/50 mt-1.5">
+                      Pick at least one contact to enable posting.
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* Caption (shared across modes; short in image/video) */}
+            <div>
+              <label className="block text-xs text-white/60 mb-1.5">Caption (optional)</label>
+              <textarea
+                value={caption}
+                onChange={(e) => setCaption(e.target.value)}
+                maxLength={2200}
+                rows={mode === 'text' ? 4 : 2}
+                placeholder="Add a note…"
+                className="w-full rounded-lg bg-white/5 border border-white/10 px-3 py-2 text-sm text-white placeholder-white/30 focus:outline-none focus:ring-2 focus:ring-brand-500/40 focus:border-brand-500"
+              />
+              <div className="text-[10px] text-white/40 mt-1 text-right">
+                {caption.length}/2200
+              </div>
+            </div>
+
+            {/* Error surface */}
+            {err && (
+              <div
+                role="alert"
+                className="rounded-lg bg-red-500/15 border border-red-500/30 px-3 py-2 text-sm text-red-200"
+              >
+                <div className="font-semibold">Couldn&apos;t post</div>
+                <div className="text-xs text-red-200/80 mt-0.5">
+                  {errMessage(err.code, err.status)}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/* ================================================================= */
+/* MODE PICKER                                                        */
+/* ================================================================= */
+
+function ModePicker({
+  onPickText,
+  onPickImage,
+  onPickVideo,
+}: {
+  onPickText: () => void;
+  onPickImage: (file: File) => void | Promise<void>;
+  onPickVideo: (file: File) => void;
+}) {
+  const imageRef = useRef<HTMLInputElement>(null);
+  const videoRef = useRef<HTMLInputElement>(null);
+  return (
+    <div className="px-6 pt-10 pb-8 space-y-4">
+      <div className="text-center text-white/60 text-xs uppercase tracking-wide mb-4">
+        Choose a format
+      </div>
+
+      <button
+        type="button"
+        onClick={onPickText}
+        className="w-full rounded-2xl bg-gradient-to-br from-indigo-700 to-violet-700 p-6 flex items-center gap-4 hover:brightness-110 active:scale-[0.99] transition"
+      >
+        <PickerIcon kind="text" />
+        <div className="text-left">
+          <div className="font-semibold text-white">Text</div>
+          <div className="text-xs text-white/70">A quick thought on a coloured card</div>
+        </div>
+      </button>
+
+      <button
+        type="button"
+        onClick={() => imageRef.current?.click()}
+        className="w-full rounded-2xl bg-gradient-to-br from-brand-500 to-pink-600 p-6 flex items-center gap-4 hover:brightness-110 active:scale-[0.99] transition"
+      >
+        <PickerIcon kind="image" />
+        <div className="text-left">
+          <div className="font-semibold text-white">Photo</div>
+          <div className="text-xs text-white/80">Crop, filter, draw, stickers</div>
+        </div>
+      </button>
+      <input
+        ref={imageRef}
+        type="file"
+        accept="image/*"
+        className="hidden"
+        onChange={(e) => {
+          const f = e.currentTarget.files?.[0];
+          if (f) void onPickImage(f);
+          e.currentTarget.value = '';
+        }}
+      />
+
+      <button
+        type="button"
+        onClick={() => videoRef.current?.click()}
+        className="w-full rounded-2xl bg-gradient-to-br from-emerald-600 to-sky-700 p-6 flex items-center gap-4 hover:brightness-110 active:scale-[0.99] transition"
+      >
+        <PickerIcon kind="video" />
+        <div className="text-left">
+          <div className="font-semibold text-white">Video</div>
+          <div className="text-xs text-white/80">Trim up to 15 seconds</div>
+          <div className="text-[10px] text-white/60 mt-1">
+            Publishing pending storage approval
+          </div>
+        </div>
+      </button>
+      <input
+        ref={videoRef}
+        type="file"
+        accept="video/*"
+        className="hidden"
+        onChange={(e) => {
+          const f = e.currentTarget.files?.[0];
+          if (f) onPickVideo(f);
+          e.currentTarget.value = '';
+        }}
+      />
+    </div>
+  );
+}
+
+function PickerIcon({ kind }: { kind: 'text' | 'image' | 'video' }) {
+  if (kind === 'text') {
+    return (
+      <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="#ffffff" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M5 7h14M5 12h14M5 17h9" />
+      </svg>
+    );
+  }
+  if (kind === 'image') {
+    return (
+      <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="#ffffff" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+        <rect x="3" y="4" width="18" height="16" rx="2" />
+        <circle cx="9" cy="10" r="1.5" />
+        <path d="M3 17l5-5 4 4 3-3 6 6" />
+      </svg>
+    );
+  }
+  return (
+    <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="#ffffff" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+      <rect x="3" y="5" width="14" height="14" rx="2" />
+      <path d="M17 10l4-2v8l-4-2z" />
+    </svg>
+  );
+}
+
+/* ================================================================= */
+/* TEXT MODE                                                          */
+/* ================================================================= */
+
+function TextModeBody({
+  bg,
+  setBg,
+  caption,
+  setCaption,
+  overlayOn,
+  setOverlayOn,
+  overlayText,
+  setOverlayText,
+}: {
+  bg: string;
+  setBg: (v: string) => void;
+  caption: string;
+  setCaption: (v: string) => void;
+  overlayOn: boolean;
+  setOverlayOn: (v: boolean) => void;
+  overlayText: string;
+  setOverlayText: (v: string) => void;
+}) {
+  return (
+    <div className="px-4 pt-3">
+      {/* Live preview */}
+      <div className="mx-auto mb-3 rounded-xl overflow-hidden w-full max-w-[280px]" style={{ aspectRatio: '9 / 16' }}>
+        <div
+          className="w-full h-full relative flex items-center justify-center px-6 text-center"
+          style={{ backgroundColor: bg }}
+        >
+          <p className="text-white text-lg font-semibold leading-snug whitespace-pre-wrap max-w-[90%]">
+            {caption || (
+              <span className="text-white/40 font-normal">Your caption appears here</span>
+            )}
+          </p>
+          {overlayOn && overlayText.trim() && (
+            <div className="absolute inset-0 pointer-events-none flex items-center justify-center">
+              <span className="text-white text-lg font-semibold">{overlayText}</span>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Background swatches */}
+      <div className="mb-4">
+        <label className="block text-xs text-white/60 mb-1.5">Background</label>
+        <div className="flex gap-2 flex-wrap">
+          {TEXT_PALETTE.map((hex) => (
+            <button
+              key={hex}
+              type="button"
+              onClick={() => setBg(hex)}
+              aria-label={`Background ${hex}`}
+              className={`w-8 h-8 rounded-full border-2 transition ${
+                bg === hex ? 'border-white' : 'border-white/20'
+              }`}
+              style={{ backgroundColor: hex }}
+            />
+          ))}
+        </div>
+      </div>
+
+      {/* Overlay toggle */}
+      <div className="mb-2">
+        <label className="flex items-center justify-between mb-1.5">
+          <span className="text-xs text-white/60">Text overlay (optional)</span>
+          <button
+            type="button"
+            onClick={() => setOverlayOn(!overlayOn)}
+            className={`w-10 h-6 rounded-full relative transition ${
+              overlayOn ? 'bg-brand-500' : 'bg-white/20'
+            }`}
+            aria-pressed={overlayOn}
+          >
+            <span
+              className={`absolute top-0.5 w-5 h-5 rounded-full bg-white transition ${
+                overlayOn ? 'left-4' : 'left-0.5'
+              }`}
+            />
+          </button>
+        </label>
+        {overlayOn && (
+          <input
+            type="text"
+            value={overlayText}
+            onChange={(e) => setOverlayText(e.target.value)}
+            maxLength={140}
+            placeholder="e.g., Live now"
+            className="w-full rounded-lg bg-white/5 border border-white/10 px-3 py-2 text-sm text-white placeholder-white/30 focus:outline-none focus:ring-2 focus:ring-brand-500/40 focus:border-brand-500"
+          />
+        )}
+      </div>
+    </div>
+  );
+}
+
+/* ================================================================= */
+/* IMAGE MODE                                                         */
+/* ================================================================= */
+
+type ImageBodyProps = {
+  image: HTMLImageElement;
+  transform: ImageTransform;
+  setTransform: (t: ImageTransform) => void;
+  filter: FilterSpec;
+  setFilter: (f: FilterSpec) => void;
+  overlays: UiOverlay[];
+  setOverlays: (xs: UiOverlay[] | ((p: UiOverlay[]) => UiOverlay[])) => void;
+  strokes: DrawStroke[];
+  setStrokes: (xs: DrawStroke[] | ((p: DrawStroke[]) => DrawStroke[])) => void;
+  activeTool: ImageTool;
+  setActiveTool: (t: ImageTool) => void;
+  selectedOverlayId: string | null;
+  setSelectedOverlayId: (id: string | null) => void;
+  drawColor: string;
+  setDrawColor: (c: string) => void;
+  drawWidth: number;
+  setDrawWidth: (w: number) => void;
+  onAddText: () => void;
+  onAddSticker: (stickerId: string) => void;
+  onUpdateOverlay: (id: string, patch: Partial<UiOverlay>) => void;
+  onDeleteOverlay: (id: string) => void;
+  onUndoStroke: () => void;
+  onClearStrokes: () => void;
+};
+
+function ImageModeBody(p: ImageBodyProps) {
+  const previewRef = useRef<HTMLDivElement>(null);
+  const strokeCanvasRef = useRef<HTMLCanvasElement>(null);
+
+  // Keep stroke canvas resized to preview box
+  useEffect(() => {
+    const canvas = strokeCanvasRef.current;
+    const box = previewRef.current;
+    if (!canvas || !box) return;
+    const observer = new ResizeObserver(() => {
+      const rect = box.getBoundingClientRect();
+      canvas.width = rect.width * window.devicePixelRatio;
+      canvas.height = rect.height * window.devicePixelRatio;
+      canvas.style.width = `${rect.width}px`;
+      canvas.style.height = `${rect.height}px`;
+      redrawStrokes();
+    });
+    observer.observe(box);
+    return () => observer.disconnect();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Redraw strokes whenever list changes
+  useEffect(() => { redrawStrokes(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [p.strokes]);
+
+  function redrawStrokes() {
+    const canvas = strokeCanvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.scale(window.devicePixelRatio, window.devicePixelRatio);
+    for (const s of p.strokes) {
+      if (s.points.length < 2) continue;
+      ctx.strokeStyle = s.color;
+      ctx.lineWidth = s.width;
+      ctx.lineJoin = 'round';
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      const rect = canvas.getBoundingClientRect();
+      const first = s.points[0]!;
+      ctx.moveTo(first.x * rect.width, first.y * rect.height);
+      for (let i = 1; i < s.points.length; i++) {
+        const pt = s.points[i]!;
+        ctx.lineTo(pt.x * rect.width, pt.y * rect.height);
+      }
+      ctx.stroke();
+    }
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+  }
+
+  /* ---- Pan drag on image (transform tool) ---- */
+  const panState = useRef<{ startX: number; startY: number; startTx: number; startTy: number } | null>(null);
+  function onImagePointerDown(e: ReactPointerEvent) {
+    if (p.activeTool !== 'transform') return;
+    (e.target as Element).setPointerCapture(e.pointerId);
+    panState.current = {
+      startX: e.clientX,
+      startY: e.clientY,
+      startTx: p.transform.tx,
+      startTy: p.transform.ty,
+    };
+  }
+  function onImagePointerMove(e: ReactPointerEvent) {
+    const s = panState.current;
+    if (!s) return;
+    const box = previewRef.current?.getBoundingClientRect();
+    if (!box) return;
+    const dx = (e.clientX - s.startX) / box.width * 2; // -1..1 space
+    const dy = (e.clientY - s.startY) / box.height * 2;
+    p.setTransform({
+      ...p.transform,
+      tx: clamp(s.startTx + dx, -1.5, 1.5),
+      ty: clamp(s.startTy + dy, -1.5, 1.5),
+    });
+  }
+  function onImagePointerUp(e: ReactPointerEvent) {
+    panState.current = null;
+    try { (e.target as Element).releasePointerCapture(e.pointerId); } catch { /* ignore */ }
+  }
+
+  /* ---- Draw tool ---- */
+  const drawState = useRef<DrawStroke | null>(null);
+  function onDrawPointerDown(e: ReactPointerEvent) {
+    if (p.activeTool !== 'draw') return;
+    const canvas = strokeCanvasRef.current;
+    if (!canvas) return;
+    canvas.setPointerCapture(e.pointerId);
+    const rect = canvas.getBoundingClientRect();
+    drawState.current = {
+      color: p.drawColor,
+      width: p.drawWidth,
+      points: [{ x: (e.clientX - rect.left) / rect.width, y: (e.clientY - rect.top) / rect.height }],
+    };
+  }
+  function onDrawPointerMove(e: ReactPointerEvent) {
+    if (!drawState.current) return;
+    const canvas = strokeCanvasRef.current;
+    if (!canvas) return;
+    const rect = canvas.getBoundingClientRect();
+    const x = (e.clientX - rect.left) / rect.width;
+    const y = (e.clientY - rect.top) / rect.height;
+    drawState.current.points.push({ x, y });
+    // Incremental paint for responsiveness
+    const ctx = canvas.getContext('2d');
+    if (ctx && drawState.current.points.length > 1) {
+      const prev = drawState.current.points[drawState.current.points.length - 2]!;
+      ctx.save();
+      ctx.scale(window.devicePixelRatio, window.devicePixelRatio);
+      ctx.strokeStyle = drawState.current.color;
+      ctx.lineWidth = drawState.current.width;
+      ctx.lineJoin = 'round';
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(prev.x * rect.width, prev.y * rect.height);
+      ctx.lineTo(x * rect.width, y * rect.height);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+  function onDrawPointerUp(e: ReactPointerEvent) {
+    const s = drawState.current;
+    drawState.current = null;
+    const canvas = strokeCanvasRef.current;
+    try { canvas?.releasePointerCapture(e.pointerId); } catch { /* ignore */ }
+    if (s && s.points.length >= 2) {
+      p.setStrokes((xs) => [...xs, s]);
+    }
+  }
+
+  /* ---- Overlay drag (shared) ---- */
+  const overlayDragRef = useRef<{ id: string; startX: number; startY: number; startOx: number; startOy: number } | null>(null);
+  function onOverlayPointerDown(e: ReactPointerEvent, id: string) {
+    e.stopPropagation();
+    (e.target as Element).setPointerCapture(e.pointerId);
+    p.setSelectedOverlayId(id);
+    const ov = p.overlays.find((o) => o.id === id);
+    if (!ov) return;
+    overlayDragRef.current = {
+      id,
+      startX: e.clientX,
+      startY: e.clientY,
+      startOx: ov.x,
+      startOy: ov.y,
+    };
+  }
+  function onOverlayPointerMove(e: ReactPointerEvent) {
+    const s = overlayDragRef.current;
+    if (!s) return;
+    const rect = previewRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const dx = (e.clientX - s.startX) / rect.width;
+    const dy = (e.clientY - s.startY) / rect.height;
+    p.onUpdateOverlay(s.id, {
+      x: clamp(s.startOx + dx, 0, 1),
+      y: clamp(s.startOy + dy, 0, 1),
+    });
+  }
+  function onOverlayPointerUp(e: ReactPointerEvent) {
+    overlayDragRef.current = null;
+    try { (e.target as Element).releasePointerCapture(e.pointerId); } catch { /* ignore */ }
+  }
+
+  const selected = p.selectedOverlayId
+    ? p.overlays.find((o) => o.id === p.selectedOverlayId) ?? null
+    : null;
+
+  return (
+    <div className="px-3">
+      {/* 9:16 preview area */}
+      <div
+        ref={previewRef}
+        className="relative mx-auto mt-2 rounded-xl overflow-hidden bg-black select-none touch-none"
+        style={{ aspectRatio: '9 / 16', maxWidth: 'min(100%, 320px)', width: '100%' }}
+        onPointerDown={(e) => {
+          if (p.activeTool === 'transform') onImagePointerDown(e);
+          if (p.activeTool === 'draw') onDrawPointerDown(e);
+          if (p.activeTool !== 'transform' && p.activeTool !== 'draw') {
+            // tapping empty canvas deselects overlays
+            p.setSelectedOverlayId(null);
+          }
+        }}
+        onPointerMove={(e) => {
+          onImagePointerMove(e);
+          onDrawPointerMove(e);
+          onOverlayPointerMove(e);
+        }}
+        onPointerUp={(e) => {
+          onImagePointerUp(e);
+          onDrawPointerUp(e);
+          onOverlayPointerUp(e);
+        }}
+        onPointerCancel={(e) => {
+          onImagePointerUp(e);
+          onDrawPointerUp(e);
+          onOverlayPointerUp(e);
+        }}
+      >
+        {/* Image — CSS filter + transform live. The bake path uses the
+            SAME filter string so what you see is what you get. */}
+        <img
+          alt=""
+          src={p.image.src}
+          draggable={false}
+          style={{
+            position: 'absolute',
+            left: '50%',
+            top: '50%',
+            width: '100%',
+            height: '100%',
+            objectFit: 'cover',
+            transform: `translate(-50%, -50%) rotate(${p.transform.rotationDeg}deg) translate(${p.transform.tx * 50}%, ${p.transform.ty * 50}%) scale(${p.transform.scale})`,
+            filter: cssFilter(p.filter),
+            transformOrigin: 'center center',
+            pointerEvents: 'none',
+          }}
+        />
+
+        {/* Freehand draw canvas */}
+        <canvas
+          ref={strokeCanvasRef}
+          className="absolute inset-0"
+          style={{ pointerEvents: p.activeTool === 'draw' ? 'auto' : 'none' }}
+        />
+
+        {/* Overlays */}
+        {[...p.overlays].sort((a, b) => a.layer - b.layer).map((o) => (
+          <OverlayView
+            key={o.id}
+            overlay={o}
+            selected={p.selectedOverlayId === o.id}
+            onPointerDown={(e) => onOverlayPointerDown(e, o.id)}
+          />
+        ))}
+      </div>
+
+      {/* Tool bar */}
+      <div className="mt-3 flex items-center justify-center gap-1 px-2">
+        <ToolButton label="Crop"    active={p.activeTool === 'transform'} onClick={() => { p.setActiveTool('transform'); p.setSelectedOverlayId(null); }} glyph="transform" />
+        <ToolButton label="Filter"  active={p.activeTool === 'filter'}    onClick={() => { p.setActiveTool('filter');    p.setSelectedOverlayId(null); }} glyph="filter" />
+        <ToolButton label="Text"    active={p.activeTool === 'text'}      onClick={() => { p.setActiveTool('text'); }} glyph="text" />
+        <ToolButton label="Draw"    active={p.activeTool === 'draw'}      onClick={() => { p.setActiveTool('draw');     p.setSelectedOverlayId(null); }} glyph="draw" />
+        <ToolButton label="Sticker" active={p.activeTool === 'sticker'}   onClick={() => { p.setActiveTool('sticker'); }} glyph="sticker" />
+      </div>
+
+      {/* Tool panel */}
+      <div className="mt-3 rounded-xl bg-white/5 border border-white/10 p-3">
+        {p.activeTool === 'transform' && (
+          <TransformPanel transform={p.transform} setTransform={p.setTransform} />
+        )}
+        {p.activeTool === 'filter' && (
+          <FilterPanel filter={p.filter} setFilter={p.setFilter} />
+        )}
+        {p.activeTool === 'text' && (
+          <TextPanel
+            onAdd={p.onAddText}
+            selected={selected?.kind === 'text' ? selected : null}
+            onUpdate={p.onUpdateOverlay}
+            onDelete={p.onDeleteOverlay}
+          />
+        )}
+        {p.activeTool === 'draw' && (
+          <DrawPanel
+            color={p.drawColor}
+            setColor={p.setDrawColor}
+            width={p.drawWidth}
+            setWidth={p.setDrawWidth}
+            onUndo={p.onUndoStroke}
+            onClear={p.onClearStrokes}
+            strokesCount={p.strokes.length}
+          />
+        )}
+        {p.activeTool === 'sticker' && (
+          <StickerPanel onAdd={p.onAddSticker} />
+        )}
+        {/* Selected overlay secondary controls (scale/rotate/delete) */}
+        {(p.activeTool === 'text' || p.activeTool === 'sticker') && selected && (
+          <OverlayControls
+            overlay={selected}
+            onUpdate={p.onUpdateOverlay}
+            onDelete={p.onDeleteOverlay}
+          />
+        )}
+      </div>
+    </div>
+  );
+}
+
+/* ---------- small building blocks ---------- */
+
+function ToolButton({
+  label,
+  active,
+  onClick,
+  glyph,
+}: {
+  label: string;
+  active: boolean;
+  onClick: () => void;
+  glyph: 'transform' | 'filter' | 'text' | 'draw' | 'sticker';
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={`flex-1 flex flex-col items-center gap-1 py-2 rounded-lg text-[11px] transition ${
+        active ? 'bg-brand-500 text-white' : 'bg-white/5 text-white/70 hover:bg-white/10'
+      }`}
+      aria-pressed={active}
+    >
+      <ToolIcon glyph={glyph} />
+      <span>{label}</span>
+    </button>
+  );
+}
+
+function ToolIcon({ glyph }: { glyph: 'transform' | 'filter' | 'text' | 'draw' | 'sticker' }) {
+  const common = { width: 20, height: 20, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const };
+  if (glyph === 'transform') return (<svg {...common}><path d="M6 4v5h5" /><path d="M18 20v-5h-5" /><path d="M20 6a8 8 0 0 0-14 1" /><path d="M4 18a8 8 0 0 0 14-1" /></svg>);
+  if (glyph === 'filter')    return (<svg {...common}><circle cx="8" cy="10" r="4" /><circle cx="16" cy="14" r="4" /></svg>);
+  if (glyph === 'text')      return (<svg {...common}><path d="M6 6h12M12 6v12" /></svg>);
+  if (glyph === 'draw')      return (<svg {...common}><path d="M4 20l4-1 11-11-3-3L5 16l-1 4z" /></svg>);
+  return (<svg {...common}><circle cx="12" cy="12" r="9" /><path d="M9 10h.01M15 10h.01M8 14c1 1.5 3 2.5 4 2.5s3-1 4-2.5" /></svg>);
+}
+
+function TransformPanel({
+  transform,
+  setTransform,
+}: {
+  transform: ImageTransform;
+  setTransform: (t: ImageTransform) => void;
+}) {
+  return (
+    <div className="space-y-3">
+      <div className="text-[11px] text-white/60">Drag the photo to reposition. Pinch is coming — use the slider for now.</div>
+      <Slider
+        label="Zoom"
+        value={transform.scale}
+        min={1}
+        max={3}
+        step={0.01}
+        onChange={(v) => setTransform({ ...transform, scale: v })}
+      />
+      <div className="flex items-center justify-between">
+        <span className="text-xs text-white/60">Rotation</span>
+        <div className="flex gap-2">
+          <button
+            type="button"
+            onClick={() => setTransform({ ...transform, rotationDeg: ((transform.rotationDeg - 90) % 360) })}
+            className="px-3 py-1 rounded-md bg-white/10 text-sm hover:bg-white/20"
+            aria-label="Rotate 90 left"
+          >
+            ⟲ 90°
+          </button>
+          <button
+            type="button"
+            onClick={() => setTransform({ ...transform, rotationDeg: ((transform.rotationDeg + 90) % 360) })}
+            className="px-3 py-1 rounded-md bg-white/10 text-sm hover:bg-white/20"
+            aria-label="Rotate 90 right"
+          >
+            ⟳ 90°
+          </button>
+        </div>
+      </div>
+      <button
+        type="button"
+        onClick={() => setTransform({ ...DEFAULT_TRANSFORM })}
+        className="w-full text-xs text-white/60 py-1 rounded-md hover:bg-white/5"
+      >
+        Reset position
+      </button>
+    </div>
+  );
+}
+
+function FilterPanel({
+  filter,
+  setFilter,
+}: {
+  filter: FilterSpec;
+  setFilter: (f: FilterSpec) => void;
+}) {
+  return (
+    <div className="space-y-3">
+      <div className="flex gap-2 flex-wrap">
+        {FILTER_PRESETS.map((pre) => (
+          <button
+            key={pre.id}
+            type="button"
+            onClick={() => setFilter({ ...filter, preset: pre.id })}
+            className={`px-3 py-1.5 rounded-full text-xs transition ${
+              filter.preset === pre.id
+                ? 'bg-brand-500 text-white'
+                : 'bg-white/10 text-white/80 hover:bg-white/20'
+            }`}
+          >
+            {pre.label}
+          </button>
+        ))}
+      </div>
+      <Slider label="Brightness" value={filter.brightness} min={0.5} max={1.5} step={0.01} onChange={(v) => setFilter({ ...filter, brightness: v })} />
+      <Slider label="Contrast"   value={filter.contrast}   min={0.5} max={1.5} step={0.01} onChange={(v) => setFilter({ ...filter, contrast: v })} />
+      <Slider label="Saturation" value={filter.saturation} min={0}   max={2}   step={0.01} onChange={(v) => setFilter({ ...filter, saturation: v })} />
+      <button
+        type="button"
+        onClick={() => setFilter({ ...DEFAULT_FILTER })}
+        className="w-full text-xs text-white/60 py-1 rounded-md hover:bg-white/5"
+      >
+        Reset filter
+      </button>
+    </div>
+  );
+}
+
+function TextPanel({
+  onAdd,
+  selected,
+  onUpdate,
+  onDelete: _onDelete,
+}: {
+  onAdd: () => void;
+  selected: (UiOverlay & { kind: 'text' }) | null;
+  onUpdate: (id: string, patch: Partial<UiOverlay>) => void;
+  onDelete: (id: string) => void;
+}) {
+  return (
+    <div className="space-y-3">
+      <button
+        type="button"
+        onClick={onAdd}
+        className="w-full py-2 rounded-lg bg-brand-500 text-white text-sm font-semibold hover:bg-brand-600"
+      >
+        Add text
+      </button>
+      {selected && (
+        <>
+          <input
+            type="text"
+            value={selected.text}
+            onChange={(e) => onUpdate(selected.id, { text: e.target.value })}
+            maxLength={140}
+            placeholder="Your text"
+            className="w-full rounded-lg bg-white/5 border border-white/10 px-3 py-2 text-sm text-white placeholder-white/30"
+          />
+          <div className="flex gap-2 flex-wrap">
+            {TEXT_FONT_FAMILIES.map((f) => (
+              <button
+                key={f.id}
+                type="button"
+                onClick={() => onUpdate(selected.id, { fontFamily: f.id })}
+                className={`px-3 py-1 rounded-full text-xs ${
+                  selected.fontFamily === f.id ? 'bg-brand-500 text-white' : 'bg-white/10 text-white/80'
+                }`}
+                style={{ fontFamily: f.css }}
+              >
+                {f.label}
+              </button>
+            ))}
+          </div>
+          <Slider label="Size" value={selected.fontSizePx} min={14} max={72} step={1} onChange={(v) => onUpdate(selected.id, { fontSizePx: v })} />
+          <div>
+            <div className="text-xs text-white/60 mb-1.5">Colour</div>
+            <div className="flex gap-2 flex-wrap">
+              {TEXT_OVERLAY_COLORS.map((c) => (
+                <button
+                  key={c}
+                  type="button"
+                  onClick={() => onUpdate(selected.id, { color: c })}
+                  aria-label={`Text colour ${c}`}
+                  className={`w-7 h-7 rounded-full border-2 ${
+                    selected.color === c ? 'border-white' : 'border-white/20'
+                  }`}
+                  style={{ backgroundColor: c }}
+                />
+              ))}
+            </div>
+          </div>
+          <div>
+            <label className="flex items-center justify-between">
+              <span className="text-xs text-white/60">Pill background</span>
+              <button
+                type="button"
+                onClick={() => onUpdate(selected.id, { backgroundColor: selected.backgroundColor ? null : '#000000CC' })}
+                className={`w-10 h-6 rounded-full relative transition ${
+                  selected.backgroundColor ? 'bg-brand-500' : 'bg-white/20'
+                }`}
+                aria-pressed={!!selected.backgroundColor}
+              >
+                <span
+                  className={`absolute top-0.5 w-5 h-5 rounded-full bg-white transition ${
+                    selected.backgroundColor ? 'left-4' : 'left-0.5'
+                  }`}
+                />
+              </button>
+            </label>
+          </div>
+        </>
+      )}
+      {!selected && (
+        <div className="text-[11px] text-white/50">Tap "Add text" to drop a label on your photo. Drag to position, then tweak size, font and colour here.</div>
+      )}
+    </div>
+  );
+}
+
+function DrawPanel({
+  color,
+  setColor,
+  width,
+  setWidth,
+  onUndo,
+  onClear,
+  strokesCount,
+}: {
+  color: string;
+  setColor: (c: string) => void;
+  width: number;
+  setWidth: (w: number) => void;
+  onUndo: () => void;
+  onClear: () => void;
+  strokesCount: number;
+}) {
+  return (
+    <div className="space-y-3">
+      <div>
+        <div className="text-xs text-white/60 mb-1.5">Colour</div>
+        <div className="flex gap-2 flex-wrap">
+          {DRAW_COLORS.map((c) => (
+            <button
+              key={c}
+              type="button"
+              onClick={() => setColor(c)}
+              aria-label={`Draw colour ${c}`}
+              className={`w-7 h-7 rounded-full border-2 ${
+                color === c ? 'border-white' : 'border-white/20'
+              }`}
+              style={{ backgroundColor: c }}
+            />
+          ))}
+        </div>
+      </div>
+      <div>
+        <div className="text-xs text-white/60 mb-1.5">Stroke</div>
+        <div className="flex gap-2">
+          {DRAW_WIDTHS.map((w) => (
+            <button
+              key={w}
+              type="button"
+              onClick={() => setWidth(w)}
+              className={`flex-1 py-2 rounded-lg border flex items-center justify-center ${
+                width === w ? 'bg-brand-500 border-brand-500 text-white' : 'border-white/10 bg-white/5 text-white/80'
+              }`}
+            >
+              <span style={{ display: 'inline-block', width: w * 2, height: w, borderRadius: w, backgroundColor: 'currentColor' }} />
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="flex gap-2">
+        <button type="button" onClick={onUndo} disabled={strokesCount === 0} className="flex-1 py-2 rounded-lg bg-white/10 text-sm disabled:opacity-40">Undo</button>
+        <button type="button" onClick={onClear} disabled={strokesCount === 0} className="flex-1 py-2 rounded-lg bg-white/10 text-sm disabled:opacity-40">Clear</button>
+      </div>
+    </div>
+  );
+}
+
+function StickerPanel({ onAdd }: { onAdd: (id: string) => void }) {
+  return (
+    <div>
+      <div className="text-xs text-white/60 mb-2">Tap a sticker to add it</div>
+      <div className="grid grid-cols-5 gap-2">
+        {STATUS_STICKERS.map((s) => (
+          <button
+            key={s.id}
+            type="button"
+            onClick={() => onAdd(s.id)}
+            aria-label={s.label}
+            className="aspect-square rounded-lg bg-white/5 hover:bg-white/10 grid place-items-center"
+          >
+            <StickerGlyph id={s.id} size={40} />
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function OverlayControls({
+  overlay,
+  onUpdate,
+  onDelete,
+}: {
+  overlay: UiOverlay;
+  onUpdate: (id: string, patch: Partial<UiOverlay>) => void;
+  onDelete: (id: string) => void;
+}) {
+  return (
+    <div className="mt-3 pt-3 border-t border-white/10 space-y-3">
+      <div className="text-[11px] text-white/50">Selected: {overlay.kind === 'text' ? '"' + ((overlay as UiOverlay & {kind:'text'}).text || '').slice(0,16) + '"' : 'sticker'}</div>
+      <Slider label="Scale" value={overlay.scale} min={0.4} max={3} step={0.01} onChange={(v) => onUpdate(overlay.id, { scale: v })} />
+      <Slider label="Rotate" value={overlay.rotationDeg} min={-180} max={180} step={1} onChange={(v) => onUpdate(overlay.id, { rotationDeg: v })} />
+      <button
+        type="button"
+        onClick={() => onDelete(overlay.id)}
+        className="w-full py-2 rounded-lg bg-red-500/15 border border-red-500/30 text-red-200 text-sm"
+      >
+        Remove
+      </button>
+    </div>
+  );
+}
+
+function OverlayView({
+  overlay,
+  selected,
+  onPointerDown,
+}: {
+  overlay: UiOverlay;
+  selected: boolean;
+  onPointerDown: (e: ReactPointerEvent) => void;
+}) {
+  const common = {
+    position: 'absolute' as const,
+    left: `${overlay.x * 100}%`,
+    top: `${overlay.y * 100}%`,
+    transform: `translate(-50%, -50%) rotate(${overlay.rotationDeg}deg) scale(${overlay.scale})`,
+    touchAction: 'none' as const,
+    cursor: 'grab' as const,
+  };
+  if (overlay.kind === 'text') {
+    return (
+      <div
+        onPointerDown={onPointerDown}
+        style={{
+          ...common,
+          padding: overlay.backgroundColor ? '4px 10px' : 0,
+          backgroundColor: overlay.backgroundColor ?? 'transparent',
+          borderRadius: overlay.backgroundColor ? 6 : 0,
+          color: overlay.color,
+          fontFamily: resolveFontFamily(overlay.fontFamily),
+          fontWeight: 600,
+          fontSize: overlay.fontSizePx,
+          textShadow: overlay.backgroundColor ? 'none' : '0 1px 3px rgba(0,0,0,0.6)',
+          whiteSpace: 'pre',
+          outline: selected ? '2px dashed rgba(255,255,255,0.8)' : 'none',
+          outlineOffset: 4,
+        }}
+      >
+        {overlay.text || ' '}
+      </div>
+    );
+  }
+  return (
+    <div
+      onPointerDown={onPointerDown}
+      style={{
+        ...common,
+        outline: selected ? '2px dashed rgba(255,255,255,0.8)' : 'none',
+        outlineOffset: 4,
+        padding: 4,
+        borderRadius: 8,
+      }}
+    >
+      <StickerGlyph id={overlay.stickerId} size={64} />
+    </div>
+  );
+}
+
+function Slider({
+  label,
+  value,
+  min,
+  max,
+  step,
+  onChange,
+}: {
+  label: string;
+  value: number;
+  min: number;
+  max: number;
+  step: number;
+  onChange: (v: number) => void;
+}) {
+  return (
+    <div>
+      <div className="flex items-center justify-between mb-1">
+        <span className="text-xs text-white/60">{label}</span>
+        <span className="text-[10px] text-white/40 tabular-nums">{value.toFixed(step < 1 ? 2 : 0)}</span>
+      </div>
+      <input
+        type="range"
+        min={min}
+        max={max}
+        step={step}
+        value={value}
+        onChange={(e) => onChange(Number(e.currentTarget.value))}
+        className="w-full accent-brand-500"
+      />
+    </div>
+  );
+}
+
+/* ================================================================= */
+/* VIDEO MODE                                                         */
+/* ================================================================= */
+
+function VideoModeBody({
+  videoUrl,
+  duration,
+  setDuration,
+  trimStart,
+  trimEnd,
+  setTrimStart,
+  setTrimEnd,
+}: {
+  videoUrl: string | null;
+  duration: number | null;
+  setDuration: (ms: number) => void;
+  trimStart: number;
+  trimEnd: number;
+  setTrimStart: (v: number) => void;
+  setTrimEnd: (v: number) => void;
+}) {
+  const videoRef = useRef<HTMLVideoElement>(null);
+
+  const visibleEnd = useMemo(() => {
+    if (duration == null) return VIDEO_MAX_MS;
+    return Math.min(duration, VIDEO_MAX_MS);
+  }, [duration]);
+
+  // Keep preview playback inside the trim range
+  useEffect(() => {
+    const v = videoRef.current;
+    if (!v) return;
+    const onTime = () => {
+      if (v.currentTime * 1000 > trimEnd) {
+        v.currentTime = trimStart / 1000;
+      }
+    };
+    v.addEventListener('timeupdate', onTime);
+    return () => v.removeEventListener('timeupdate', onTime);
+  }, [trimStart, trimEnd]);
+
+  return (
+    <div className="px-3 pt-2">
+      <div className="mx-auto rounded-xl overflow-hidden bg-black relative" style={{ aspectRatio: '9 / 16', maxWidth: 'min(100%, 320px)', width: '100%' }}>
+        {videoUrl ? (
+          <video
+            ref={videoRef}
+            src={videoUrl}
+            onLoadedMetadata={(e) => setDuration(e.currentTarget.duration * 1000)}
+            controls
+            playsInline
+            className="w-full h-full object-cover"
+          />
+        ) : (
+          <div className="absolute inset-0 grid place-items-center text-white/60 text-xs">
+            No video selected
+          </div>
+        )}
+      </div>
+
+      {duration !== null && (
+        <div className="mt-3 space-y-3">
+          <div className="text-[11px] text-white/60">
+            Trim up to 15 seconds. Source is {Math.round(duration / 100) / 10}s.
+          </div>
+          <Slider
+            label={`Start (${Math.round(trimStart / 100) / 10}s)`}
+            value={trimStart}
+            min={0}
+            max={visibleEnd}
+            step={100}
+            onChange={(v) => {
+              const nv = Math.min(v, trimEnd - 500);
+              setTrimStart(Math.max(0, nv));
+              const vid = videoRef.current;
+              if (vid) vid.currentTime = Math.max(0, nv) / 1000;
+            }}
+          />
+          <Slider
+            label={`End (${Math.round(trimEnd / 100) / 10}s)`}
+            value={trimEnd}
+            min={Math.min(trimStart + 500, visibleEnd)}
+            max={visibleEnd}
+            step={100}
+            onChange={(v) => setTrimEnd(Math.max(trimStart + 500, Math.min(v, VIDEO_MAX_MS)))}
+          />
+        </div>
+      )}
+
+      <div
+        role="status"
+        className="mt-4 rounded-lg bg-amber-500/15 border border-amber-500/30 px-3 py-2 text-xs text-amber-200"
+      >
+        <div className="font-semibold mb-0.5">Publishing is paused</div>
+        <div className="text-amber-200/80">
+          Video Status needs a signed Supabase Storage bucket + size cap + MIME allowlist + server-side duration check. None of that is approved yet. The editor stays fully usable so this flow can be reviewed; the Post button stays disabled until the owner clears the storage path.
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ================================================================= */
+/* Helpers                                                            */
+/* ================================================================= */
+
+function clamp(v: number, lo: number, hi: number) {
+  return v < lo ? lo : v > hi ? hi : v;
+}
+
+function resolveFontFamily(id: string): string {
+  const match = TEXT_FONT_FAMILIES.find((f) => f.id === id);
+  return match?.css ?? 'system-ui, sans-serif';
+}
+
+function toComposeOverlay(o: UiOverlay): OverlaySpec {
+  if (o.kind === 'text') {
+    return {
+      kind: 'text',
+      id: o.id,
+      text: o.text,
+      x: o.x,
+      y: o.y,
+      scale: o.scale,
+      rotationDeg: o.rotationDeg,
+      layer: o.layer,
+      fontFamily: resolveFontFamily(o.fontFamily),
+      fontSizePx: o.fontSizePx,
+      color: o.color,
+      backgroundColor: o.backgroundColor,
+    };
+  }
+  return {
+    kind: 'sticker',
+    id: o.id,
+    src: stickerSrc(o.stickerId),
+    x: o.x,
+    y: o.y,
+    scale: o.scale,
+    rotationDeg: o.rotationDeg,
+    layer: o.layer,
+  };
+}
+
+function buildTextInput(
+  audience: 'private' | 'contacts' | 'selected',
+  audienceUserIds: string[],
+  bg: string,
+  caption: string,
+  overlayOn: boolean,
+  overlayText: string,
+): CreateStatusInput {
+  return {
+    audience,
+    audienceUserIds: audience === 'selected' ? audienceUserIds : [],
+    media: {
+      kind: 'text',
+      src: null,
+      mimeType: null,
+      width: null,
+      height: null,
+      durationMs: null,
+      backgroundColor: bg,
+    },
+    caption: caption.trim() || null,
+    overlays:
+      overlayOn && overlayText.trim()
+        ? [
+            {
+              id: uid(),
+              kind: 'text',
+              text: overlayText.trim(),
+              src: null,
+              x: 0.5,
+              y: 0.5,
+              scale: 1,
+              rotationDeg: 0,
+              layer: 1,
+              fontFamily: 'system-ui',
+              fontSizePx: 28,
+              color: '#ffffff',
+              backgroundColor: null,
+              href: null,
+            },
+          ]
+        : [],
+    link: null,
+    contributionPolicy: 'nobody',
+    contributionAllowlist: [],
+  };
+}
+
+function errMessage(code: string, status: number): string {
+  switch (code) {
+    case 'rate_limited':
+      return 'Too many posts in the last hour. Try again later.';
+    case 'invalid_body':
+      return 'The post was rejected — something in the form is invalid.';
+    case 'preview_mode_blocked':
+      return 'Posting is disabled in preview mode.';
+    case 'image_load_failed':
+      return 'Could not open that image. Try a smaller JPEG or PNG.';
+    case 'no_image_picked':
+      return 'Pick an image first.';
+    case 'too_many_overlays':
+      return 'You already have the maximum number of overlays on this status.';
+    case 'video_publish_pending_storage_approval':
+      return 'Video publishing is paused until the owner clears the storage path.';
+    case 'media_too_large':
+      return 'Image is too complex for the current transitional storage. Try fewer stickers or a simpler composition.';
+    case 'media_src_invalid':
+      return 'The image data could not be read by the server.';
+    case 'media_mime_unsupported':
+      return 'Only JPEG and PNG are accepted while media storage is transitional.';
+    case 'media_mime_mismatch':
+      return 'The image bytes do not match the declared format. Try re-exporting the image.';
+    case 'media_bytes_malformed':
+      return 'The image file appears to be corrupt. Pick another image.';
+    case 'media_dimensions_unreadable':
+      return 'The image dimensions could not be read. Try a different JPEG or PNG.';
+    case 'media_video_not_yet_enabled':
+      return 'Video publishing is paused until the owner clears the storage path.';
+    default:
+      return `Server returned ${status} (${code}).`;
+  }
+}

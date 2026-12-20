@@ -40,6 +40,7 @@
  * strip calm; the view-all page can fetch fresh.
  */
 import { useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
 
 interface Offer {
   productId: string;
@@ -215,9 +216,9 @@ export default function ChatShopDiscovery({ defaultCountry }: Props) {
                 <h3 className="text-xs font-semibold uppercase tracking-wide text-ink-700">
                   Offers from NEX shops
                 </h3>
-                <a href="/offers" className="text-[11px] text-brand-500 hover:text-brand-600 font-semibold">
+                <Link href="/offers" className="text-[11px] text-brand-500 hover:text-brand-600 font-semibold">
                   View all
-                </a>
+                </Link>
               </div>
 
               {offers === null && (

@@ -14,12 +14,13 @@
  * text, so there is a single source of truth for the Privacy policy.
  */
 import React from 'react';
+import Link from 'next/link';
 
 export default function PrivacyContent() {
   return (
     <>
       <nav className="text-xs text-ink-400">
-        <a href="/" className="hover:underline">Home</a>
+        <Link href="/" className="hover:underline">Home</Link>
         <span className="mx-1">/</span>
         <span>Privacy Policy</span>
       </nav>
@@ -426,7 +427,7 @@ export default function PrivacyContent() {
       </Section>
 
       <p className="mt-10 text-xs text-ink-400">
-        See also: <a className="underline hover:no-underline" href="/terms">Terms of Service</a>
+        See also: <Link className="underline hover:no-underline" href="/terms">Terms of Service</Link>
       </p>
     </>
   );

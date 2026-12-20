@@ -40,6 +40,7 @@ import {
 } from 'react';
 import type { NexUser, Product } from '@/lib/types';
 import PhoneMock from './PhoneMock';
+import Link from 'next/link';
 
 type Props = {
   owner: NexUser | null;
@@ -914,18 +915,18 @@ function ClosingCtaSlide({ onClose }: { onClose: () => void }) {
       <p className="mt-2 text-base italic font-serif text-white/70">Experience what&rsquo;s next.</p>
 
       <div className="mt-8 flex flex-col sm:flex-row items-stretch sm:items-center sm:justify-center gap-3">
-        <a
+        <Link
           href="/claim"
           className="inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-xl bg-brand-500 hover:bg-brand-600 text-white text-[15px] font-semibold shadow-[0_10px_30px_-10px_rgba(255,114,0,0.6)] transition"
         >
           Claim your NEX
-        </a>
-        <a
+        </Link>
+        <Link
           href="/alex"
           className="inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-[15px] font-semibold ring-1 ring-inset ring-white/20 transition"
         >
           Explore a live NEX
-        </a>
+        </Link>
         <button
           type="button"
           onClick={onClose}
@@ -958,7 +959,7 @@ function ClosingCtaSlide({ onClose }: { onClose: () => void }) {
               hear from.
             </p>
           </div>
-          <a
+          <Link
             href="/claim"
             className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-brand-500 text-white text-[12px] font-semibold hover:bg-brand-600 transition shrink-0"
           >
@@ -967,7 +968,7 @@ function ClosingCtaSlide({ onClose }: { onClose: () => void }) {
               <path d="M5 12h14" />
               <path d="m12 5 7 7-7 7" />
             </svg>
-          </a>
+          </Link>
         </div>
       </div>
       </div>

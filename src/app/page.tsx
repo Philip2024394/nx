@@ -76,6 +76,16 @@ export default async function Home() {
     ? await listProductsByShop(alex.id, { onlyPublished: true })
     : [];
 
+  // Clare is the hero's destination owner (owner directive 2026-12-20).
+  // We fetch her real seeded record and her real published products so
+  // every tab inside the hero's PhoneMock (Shop / About / Location /
+  // Profile) hydrates against Clare's data — not Alex's with a display
+  // override. `/alex` remains the canonical "Open live demo" link.
+  const clare = await getUserBySlug('clare');
+  const clareProducts = clare
+    ? await listProductsByShop(clare.id, { onlyPublished: true })
+    : [];
+
   /*
    * Hero chat script — owner-authored friends-and-family conversation
    * (2026-12-19). Rendered INSIDE the real NEX chat UI by seeding the
@@ -87,11 +97,11 @@ export default async function Home() {
    * `senderUserId` points at either the visitor (→ right-aligned
    * "mine" bubble, labelled "You") or the destination owner (→ left-
    * aligned incoming bubble, labelled with `owner.displayName`). To
-   * make the hero read as "Clare → You" we temporarily substitute the
-   * owner's displayName via an owner-override below.
+   * make the hero read as "Clare → You" the owner-side `senderUserId`
+   * points at the real Clare record fetched above.
    */
   const heroChatBaseIso = Date.now() - 2 * 60 * 1000; // ~2 min ago
-  const heroChatScript: ScriptedMessage[] = alex
+  const heroChatScript: ScriptedMessage[] = clare
     ? [
         // Earlier, scroll-only context so the container clearly has
         // "more above" when the visitor first lands — demonstrates
@@ -105,7 +115,7 @@ export default async function Home() {
         },
         {
           id: 'hero-m0b',
-          senderUserId: alex.id,
+          senderUserId: clare.id,
           body: 'Morning you \uD83D\uDE0A How was the run yesterday?',
           createdAt: new Date(heroChatBaseIso - 10 * 60 * 1000).toISOString(),
         },
@@ -117,7 +127,7 @@ export default async function Home() {
         },
         {
           id: 'hero-m0d',
-          senderUserId: alex.id,
+          senderUserId: clare.id,
           body: 'Nice one. I keep meaning to join you \uD83D\uDE05',
           createdAt: new Date(heroChatBaseIso - 8 * 60 * 1000).toISOString(),
         },
@@ -129,7 +139,7 @@ export default async function Home() {
         },
         {
           id: 'hero-m0f',
-          senderUserId: alex.id,
+          senderUserId: clare.id,
           body: 'Deal \uD83E\uDD1D',
           createdAt: new Date(heroChatBaseIso - 6 * 60 * 1000).toISOString(),
         },
@@ -138,7 +148,7 @@ export default async function Home() {
         // scrolling, with the rest reachable by scrolling up.
         {
           id: 'hero-m1',
-          senderUserId: alex.id,
+          senderUserId: clare.id,
           body: 'Hey! You up for a bite to eat later? Or maybe a little shopping at the mall? I need a new outfit for next week \uD83D\uDE02',
           createdAt: new Date(heroChatBaseIso - 90_000).toISOString(),
         },
@@ -150,7 +160,7 @@ export default async function Home() {
         },
         {
           id: 'hero-m3',
-          senderUserId: alex.id,
+          senderUserId: clare.id,
           body: 'No worries! Have a look at the NEX Shop though \u2014 you can find some lovely outfits and order food nearby too. \uD83D\uDE0D',
           createdAt: new Date(heroChatBaseIso - 30_000).toISOString(),
         },
@@ -252,26 +262,13 @@ export default async function Home() {
   ];
 
   /*
-   * Hero-only display override: present the destination owner as
-   * "Clare" so the real ChatView labels incoming bubbles with Clare's
-   * name (BubbleShell reads `owner.displayName`). Only the DISPLAY
-   * fields are overridden — `id`, `slug`, etc. all remain Alex's so
-   * the preview continues to run against Alex's real seed data for
-   * every tab the visitor explores.
+   * Hero destination owner: Clare's real seeded record (owner directive
+   * 2026-12-20). Every tab inside the hero PhoneMock (Shop / About /
+   * Location / Profile) hydrates against her real data — displayName,
+   * profileImage, about copy, location, socials and her two products
+   * all flow from `getUserBySlug('clare')` + `listProductsByShop`.
    */
-  const heroOwner = alex
-    ? {
-        ...alex,
-        displayName: 'Clare',
-        // Override the avatar too — Alex's seed profile uses `preset:nex-01`
-        // (a male-presenting portrait). For the hero's Clare ↔ You chat we
-        // swap in `preset:nex-05`, the smiling female-presenting portrait
-        // from /public/avatar-presets. Only the DISPLAY field changes;
-        // `id`, `slug`, etc. still point at Alex's seed record so the
-        // preview's shop / profile / about tabs continue to hydrate.
-        profileImage: 'preset:nex-05',
-      }
-    : null;
+  const heroOwner = clare;
 
   return (
     <>
@@ -390,10 +387,9 @@ export default async function Home() {
                * `PreviewModeProvider` + ChatView useEffect in
                * `PersonalDestination.tsx`.
                *
-               * `heroOwner` is Alex's real record with a display-name
-               * override to "Clare" so incoming bubbles label as Clare
-               * — the id / slug / everything else stays Alex's so the
-               * preview still exercises real seed data for every tab.
+               * `heroOwner` is Clare's real seeded record — every tab
+               * inside the chassis (Shop / About / Location / Profile)
+               * hydrates against her real data, not an Alex alias.
                */}
               {heroOwner && (
                 <PhoneMock
@@ -401,7 +397,7 @@ export default async function Home() {
                   ariaLabel="Interactive preview — a friendly NEX chat between Clare and you"
                   owner={heroOwner}
                   visitor={visitor}
-                  products={alexProducts}
+                  products={clareProducts}
                   scriptedMessages={heroChatScript}
                 />
               )}

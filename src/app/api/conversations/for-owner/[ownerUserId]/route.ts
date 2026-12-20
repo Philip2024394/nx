@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getOrCreateVisitor } from '@/lib/session/session';
-import { findOrCreateConversation, getUser, listMessages } from '@/lib/data/store';
+import { getUser, listMessages } from '@/lib/data/store';
 
 /**
  * GET /api/conversations/for-owner/:ownerUserId
@@ -31,7 +31,4 @@ export async function GET(_req: Request, { params }: { params: Promise<{ ownerUs
   void _check;
   const messages = await listMessages(existing.id);
   return NextResponse.json({ conversation: existing, messages });
-  // (The findOrCreate import above is unused when we read via listInbox — kept here)
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  void findOrCreateConversation;
 }
