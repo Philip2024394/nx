@@ -228,6 +228,7 @@ export default function InboxClient({
             key={r.conversation.id}
             row={r}
             meId={me.id}
+            meDisplayName={me.displayName}
             isDemo={r.conversation.id === DEMO_CONVERSATION_ID}
             onBlock={() => updateStatus(r.conversation.id, 'blocked')}
             detailsRef={(el) => { threadRefs.current[r.conversation.id] = el; }}
@@ -286,6 +287,7 @@ function RequestBanner({ row, meId, onAccept, onDecline, onBlock }: { row: Row; 
 function Thread({
   row,
   meId,
+  meDisplayName,
   onBlock,
   detailsRef,
   isDemo = false,
@@ -293,6 +295,7 @@ function Thread({
 }: {
   row: Row;
   meId: string;
+  meDisplayName: string;
   onBlock: () => void;
   detailsRef?: (el: HTMLDetailsElement | null) => void;
   isDemo?: boolean;
@@ -358,7 +361,7 @@ function Thread({
         )}
         <span className="text-ink-400 ml-2 font-mono text-xs">{row.visitor?.nexId}</span>
       </summary>
-      <div className="mt-2 flex flex-col bg-ink-50 rounded-lg p-2 max-h-72 overflow-y-auto">
+      <div className="mt-2 flex flex-col bg-white rounded-lg max-h-72 overflow-y-auto">
         {msgs.map((m, i) => {
           const mine = m.senderUserId === meId;
           const prev = i > 0 ? msgs[i - 1] : undefined;
@@ -368,14 +371,16 @@ function Thread({
           const sameAsNext = !!next && next.senderUserId === m.senderUserId && isSameDay(next.createdAt, m.createdAt);
           const isFirstOfGroup = !sameAsPrev;
           const isLastOfGroup = !sameAsNext;
-          const tail = isLastOfGroup ? (mine ? 'rounded-br-md' : 'rounded-bl-md') : '';
 
+          // Bubble-free inline inner: only structured cards (quote /
+          // connection) and photo keep their own containers; plain
+          // text renders as a clean paragraph inside the row.
           let inner: React.ReactNode;
           if (m.body.startsWith(photoPrefix)) {
             const dataUrl = m.body.slice(photoPrefix.length);
             if (dataUrl.startsWith('data:image/')) {
               inner = (
-                <div className={`rounded-lg overflow-hidden ${tail}`}>
+                <div className="mt-1 rounded-lg overflow-hidden max-w-[260px]">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img src={dataUrl} alt="Shared photo" className="block w-full h-auto" />
                 </div>
@@ -393,7 +398,7 @@ function Thread({
           }
           if (!inner) {
             inner = (
-              <div className={`px-3 py-2 rounded-2xl ${tail} text-sm whitespace-pre-wrap shadow-sm ${mine ? 'bg-brand-500 text-white' : 'bg-white border border-ink-100'}`}>
+              <div className="whitespace-pre-wrap break-words text-[15px]">
                 {m.body}
               </div>
             );
@@ -408,8 +413,8 @@ function Thread({
                 readAt={m.readAt}
                 isFirstOfGroup={isFirstOfGroup}
                 isLastOfGroup={isLastOfGroup}
-                showSender={!mine && isFirstOfGroup}
-                senderName={row.visitor?.displayName ?? 'NEX Guest'}
+                showSender={isFirstOfGroup}
+                senderName={mine ? meDisplayName : (row.visitor?.displayName ?? 'NEX Guest')}
               >
                 {inner}
               </BubbleShell>
