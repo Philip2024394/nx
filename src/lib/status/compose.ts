@@ -284,6 +284,16 @@ export type BakeInput = {
    * existing tests. New callers should pass the user's current mode.
    */
   displayMode?: DisplayMode;
+  /**
+   * Optional transparent frame artwork drawn above the user image
+   * and below strokes/overlays. Pass an already-loaded
+   * HTMLImageElement whose src is a transparent PNG/WebP sized at
+   * (ideally) 1080×1920 — see owner artwork spec. The bake scales
+   * it to 1080×1920 preserving aspect, so authored dimensions off
+   * by <1% are absorbed without distortion. Pass null / omit for
+   * no-frame Statuses; the layer is skipped entirely.
+   */
+  frame?: HTMLImageElement | null;
   filter: FilterSpec;
   overlays: OverlaySpec[];
   strokes: DrawStroke[];
@@ -300,8 +310,11 @@ export type BakeOutput = {
 /**
  * Bake all layers into a 1080x1920 JPEG. Layer order (bottom up):
  *   1. source image with crop + transform + CSS filter applied
- *   2. freehand draw strokes
- *   3. overlays sorted by `layer`
+ *   2. transparent frame artwork (if any) — DOES NOT receive the
+ *      user CSS filter: the frame is authored artwork that should
+ *      read truthfully across all filter presets.
+ *   3. freehand draw strokes
+ *   4. overlays sorted by `layer`
  *
  * Returns a Blob the caller can upload AND a data URL suitable for the
  * current dev-store transitional publish path.
@@ -376,7 +389,48 @@ export async function bakeStatusImage(input: BakeInput): Promise<BakeOutput> {
   ctx.drawImage(input.image, -drawW / 2, -drawH / 2, drawW, drawH);
   ctx.restore();
 
-  /* ---- Layer 2: freehand strokes ---- */
+  /* ---- Layer 2: transparent frame artwork ----
+   *
+   * Owner directive 2026-12-20 (FRAME LIBRARY FOUNDATION §2):
+   *   "The transparent opening in the frame must reveal the user's
+   *    photograph underneath."
+   *   "The frame artwork must never flatten or permanently merge
+   *    with the user's original photograph during editing."
+   *
+   * We respect that here by drawing the frame as an INDEPENDENT
+   * raster layer above the baked-but-not-yet-compressed image. The
+   * canvas holds image + frame as two paints; only the final JPEG
+   * encode flattens — and that flattening lives in the ephemeral
+   * output, never the user's original file.
+   *
+   * We do NOT apply input.filter to the frame. A frame that's been
+   * desaturated or warmed with the user's photo filter stops being
+   * the authored artwork and starts being a filtered recolour of
+   * authored artwork. Keep the frame honest.
+   *
+   * Scale: fit the frame to fully cover the 1080×1920 canvas,
+   * preserving its native aspect. Owner-supplied artwork at 941×1672
+   * is 0.056% off true 9:16 — the cover-scale fit absorbs this
+   * without visible distortion.
+   */
+  if (input.frame) {
+    const frameW = input.frame.naturalWidth || input.frame.width;
+    const frameH = input.frame.naturalHeight || input.frame.height;
+    if (frameW > 0 && frameH > 0) {
+      const frameScale = Math.max(COMPOSE_WIDTH / frameW, COMPOSE_HEIGHT / frameH);
+      const dw = frameW * frameScale;
+      const dh = frameH * frameScale;
+      ctx.drawImage(
+        input.frame,
+        (COMPOSE_WIDTH - dw) / 2,
+        (COMPOSE_HEIGHT - dh) / 2,
+        dw,
+        dh,
+      );
+    }
+  }
+
+  /* ---- Layer 3: freehand strokes ---- */
   for (const s of input.strokes) {
     if (s.points.length < 2) continue;
     ctx.save();
@@ -395,7 +449,7 @@ export async function bakeStatusImage(input: BakeInput): Promise<BakeOutput> {
     ctx.restore();
   }
 
-  /* ---- Layer 3: overlays ---- */
+  /* ---- Layer 4: overlays ---- */
   const ordered = [...input.overlays].sort((a, b) => a.layer - b.layer);
   for (const ov of ordered) {
     if (ov.kind === 'text') {

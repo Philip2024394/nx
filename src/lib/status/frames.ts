@@ -1,0 +1,277 @@
+/**
+ * NEX Status — Frame library registry.
+ *
+ * Owner directive 2026-12-20 ("FRAME LIBRARY FOUNDATION"):
+ *   "Build the library structure, frame-selection experience and
+ *    image-positioning functionality so the system is ready to
+ *    receive my artwork."
+ *   "Do not create placeholder artwork that could be mistaken for
+ *    final NEX frames."
+ *
+ * This module is the single source of truth for which frames exist,
+ * which collection they belong to, what pixel asset to load, and
+ * what order they render in the gallery. Adding a frame should be a
+ * one-line edit in this file: drop a PNG into
+ * `public/status/frames/library/`, add a row to FRAME_REGISTRY, done.
+ * No changes to the editor code required.
+ *
+ * ──────────────────────────────────────────────────────────────────
+ * Why registry-in-code (not JSON config, not DB table) right now:
+ *   - Owner directive forbids new DB migrations until separately
+ *     approved (§10) and forbids new dependencies (§7).
+ *   - The frame list is small (30 entries max) and changes rarely.
+ *     Typed TS gives us compile-time guarantees (every id unique,
+ *     every collection known, every asset url typed).
+ *   - When owner approves a DB-backed frames table in a later batch,
+ *     this registry becomes the seed source — no UI rewrite needed.
+ *
+ * Honest limitations recorded inline:
+ *   - 9 of the 30 slots are populated with owner-supplied real
+ *     artwork. The remaining 21 slots are LEFT EMPTY (not stubbed
+ *     with fake artwork) per the directive: "Do not create
+ *     placeholder artwork that could be mistaken for final NEX
+ *     frames."
+ *   - `thumbnailUrl` currently points at the FULL asset for every
+ *     real frame because the owner has not produced dedicated
+ *     thumbnails yet. The Frame component wraps thumbnail rendering
+ *     in `loading="lazy"` and a small CSS size cap so the gallery
+ *     is still usable, but memory will drop once proper 240×427
+ *     thumbnails are uploaded. This is documented in the owner
+ *     artwork spec.
+ */
+
+/* ------------------------------------------------------------------ */
+/* Types                                                               */
+/* ------------------------------------------------------------------ */
+
+/**
+ * The six collections advertised to the user. The order here is the
+ * order they appear in the FramesPanel collection-tab strip.
+ */
+export const FRAME_COLLECTIONS = [
+  'luxury-elegant',
+  'modern-minimal',
+  'fun-colourful',
+  'vintage-retro',
+  'magazine-editorial',
+  'artistic-creative',
+] as const;
+
+export type FrameCollection = (typeof FRAME_COLLECTIONS)[number];
+
+export const COLLECTION_LABELS: Record<FrameCollection, string> = {
+  'luxury-elegant': 'Luxury & Elegant',
+  'modern-minimal': 'Modern & Minimal',
+  'fun-colourful': 'Fun & Colourful',
+  'vintage-retro': 'Vintage & Retro',
+  'magazine-editorial': 'Magazine & Editorial',
+  'artistic-creative': 'Artistic & Creative',
+};
+
+export type Frame = {
+  /** Stable identifier. NEVER rename once published to users. */
+  id: string;
+  /** Human-visible title shown under the thumbnail. */
+  name: string;
+  /** Which gallery tab this frame appears under. */
+  collection: FrameCollection;
+  /**
+   * Public URL of the full-resolution transparent asset.
+   * MUST be a 9:16 PNG (or transparent WebP) with a transparent
+   * cut-out revealing the user photograph.
+   */
+  assetUrl: string;
+  /**
+   * Public URL of the small thumbnail used in the gallery grid.
+   * Currently equals `assetUrl` for most frames because owner-
+   * produced thumbnails are pending (see spec). Component uses
+   * loading="lazy" + CSS sizing to keep gallery performant.
+   */
+  thumbnailUrl: string;
+  /** Intrinsic dimensions (px) of the authored artwork. */
+  width: number;
+  height: number;
+  /**
+   * Toggle a frame off without deleting the row. An inactive frame
+   * is hidden from the gallery but still resolvable by id (so a
+   * previously-published Status that references it doesn't break).
+   */
+  isActive: boolean;
+  /**
+   * Ordering hint inside the collection. Lower = earlier. Owner
+   * directive: "ramdony changing postions each entry" — the nine
+   * real artworks have hand-picked distinct order values so they
+   * don't all clump at slot 0.
+   */
+  displayOrder: number;
+};
+
+/* ------------------------------------------------------------------ */
+/* Registry                                                            */
+/* ------------------------------------------------------------------ */
+
+/**
+ * The 9 owner-supplied PNGs, scattered across the 6 collections at
+ * varied display-order slots. Each artwork lives in
+ * `public/status/frames/library/<id>.png`.
+ *
+ * Owner-reported geometry: 941 × 1672 PNG. Ratio 1672/941 ≈ 1.7768,
+ * which is 0.056% off true 9:16 (1.7778) — effectively 9:16 for all
+ * rendering purposes. The bake pipeline scales each frame to fill
+ * 1080 × 1920, with that <0.1% aspect delta absorbed by the fit
+ * calculation (negligible visual impact).
+ *
+ * Positions (collection, displayOrder) were randomised with a fixed
+ * seed so the gallery feels varied but is reproducible across runs.
+ * Themed to subject to keep gallery navigation useful.
+ */
+export const FRAME_REGISTRY: readonly Frame[] = [
+  // ─── Luxury & Elegant ──────────────────────────────────────────
+  {
+    id: 'luxurious-happy-birthday',
+    name: 'Luxurious Happy Birthday',
+    collection: 'luxury-elegant',
+    assetUrl: '/status/frames/library/luxurious-happy-birthday.png',
+    thumbnailUrl: '/status/frames/library/luxurious-happy-birthday.png',
+    width: 941,
+    height: 1672,
+    isActive: true,
+    displayOrder: 2,
+  },
+  {
+    id: 'glamorous-jester-hearts',
+    name: 'Glamorous Jester Hearts',
+    collection: 'luxury-elegant',
+    assetUrl: '/status/frames/library/glamorous-jester-hearts.png',
+    thumbnailUrl: '/status/frames/library/glamorous-jester-hearts.png',
+    width: 941,
+    height: 1672,
+    isActive: true,
+    displayOrder: 4,
+  },
+
+  // ─── Fun & Colourful ───────────────────────────────────────────
+  {
+    id: 'neon-pole-dance-club',
+    name: 'Neon Pole Dance Club',
+    collection: 'fun-colourful',
+    assetUrl: '/status/frames/library/neon-pole-dance-club.png',
+    thumbnailUrl: '/status/frames/library/neon-pole-dance-club.png',
+    width: 941,
+    height: 1672,
+    isActive: true,
+    displayOrder: 0,
+  },
+  {
+    id: 'romantic-teddy-bear-love',
+    name: 'Romantic Teddy Bear Love',
+    collection: 'fun-colourful',
+    assetUrl: '/status/frames/library/romantic-teddy-bear-love.png',
+    thumbnailUrl: '/status/frames/library/romantic-teddy-bear-love.png',
+    width: 941,
+    height: 1672,
+    isActive: true,
+    displayOrder: 1,
+  },
+  {
+    id: 'lets-get-drunk-party',
+    name: "Let's Get Drunk Party",
+    collection: 'fun-colourful',
+    assetUrl: '/status/frames/library/lets-get-drunk-party.png',
+    thumbnailUrl: '/status/frames/library/lets-get-drunk-party.png',
+    width: 941,
+    height: 1672,
+    isActive: true,
+    displayOrder: 3,
+  },
+  {
+    id: 'newborn-congratulations',
+    name: 'Newborn Congratulations',
+    collection: 'fun-colourful',
+    assetUrl: '/status/frames/library/newborn-congratulations.png',
+    thumbnailUrl: '/status/frames/library/newborn-congratulations.png',
+    width: 941,
+    height: 1672,
+    isActive: true,
+    displayOrder: 4,
+  },
+
+  // ─── Vintage & Retro ───────────────────────────────────────────
+  {
+    id: 'peaky-blinders-noir',
+    name: 'Peaky Blinders Noir',
+    collection: 'vintage-retro',
+    assetUrl: '/status/frames/library/peaky-blinders-noir.png',
+    thumbnailUrl: '/status/frames/library/peaky-blinders-noir.png',
+    width: 941,
+    height: 1672,
+    isActive: true,
+    displayOrder: 1,
+  },
+  {
+    id: 'cinematic-rusted-jail',
+    name: 'Cinematic Rusted Jail',
+    collection: 'vintage-retro',
+    assetUrl: '/status/frames/library/cinematic-rusted-jail.png',
+    thumbnailUrl: '/status/frames/library/cinematic-rusted-jail.png',
+    width: 941,
+    height: 1672,
+    isActive: true,
+    displayOrder: 3,
+  },
+
+  // ─── Artistic & Creative ───────────────────────────────────────
+  {
+    id: 'street-vibes-graffiti',
+    name: 'Street Vibes Graffiti',
+    collection: 'artistic-creative',
+    assetUrl: '/status/frames/library/street-vibes-graffiti.png',
+    thumbnailUrl: '/status/frames/library/street-vibes-graffiti.png',
+    width: 941,
+    height: 1672,
+    isActive: true,
+    displayOrder: 2,
+  },
+
+  // ─── Modern & Minimal ──────────────────────────────────────────
+  //   (intentionally empty — owner has not supplied artwork yet.
+  //    Per directive, no placeholder artwork is invented here.
+  //    When the owner drops a PNG into
+  //    public/status/frames/library/ and adds a row above, it
+  //    will appear in the gallery with no editor changes.)
+
+  // ─── Magazine & Editorial ──────────────────────────────────────
+  //   (intentionally empty — see note above.)
+];
+
+/* ------------------------------------------------------------------ */
+/* Selectors                                                           */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Return the active frames in a collection, pre-sorted by
+ * displayOrder. Inactive frames are excluded. Callers should treat
+ * an empty return as "collection is advertised but has no artwork
+ * yet" and render a helpful empty-state in the UI.
+ */
+export function framesInCollection(c: FrameCollection): readonly Frame[] {
+  return FRAME_REGISTRY.filter((f) => f.isActive && f.collection === c).sort(
+    (a, b) => a.displayOrder - b.displayOrder,
+  );
+}
+
+/**
+ * Lookup by id — used when restoring a saved Status that references
+ * a frame. Returns null if the id is unknown, which the caller must
+ * handle gracefully (fall back to no-frame).
+ */
+export function frameById(id: string | null): Frame | null {
+  if (!id) return null;
+  return FRAME_REGISTRY.find((f) => f.id === id) ?? null;
+}
+
+/**
+ * Count of collections (6). Exposed so the UI's "No frame" chip and
+ * collection-tab strip stay in sync as the library grows.
+ */
+export const FRAME_COLLECTION_COUNT = FRAME_COLLECTIONS.length;

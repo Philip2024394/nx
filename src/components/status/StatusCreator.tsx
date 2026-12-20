@@ -68,6 +68,8 @@ import { usePreviewMode } from '@/lib/preview-mode';
 import { createStatus, type CreateStatusInput } from '@/lib/status/client';
 import type { Status } from '@/lib/types';
 import { StatusAudiencePicker } from './StatusAudiencePicker';
+import { StatusFramesPanel } from './StatusFrames';
+import { frameById } from '@/lib/status/frames';
 import {
   STATUS_STICKERS,
   StickerGlyph,
@@ -209,7 +211,7 @@ export type StatusCreatorProps = {
 };
 
 type Mode = 'picker' | 'text' | 'image' | 'video';
-type ImageTool = 'transform' | 'filter' | 'text' | 'draw' | 'sticker';
+type ImageTool = 'transform' | 'filter' | 'frame' | 'text' | 'draw' | 'sticker';
 
 export default function StatusCreator({ onClose, onCreated }: StatusCreatorProps) {
   const { preview } = usePreviewMode();
@@ -246,6 +248,13 @@ export default function StatusCreator({ onClose, onCreated }: StatusCreatorProps
   const [strokes, setStrokes] = useState<DrawStroke[]>([]);
   const [imageTool, setImageTool] = useState<ImageTool>('transform');
   const [selectedOverlayId, setSelectedOverlayId] = useState<string | null>(null);
+  // Frame library state. frameId is the user's chosen frame
+  // (serialisable); frameImage is the decoded HTMLImageElement the
+  // bake needs. We decode on APPLY (not on hover) so idle users
+  // don't trigger 9 decodes just browsing the gallery.
+  const [frameId, setFrameId] = useState<string | null>(null);
+  const [frameImage, setFrameImage] = useState<HTMLImageElement | null>(null);
+  const [frameLoading, setFrameLoading] = useState(false);
   const [drawColor, setDrawColor] = useState<string>(DRAW_COLORS[0]!);
   const [drawWidth, setDrawWidth] = useState<number>(DRAW_WIDTHS[1]!);
 
@@ -317,6 +326,11 @@ export default function StatusCreator({ onClose, onCreated }: StatusCreatorProps
       setStrokes([]);
       setImageTool('transform');
       setSelectedOverlayId(null);
+      // New image — clear any previously-chosen frame. The user
+      // should actively choose a frame for THIS photo, not inherit
+      // a frame that was fitting a different composition.
+      setFrameId(null);
+      setFrameImage(null);
       setMode('image');
     } catch {
       URL.revokeObjectURL(url);
@@ -452,6 +466,42 @@ export default function StatusCreator({ onClose, onCreated }: StatusCreatorProps
     setTransform({ ...DEFAULT_TRANSFORM });
   }, [displayMode]);
 
+  /* ---------- Frame apply / clear ---------- */
+  const applyFrame = useCallback(async (nextId: string | null) => {
+    if (nextId === null) {
+      setFrameId(null);
+      setFrameImage(null);
+      return;
+    }
+    const frame = frameById(nextId);
+    if (!frame) {
+      // Unknown id — silently fall back to no-frame. Caller UI
+      // never surfaces a frame that isn't in the registry so this
+      // branch is defensive.
+      setFrameId(null);
+      setFrameImage(null);
+      return;
+    }
+    setFrameLoading(true);
+    try {
+      const img = await loadImage(frame.assetUrl);
+      setFrameId(nextId);
+      setFrameImage(img);
+    } catch {
+      // Keep the previous frame in place and surface an error so
+      // the user isn't left in a confusing "I clicked Use frame
+      // and nothing happened" state.
+      setErr({ code: 'frame_load_failed', status: 0 });
+    } finally {
+      setFrameLoading(false);
+    }
+  }, []);
+
+  const clearFrame = useCallback(() => {
+    setFrameId(null);
+    setFrameImage(null);
+  }, []);
+
   /* ---------- Serialise to server overlays ---------- */
   const toServerOverlays = useCallback((): Status['overlays'] => {
     return overlays.map((o) => {
@@ -531,6 +581,7 @@ export default function StatusCreator({ onClose, onCreated }: StatusCreatorProps
               image,
               transform,
               displayMode,
+              frame: frameImage,
               filter,
               overlays: overlays.map(toComposeOverlay),
               strokes,
@@ -695,6 +746,11 @@ export default function StatusCreator({ onClose, onCreated }: StatusCreatorProps
             onDeleteOverlay={deleteOverlay}
             onUndoStroke={undoStroke}
             onClearStrokes={clearStrokes}
+            frameId={frameId}
+            frameImage={frameImage}
+            frameLoading={frameLoading}
+            onApplyFrame={applyFrame}
+            onClearFrame={clearFrame}
           />
         )}
 
@@ -1045,6 +1101,16 @@ type ImageBodyProps = {
   onDeleteOverlay: (id: string) => void;
   onUndoStroke: () => void;
   onClearStrokes: () => void;
+  /** Currently-applied frame id (null = no frame). */
+  frameId: string | null;
+  /** Decoded frame image for the preview compositing + bake. */
+  frameImage: HTMLImageElement | null;
+  /** True while a frame is being fetched + decoded. */
+  frameLoading: boolean;
+  /** Parent handler that loads the asset and updates frameImage. */
+  onApplyFrame: (id: string | null) => void;
+  /** Parent handler that clears the active frame. */
+  onClearFrame: () => void;
 };
 
 function ImageModeBody(p: ImageBodyProps) {
@@ -1404,6 +1470,35 @@ function ImageModeBody(p: ImageBodyProps) {
             }}
           />
 
+          {/* Frame layer — transparent artwork drawn above the user
+              image, below strokes/overlays. Fixed position: the
+              frame NEVER receives user pan/pinch — only the photo
+              underneath moves (owner directive: "The frame stays
+              fixed while the user moves and zooms their photograph
+              underneath it"). pointerEvents:none lets the gesture
+              layer underneath see every pointer. object-fit:cover
+              + inset-0 matches the bake's cover-scale fill. */}
+          {p.frameImage && (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              alt=""
+              src={p.frameImage.src}
+              draggable={false}
+              aria-hidden
+              style={{
+                position: 'absolute',
+                inset: 0,
+                width: '100%',
+                height: '100%',
+                objectFit: 'cover',
+                pointerEvents: 'none',
+                // Frame is authored artwork; NOT filtered. Matches
+                // the bake behaviour so what the user sees is what
+                // the published JPEG shows.
+              }}
+            />
+          )}
+
           {/* Freehand draw canvas */}
           <canvas
             ref={strokeCanvasRef}
@@ -1451,6 +1546,15 @@ function ImageModeBody(p: ImageBodyProps) {
         >
           <ToolButton label="Crop"    active={p.activeTool === 'transform'} onClick={() => { p.setActiveTool('transform'); p.setSelectedOverlayId(null); }} glyph="transform" />
           <ToolButton label="Filter"  active={p.activeTool === 'filter'}    onClick={() => { p.setActiveTool('filter');    p.setSelectedOverlayId(null); }} glyph="filter" />
+          <ToolButton
+            label="Frame"
+            active={p.activeTool === 'frame'}
+            onClick={() => { p.setActiveTool('frame'); p.setSelectedOverlayId(null); }}
+            glyph="frame"
+            /* Subtle green pip if a frame is applied, so users
+               scanning the rail know "oh right, I have a frame on". */
+            indicator={p.frameId ? 'applied' : null}
+          />
           <ToolButton label="Text"    active={p.activeTool === 'text'}      onClick={() => { p.setActiveTool('text'); }} glyph="text" />
           <ToolButton label="Draw"    active={p.activeTool === 'draw'}      onClick={() => { p.setActiveTool('draw');     p.setSelectedOverlayId(null); }} glyph="draw" />
           <ToolButton label="Sticker" active={p.activeTool === 'sticker'}   onClick={() => { p.setActiveTool('sticker'); }} glyph="sticker" />
@@ -1470,6 +1574,23 @@ function ImageModeBody(p: ImageBodyProps) {
         )}
         {p.activeTool === 'filter' && (
           <FilterPanel filter={p.filter} setFilter={p.setFilter} />
+        )}
+        {p.activeTool === 'frame' && (
+          <>
+            <StatusFramesPanel
+              activeFrameId={p.frameId}
+              onApplyFrame={p.onApplyFrame}
+              onClearFrame={p.onClearFrame}
+            />
+            {p.frameLoading && (
+              <div
+                role="status"
+                className="mt-2 text-[11px] text-white/60"
+              >
+                Loading frame…
+              </div>
+            )}
+          </>
         )}
         {p.activeTool === 'text' && (
           <TextPanel
@@ -1513,22 +1634,29 @@ function ToolButton({
   active,
   onClick,
   glyph,
+  indicator,
 }: {
   label: string;
   active: boolean;
   onClick: () => void;
-  glyph: 'transform' | 'filter' | 'text' | 'draw' | 'sticker';
+  glyph: 'transform' | 'filter' | 'frame' | 'text' | 'draw' | 'sticker';
+  /**
+   * Optional status dot. 'applied' = green pip, used by the Frame
+   * button to signal "you have a frame on this Status". null hides
+   * the dot entirely.
+   */
+  indicator?: 'applied' | null;
 }) {
   // Rail buttons are 48×52 — large enough for a comfortable finger
   // target (Apple HIG 44pt minimum) without crowding the canvas, and
-  // tall enough to stack 5 of them inside a 9:16 canvas on a 390×844
+  // tall enough to stack 6 of them inside a 9:16 canvas on a 390×844
   // chassis. Label is below the icon at 10px so it reads on 360×780
   // without truncation for "Sticker" (7 chars).
   return (
     <button
       type="button"
       onClick={onClick}
-      className={`w-full flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-lg transition ${
+      className={`relative w-full flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-lg transition ${
         active
           ? 'bg-brand-500 text-white shadow-[0_0_0_1px_rgba(255,255,255,0.15)]'
           : 'bg-white/5 text-white/70 hover:bg-white/10'
@@ -1539,14 +1667,21 @@ function ToolButton({
     >
       <ToolIcon glyph={glyph} />
       <span className="text-[10px] leading-none">{label}</span>
+      {indicator === 'applied' && (
+        <span
+          aria-hidden
+          className="absolute top-1 right-1 inline-block w-1.5 h-1.5 rounded-full bg-emerald-400"
+        />
+      )}
     </button>
   );
 }
 
-function ToolIcon({ glyph }: { glyph: 'transform' | 'filter' | 'text' | 'draw' | 'sticker' }) {
+function ToolIcon({ glyph }: { glyph: 'transform' | 'filter' | 'frame' | 'text' | 'draw' | 'sticker' }) {
   const common = { width: 20, height: 20, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const };
   if (glyph === 'transform') return (<svg {...common}><path d="M6 4v5h5" /><path d="M18 20v-5h-5" /><path d="M20 6a8 8 0 0 0-14 1" /><path d="M4 18a8 8 0 0 0 14-1" /></svg>);
   if (glyph === 'filter')    return (<svg {...common}><circle cx="8" cy="10" r="4" /><circle cx="16" cy="14" r="4" /></svg>);
+  if (glyph === 'frame')     return (<svg {...common}><rect x="3" y="3" width="18" height="18" rx="2" /><rect x="7" y="7" width="10" height="10" rx="1" /></svg>);
   if (glyph === 'text')      return (<svg {...common}><path d="M6 6h12M12 6v12" /></svg>);
   if (glyph === 'draw')      return (<svg {...common}><path d="M4 20l4-1 11-11-3-3L5 16l-1 4z" /></svg>);
   return (<svg {...common}><circle cx="12" cy="12" r="9" /><path d="M9 10h.01M15 10h.01M8 14c1 1.5 3 2.5 4 2.5s3-1 4-2.5" /></svg>);
