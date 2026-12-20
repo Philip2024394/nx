@@ -816,10 +816,18 @@ function ModePicker({
           </div>
         </div>
       </button>
+      {/*
+        `capture="environment"` tells mobile browsers to prefer the
+        rear camera for live capture when the user taps this input.
+        On desktop the attribute is ignored and the standard file
+        picker opens. Users still get a "Choose file" option on
+        mobile — `capture` is a hint, not a lock.
+      */}
       <input
         ref={videoRef}
         type="file"
         accept="video/*"
+        capture="environment"
         className="hidden"
         onChange={(e) => {
           const f = e.currentTarget.files?.[0];
@@ -1848,40 +1856,88 @@ function VideoModeBody({
 
       {duration !== null && (
         <div className="mt-3 space-y-3">
-          <div className="text-[11px] text-white/60">
-            Trim up to 15 seconds. Source is {Math.round(duration / 100) / 10}s.
-          </div>
+          {/*
+            Owner requirement 2026-12-20: "if a person upload a
+            1-minute video we must have way that our video upload
+            will cut the first section as our time limit, so user
+            always sure of upload." trimEnd is already pre-set to
+            min(duration, 15s) when metadata loads. This banner
+            makes it visible WHY the slider ends where it does, so
+            the user understands they do not need to touch anything
+            before publishing.
+          */}
+          {duration > VIDEO_MAX_MS ? (
+            <div className="rounded-lg bg-brand-500/10 border border-brand-500/30 px-3 py-2 text-[11px] text-brand-100">
+              <div className="font-semibold text-white/90 mb-0.5">
+                First 15 seconds auto-selected
+              </div>
+              <div className="text-white/70 leading-snug">
+                Your {Math.round(duration / 100) / 10}s video has been pre-trimmed to the first 15s so it is always ready to upload. Drag the Start slider to shift the 15-second window later in the video.
+              </div>
+            </div>
+          ) : (
+            <div className="text-[11px] text-white/60">
+              Source is {Math.round(duration / 100) / 10}s (within 15s limit).
+            </div>
+          )}
           <Slider
             label={`Start (${Math.round(trimStart / 100) / 10}s)`}
             value={trimStart}
             min={0}
-            max={visibleEnd}
+            max={Math.max(0, duration - 500)}
             step={100}
             onChange={(v) => {
-              const nv = Math.min(v, trimEnd - 500);
-              setTrimStart(Math.max(0, nv));
+              // Owner requirement: when the source is longer than
+              // 15s, dragging Start forward moves End with it so the
+              // 15-second window slides along the timeline instead
+              // of shrinking. This guarantees the output is always
+              // exactly 15s (or the source length, whichever is
+              // smaller) without the user having to think about it.
+              const clampedStart = Math.max(0, Math.min(v, Math.max(0, duration - 500)));
+              setTrimStart(clampedStart);
+              if (duration > VIDEO_MAX_MS) {
+                setTrimEnd(Math.min(duration, clampedStart + VIDEO_MAX_MS));
+              } else {
+                // Short source: keep end pinned to source length so
+                // the full clip stays selected.
+                setTrimEnd(Math.min(duration, Math.max(clampedStart + 500, trimEnd)));
+              }
               const vid = videoRef.current;
-              if (vid) vid.currentTime = Math.max(0, nv) / 1000;
+              if (vid) vid.currentTime = clampedStart / 1000;
             }}
           />
           <Slider
             label={`End (${Math.round(trimEnd / 100) / 10}s)`}
             value={trimEnd}
             min={Math.min(trimStart + 500, visibleEnd)}
-            max={visibleEnd}
+            max={Math.min(duration, trimStart + VIDEO_MAX_MS)}
             step={100}
-            onChange={(v) => setTrimEnd(Math.max(trimStart + 500, Math.min(v, VIDEO_MAX_MS)))}
+            onChange={(v) =>
+              setTrimEnd(
+                Math.max(trimStart + 500, Math.min(v, trimStart + VIDEO_MAX_MS, duration)),
+              )
+            }
           />
+          <div className="text-[10px] text-white/40">
+            Window: {Math.round((trimEnd - trimStart) / 100) / 10}s
+          </div>
         </div>
       )}
 
+      {/*
+        Honest status: trim markers DO drive the preview (playback
+        snaps back to trimStart when it passes trimEnd), but the
+        final encoded bytes are not cut client-side yet — that
+        needs the server submission path which is still gated.
+        See owner directive §3 / Batch 8 storage approval.
+      */}
       <div
         role="status"
         className="mt-4 rounded-lg bg-white/5 border border-white/10 px-3 py-2 text-xs text-white/70"
       >
         <div className="font-semibold text-white/85 mb-0.5">Video posting coming soon</div>
-        <div>
-          You can trim and preview here, but posting video is not available yet. Save your trim choices and try a Text or Photo status for now.
+        <div className="leading-snug">
+          You can trim, preview and shift the 15-second window here. Posting the trimmed clip needs the storage path to be turned on — your trim choices are kept but the bytes are not sent yet. Text and Photo statuses post today.
         </div>
       </div>
     </div>
