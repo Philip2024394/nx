@@ -1151,81 +1151,96 @@ function ImageModeBody(p: ImageBodyProps) {
     : null;
 
   return (
-    <div className="px-3">
-      {/* 9:16 preview area */}
-      <div
-        ref={previewRef}
-        className="relative mx-auto mt-2 rounded-xl overflow-hidden bg-black select-none touch-none"
-        style={{ aspectRatio: '9 / 16', maxWidth: 'min(100%, 320px)', width: '100%' }}
-        onPointerDown={(e) => {
-          if (p.activeTool === 'transform') onImagePointerDown(e);
-          if (p.activeTool === 'draw') onDrawPointerDown(e);
-          if (p.activeTool !== 'transform' && p.activeTool !== 'draw') {
-            // tapping empty canvas deselects overlays
-            p.setSelectedOverlayId(null);
-          }
-        }}
-        onPointerMove={(e) => {
-          onImagePointerMove(e);
-          onDrawPointerMove(e);
-          onOverlayPointerMove(e);
-        }}
-        onPointerUp={(e) => {
-          onImagePointerUp(e);
-          onDrawPointerUp(e);
-          onOverlayPointerUp(e);
-        }}
-        onPointerCancel={(e) => {
-          onImagePointerUp(e);
-          onDrawPointerUp(e);
-          onOverlayPointerUp(e);
-        }}
-      >
-        {/* Image — CSS filter + transform live. The bake path uses the
-            SAME filter string so what you see is what you get. */}
-        <img
-          alt=""
-          src={p.image.src}
-          draggable={false}
-          style={{
-            position: 'absolute',
-            left: '50%',
-            top: '50%',
-            width: '100%',
-            height: '100%',
-            objectFit: 'cover',
-            transform: `translate(-50%, -50%) rotate(${p.transform.rotationDeg}deg) translate(${p.transform.tx * 50}%, ${p.transform.ty * 50}%) scale(${p.transform.scale})`,
-            filter: cssFilter(p.filter),
-            transformOrigin: 'center center',
-            pointerEvents: 'none',
+    <div className="px-2">
+      {/*
+        Canvas-dominant layout (owner directive 2026-12-20 §5):
+        preview on the left, compact vertical rail on the right.
+        The rail is ~48px wide so the 9:16 canvas keeps the
+        remaining width on both 390×844 and 360×780 mobile
+        chassis. Panel slides in below the row — canvas remains
+        dominant above the fold.
+      */}
+      <div className="mt-2 flex gap-2 items-start justify-center">
+        {/* 9:16 preview area */}
+        <div
+          ref={previewRef}
+          className="relative rounded-xl overflow-hidden bg-black select-none touch-none flex-1"
+          style={{ aspectRatio: '9 / 16', maxWidth: 'min(100%, 272px)' }}
+          onPointerDown={(e) => {
+            if (p.activeTool === 'transform') onImagePointerDown(e);
+            if (p.activeTool === 'draw') onDrawPointerDown(e);
+            if (p.activeTool !== 'transform' && p.activeTool !== 'draw') {
+              // tapping empty canvas deselects overlays
+              p.setSelectedOverlayId(null);
+            }
           }}
-        />
-
-        {/* Freehand draw canvas */}
-        <canvas
-          ref={strokeCanvasRef}
-          className="absolute inset-0"
-          style={{ pointerEvents: p.activeTool === 'draw' ? 'auto' : 'none' }}
-        />
-
-        {/* Overlays */}
-        {[...p.overlays].sort((a, b) => a.layer - b.layer).map((o) => (
-          <OverlayView
-            key={o.id}
-            overlay={o}
-            selected={p.selectedOverlayId === o.id}
-            onPointerDown={(e) => onOverlayPointerDown(e, o.id)}
+          onPointerMove={(e) => {
+            onImagePointerMove(e);
+            onDrawPointerMove(e);
+            onOverlayPointerMove(e);
+          }}
+          onPointerUp={(e) => {
+            onImagePointerUp(e);
+            onDrawPointerUp(e);
+            onOverlayPointerUp(e);
+          }}
+          onPointerCancel={(e) => {
+            onImagePointerUp(e);
+            onDrawPointerUp(e);
+            onOverlayPointerUp(e);
+          }}
+        >
+          {/* Image — CSS filter + transform live. The bake path uses the
+              SAME filter string so what you see is what you get. */}
+          <img
+            alt=""
+            src={p.image.src}
+            draggable={false}
+            style={{
+              position: 'absolute',
+              left: '50%',
+              top: '50%',
+              width: '100%',
+              height: '100%',
+              objectFit: 'cover',
+              transform: `translate(-50%, -50%) rotate(${p.transform.rotationDeg}deg) translate(${p.transform.tx * 50}%, ${p.transform.ty * 50}%) scale(${p.transform.scale})`,
+              filter: cssFilter(p.filter),
+              transformOrigin: 'center center',
+              pointerEvents: 'none',
+            }}
           />
-        ))}
-      </div>
 
-      {/* Tool bar */}
-      <div className="mt-3 flex items-center justify-center gap-1 px-2">
-        <ToolButton label="Crop"    active={p.activeTool === 'transform'} onClick={() => { p.setActiveTool('transform'); p.setSelectedOverlayId(null); }} glyph="transform" />
-        <ToolButton label="Filter"  active={p.activeTool === 'filter'}    onClick={() => { p.setActiveTool('filter');    p.setSelectedOverlayId(null); }} glyph="filter" />
-        <ToolButton label="Text"    active={p.activeTool === 'text'}      onClick={() => { p.setActiveTool('text'); }} glyph="text" />
-        <ToolButton label="Draw"    active={p.activeTool === 'draw'}      onClick={() => { p.setActiveTool('draw');     p.setSelectedOverlayId(null); }} glyph="draw" />
-        <ToolButton label="Sticker" active={p.activeTool === 'sticker'}   onClick={() => { p.setActiveTool('sticker'); }} glyph="sticker" />
+          {/* Freehand draw canvas */}
+          <canvas
+            ref={strokeCanvasRef}
+            className="absolute inset-0"
+            style={{ pointerEvents: p.activeTool === 'draw' ? 'auto' : 'none' }}
+          />
+
+          {/* Overlays */}
+          {[...p.overlays].sort((a, b) => a.layer - b.layer).map((o) => (
+            <OverlayView
+              key={o.id}
+              overlay={o}
+              selected={p.selectedOverlayId === o.id}
+              onPointerDown={(e) => onOverlayPointerDown(e, o.id)}
+            />
+          ))}
+        </div>
+
+        {/* Compact vertical tool rail */}
+        <div
+          className="flex flex-col gap-1 shrink-0"
+          style={{ width: 48 }}
+          role="toolbar"
+          aria-label="Editing tools"
+        >
+          <ToolButton label="Crop"    active={p.activeTool === 'transform'} onClick={() => { p.setActiveTool('transform'); p.setSelectedOverlayId(null); }} glyph="transform" />
+          <ToolButton label="Filter"  active={p.activeTool === 'filter'}    onClick={() => { p.setActiveTool('filter');    p.setSelectedOverlayId(null); }} glyph="filter" />
+          <ToolButton label="Text"    active={p.activeTool === 'text'}      onClick={() => { p.setActiveTool('text'); }} glyph="text" />
+          <ToolButton label="Draw"    active={p.activeTool === 'draw'}      onClick={() => { p.setActiveTool('draw');     p.setSelectedOverlayId(null); }} glyph="draw" />
+          <ToolButton label="Sticker" active={p.activeTool === 'sticker'}   onClick={() => { p.setActiveTool('sticker'); }} glyph="sticker" />
+        </div>
       </div>
 
       {/* Tool panel */}
@@ -1284,17 +1299,26 @@ function ToolButton({
   onClick: () => void;
   glyph: 'transform' | 'filter' | 'text' | 'draw' | 'sticker';
 }) {
+  // Rail buttons are 48×52 — large enough for a comfortable finger
+  // target (Apple HIG 44pt minimum) without crowding the canvas, and
+  // tall enough to stack 5 of them inside a 9:16 canvas on a 390×844
+  // chassis. Label is below the icon at 10px so it reads on 360×780
+  // without truncation for "Sticker" (7 chars).
   return (
     <button
       type="button"
       onClick={onClick}
-      className={`flex-1 flex flex-col items-center gap-1 py-2 rounded-lg text-[11px] transition ${
-        active ? 'bg-brand-500 text-white' : 'bg-white/5 text-white/70 hover:bg-white/10'
+      className={`w-full flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-lg transition ${
+        active
+          ? 'bg-brand-500 text-white shadow-[0_0_0_1px_rgba(255,255,255,0.15)]'
+          : 'bg-white/5 text-white/70 hover:bg-white/10'
       }`}
+      style={{ minHeight: 52 }}
       aria-pressed={active}
+      title={label}
     >
       <ToolIcon glyph={glyph} />
-      <span>{label}</span>
+      <span className="text-[10px] leading-none">{label}</span>
     </button>
   );
 }
