@@ -1098,24 +1098,105 @@ function ImageModeBody(p: ImageBodyProps) {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
   }
 
-  /* ---- Pan drag on image (transform tool) ---- */
+  /* ---- Pan + pinch gesture on image (transform tool) ----
+   *
+   * Owner directive 2026-12-20: "Allow pinch-to-zoom on mobile."
+   *
+   * We track every active pointer in a Map. One pointer = pan drag.
+   * Two or more = pinch gesture: midpoint drives pan; distance ratio
+   * (vs the distance when the second finger landed) drives scale.
+   *
+   * This path shares the same ImageTransform used by the single-
+   * pointer drag so a user can seamlessly go from drag to pinch to
+   * drag during a single gesture without a jump.
+   */
+  const pointers = useRef<Map<number, { x: number; y: number }>>(new Map());
   const panState = useRef<{ startX: number; startY: number; startTx: number; startTy: number } | null>(null);
+  const pinchState = useRef<{
+    startDist: number;
+    startMidX: number;
+    startMidY: number;
+    startScale: number;
+    startTx: number;
+    startTy: number;
+  } | null>(null);
+
+  function pointerMid(): { x: number; y: number; dist: number } | null {
+    if (pointers.current.size < 2) return null;
+    const vals = Array.from(pointers.current.values());
+    const a = vals[0]!;
+    const b = vals[1]!;
+    return {
+      x: (a.x + b.x) / 2,
+      y: (a.y + b.y) / 2,
+      dist: Math.hypot(a.x - b.x, a.y - b.y),
+    };
+  }
+
   function onImagePointerDown(e: ReactPointerEvent) {
     if (p.activeTool !== 'transform') return;
     (e.target as Element).setPointerCapture(e.pointerId);
-    panState.current = {
-      startX: e.clientX,
-      startY: e.clientY,
-      startTx: p.transform.tx,
-      startTy: p.transform.ty,
-    };
+    pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+    if (pointers.current.size === 1) {
+      // Start pan.
+      panState.current = {
+        startX: e.clientX,
+        startY: e.clientY,
+        startTx: p.transform.tx,
+        startTy: p.transform.ty,
+      };
+      pinchState.current = null;
+    } else if (pointers.current.size === 2) {
+      // Second finger landed — switch to pinch. Snapshot the midpoint
+      // and distance so onMove measures DELTAS from here, which
+      // eliminates the "jump" you get from measuring absolute values.
+      const mid = pointerMid();
+      if (mid) {
+        pinchState.current = {
+          startDist: mid.dist,
+          startMidX: mid.x,
+          startMidY: mid.y,
+          startScale: p.transform.scale,
+          startTx: p.transform.tx,
+          startTy: p.transform.ty,
+        };
+      }
+      // Pan baseline becomes stale once two fingers are down.
+      panState.current = null;
+    }
   }
+
   function onImagePointerMove(e: ReactPointerEvent) {
-    const s = panState.current;
-    if (!s) return;
+    if (!pointers.current.has(e.pointerId)) return;
+    pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
     const box = previewRef.current?.getBoundingClientRect();
     if (!box) return;
-    const dx = (e.clientX - s.startX) / box.width * 2; // -1..1 space
+
+    // Two-pointer: pinch + pan via midpoint.
+    if (pointers.current.size >= 2 && pinchState.current) {
+      const s = pinchState.current;
+      const mid = pointerMid();
+      if (!mid) return;
+      const distRatio = mid.dist / Math.max(1, s.startDist);
+      // Clamp scale: allow modest zoom-out in Fit/Original, cap at 3×.
+      const nextScale = clamp(s.startScale * distRatio, 0.4, 3);
+      const dx = (mid.x - s.startMidX) / box.width * 2;
+      const dy = (mid.y - s.startMidY) / box.height * 2;
+      p.setTransform({
+        ...p.transform,
+        scale: nextScale,
+        tx: clamp(s.startTx + dx, -1.5, 1.5),
+        ty: clamp(s.startTy + dy, -1.5, 1.5),
+      });
+      return;
+    }
+
+    // Single-pointer pan.
+    const s = panState.current;
+    if (!s) return;
+    const dx = (e.clientX - s.startX) / box.width * 2;
     const dy = (e.clientY - s.startY) / box.height * 2;
     p.setTransform({
       ...p.transform,
@@ -1123,9 +1204,28 @@ function ImageModeBody(p: ImageBodyProps) {
       ty: clamp(s.startTy + dy, -1.5, 1.5),
     });
   }
+
   function onImagePointerUp(e: ReactPointerEvent) {
-    panState.current = null;
+    pointers.current.delete(e.pointerId);
     try { (e.target as Element).releasePointerCapture(e.pointerId); } catch { /* ignore */ }
+    // Dropping below 2 pointers ends pinch. If one finger is still
+    // down, re-baseline pan from here so the gesture doesn't jump.
+    if (pointers.current.size < 2) {
+      pinchState.current = null;
+    }
+    if (pointers.current.size === 1) {
+      const remaining = pointers.current.values().next().value;
+      if (remaining) {
+        panState.current = {
+          startX: remaining.x,
+          startY: remaining.y,
+          startTx: p.transform.tx,
+          startTy: p.transform.ty,
+        };
+      }
+    } else if (pointers.current.size === 0) {
+      panState.current = null;
+    }
   }
 
   /* ---- Draw tool ---- */
@@ -1311,6 +1411,26 @@ function ImageModeBody(p: ImageBodyProps) {
             style={{ pointerEvents: p.activeTool === 'draw' ? 'auto' : 'none' }}
           />
 
+          {/*
+            Dashed selection frame — owner directive 2026-12-20:
+            "Display a subtle dashed selection outline ... Make the
+            selected media visually distinguishable from the Status
+            canvas."
+            Visible whenever the user is in Crop/Transform mode.
+            Purely visual; no pointer events — all interaction goes
+            through the preview container above.
+          */}
+          {p.activeTool === 'transform' && (
+            <div
+              aria-hidden
+              className="absolute inset-1 rounded-lg pointer-events-none"
+              style={{
+                border: '1.5px dashed rgba(255,255,255,0.75)',
+                boxShadow: 'inset 0 0 0 1px rgba(0,0,0,0.3)',
+              }}
+            />
+          )}
+
           {/* Overlays */}
           {[...p.overlays].sort((a, b) => a.layer - b.layer).map((o) => (
             <OverlayView
@@ -1493,7 +1613,7 @@ function TransformPanel({
         </div>
       </div>
       <div className="text-[11px] text-white/60">
-        Drag the photo to reposition. Use the Zoom slider to scale.
+        Drag the photo to reposition. Pinch with two fingers to zoom, or use the slider.
       </div>
       <Slider
         label="Zoom"
