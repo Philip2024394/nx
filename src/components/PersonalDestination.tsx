@@ -1331,7 +1331,7 @@ function ChatView({
         <div style={{ position: 'relative', zIndex: 1 }}>
           <ChatShopDiscovery defaultCountry={visitor.country} />
         </div>
-        <div ref={scrollRef} style={{ position: 'relative', zIndex: 1 }} className="flex-1 overflow-y-auto chat-scroll pt-2 pb-4 flex flex-col gap-0 bg-white/85 backdrop-blur-sm">
+        <div ref={scrollRef} style={{ position: 'relative', zIndex: 1 }} className="flex-1 overflow-y-auto chat-scroll pt-2 pb-4 flex flex-col gap-0">
           {messages.length === 0 && (
             <div className="text-center text-xs text-ink-400 mt-4 max-w-xs mx-auto space-y-1 px-4">
               <div className="text-sm text-ink-700 font-medium">
