@@ -111,7 +111,7 @@ export type Frame = {
 /* ------------------------------------------------------------------ */
 
 /**
- * The 9 owner-supplied PNGs, scattered across the 6 collections at
+ * 22 owner-supplied PNGs, scattered across 5 of the 6 collections at
  * varied display-order slots. Each artwork lives in
  * `public/status/frames/library/<id>.png`.
  *
@@ -121,12 +121,38 @@ export type Frame = {
  * 1080 × 1920, with that <0.1% aspect delta absorbed by the fit
  * calculation (negligible visual impact).
  *
- * Positions (collection, displayOrder) were randomised with a fixed
- * seed so the gallery feels varied but is reproducible across runs.
- * Themed to subject to keep gallery navigation useful.
+ * Positions (collection, displayOrder) were hand-varied so each
+ * collection feels mixed rather than clumped at slot 0. Themed to
+ * subject to keep gallery navigation useful.
+ *
+ * Modern & Minimal remains intentionally empty: none of the owner-
+ * supplied frames are minimalist. Per directive, placeholder
+ * artwork is never invented to fill a collection.
  */
 export const FRAME_REGISTRY: readonly Frame[] = [
   // ─── Luxury & Elegant ──────────────────────────────────────────
+  {
+    id: 'miss-world-glamorous-pageant',
+    name: 'Miss World Glamorous Pageant',
+    collection: 'luxury-elegant',
+    assetUrl: '/status/frames/library/miss-world-glamorous-pageant.png',
+    thumbnailUrl: '/status/frames/library/miss-world-glamorous-pageant.png',
+    width: 941,
+    height: 1672,
+    isActive: true,
+    displayOrder: 0,
+  },
+  {
+    id: 'elegant-just-married-wedding',
+    name: 'Elegant Just Married Wedding',
+    collection: 'luxury-elegant',
+    assetUrl: '/status/frames/library/elegant-just-married-wedding.png',
+    thumbnailUrl: '/status/frames/library/elegant-just-married-wedding.png',
+    width: 941,
+    height: 1672,
+    isActive: true,
+    displayOrder: 1,
+  },
   {
     id: 'luxurious-happy-birthday',
     name: 'Luxurious Happy Birthday',
@@ -139,6 +165,17 @@ export const FRAME_REGISTRY: readonly Frame[] = [
     displayOrder: 2,
   },
   {
+    id: 'free-tonight-romantic-night-out',
+    name: 'Free Tonight — Romantic Night Out',
+    collection: 'luxury-elegant',
+    assetUrl: '/status/frames/library/free-tonight-romantic-night-out.png',
+    thumbnailUrl: '/status/frames/library/free-tonight-romantic-night-out.png',
+    width: 941,
+    height: 1672,
+    isActive: true,
+    displayOrder: 3,
+  },
+  {
     id: 'glamorous-jester-hearts',
     name: 'Glamorous Jester Hearts',
     collection: 'luxury-elegant',
@@ -148,6 +185,17 @@ export const FRAME_REGISTRY: readonly Frame[] = [
     height: 1672,
     isActive: true,
     displayOrder: 4,
+  },
+  {
+    id: 'death-notice-memorial',
+    name: 'Death Notice Memorial',
+    collection: 'luxury-elegant',
+    assetUrl: '/status/frames/library/death-notice-memorial.png',
+    thumbnailUrl: '/status/frames/library/death-notice-memorial.png',
+    width: 941,
+    height: 1672,
+    isActive: true,
+    displayOrder: 5,
   },
 
   // ─── Fun & Colourful ───────────────────────────────────────────
@@ -174,6 +222,17 @@ export const FRAME_REGISTRY: readonly Frame[] = [
     displayOrder: 1,
   },
   {
+    id: 'sexy-party-photo-booth',
+    name: 'Sexy Party Photo Booth',
+    collection: 'fun-colourful',
+    assetUrl: '/status/frames/library/sexy-party-photo-booth.png',
+    thumbnailUrl: '/status/frames/library/sexy-party-photo-booth.png',
+    width: 941,
+    height: 1672,
+    isActive: true,
+    displayOrder: 2,
+  },
+  {
     id: 'lets-get-drunk-party',
     name: "Let's Get Drunk Party",
     collection: 'fun-colourful',
@@ -195,8 +254,41 @@ export const FRAME_REGISTRY: readonly Frame[] = [
     isActive: true,
     displayOrder: 4,
   },
+  {
+    id: 'single-and-loving-it',
+    name: 'Single and Loving It',
+    collection: 'fun-colourful',
+    assetUrl: '/status/frames/library/single-and-loving-it.png',
+    thumbnailUrl: '/status/frames/library/single-and-loving-it.png',
+    width: 941,
+    height: 1672,
+    isActive: true,
+    displayOrder: 5,
+  },
+  {
+    id: 'any-one-up-for-a-chat',
+    name: 'Anyone Up for a Chat?',
+    collection: 'fun-colourful',
+    assetUrl: '/status/frames/library/any-one-up-for-a-chat.png',
+    thumbnailUrl: '/status/frames/library/any-one-up-for-a-chat.png',
+    width: 941,
+    height: 1672,
+    isActive: true,
+    displayOrder: 6,
+  },
 
   // ─── Vintage & Retro ───────────────────────────────────────────
+  {
+    id: 'the-godfather-noir',
+    name: 'The Godfather Noir',
+    collection: 'vintage-retro',
+    assetUrl: '/status/frames/library/the-godfather-noir.png',
+    thumbnailUrl: '/status/frames/library/the-godfather-noir.png',
+    width: 941,
+    height: 1672,
+    isActive: true,
+    displayOrder: 0,
+  },
   {
     id: 'peaky-blinders-noir',
     name: 'Peaky Blinders Noir',
@@ -220,6 +312,63 @@ export const FRAME_REGISTRY: readonly Frame[] = [
     displayOrder: 3,
   },
 
+  // ─── Magazine & Editorial ──────────────────────────────────────
+  {
+    id: 'glossy-just-launched-shop',
+    name: 'Glossy Just Launched Shop',
+    collection: 'magazine-editorial',
+    assetUrl: '/status/frames/library/glossy-just-launched-shop.png',
+    thumbnailUrl: '/status/frames/library/glossy-just-launched-shop.png',
+    width: 941,
+    height: 1672,
+    isActive: true,
+    displayOrder: 0,
+  },
+  {
+    id: 'glossy-check-my-shop-promo',
+    name: 'Glossy Check My Shop Promo',
+    collection: 'magazine-editorial',
+    assetUrl: '/status/frames/library/glossy-check-my-shop-promo.png',
+    thumbnailUrl: '/status/frames/library/glossy-check-my-shop-promo.png',
+    width: 941,
+    height: 1672,
+    isActive: true,
+    displayOrder: 1,
+  },
+  {
+    id: 'im-hungry-foodie-photo',
+    name: "I'm Hungry — Foodie Photo",
+    collection: 'magazine-editorial',
+    assetUrl: '/status/frames/library/im-hungry-foodie-photo.png',
+    thumbnailUrl: '/status/frames/library/im-hungry-foodie-photo.png',
+    width: 941,
+    height: 1672,
+    isActive: true,
+    displayOrder: 2,
+  },
+  {
+    id: 'new-product-shop-announcement',
+    name: 'New Product Shop Announcement',
+    collection: 'magazine-editorial',
+    assetUrl: '/status/frames/library/new-product-shop-announcement.png',
+    thumbnailUrl: '/status/frames/library/new-product-shop-announcement.png',
+    width: 941,
+    height: 1672,
+    isActive: true,
+    displayOrder: 3,
+  },
+  {
+    id: 'gym-time-fitness-poster',
+    name: 'Gym Time Fitness Poster',
+    collection: 'magazine-editorial',
+    assetUrl: '/status/frames/library/gym-time-fitness-poster.png',
+    thumbnailUrl: '/status/frames/library/gym-time-fitness-poster.png',
+    width: 941,
+    height: 1672,
+    isActive: true,
+    displayOrder: 5,
+  },
+
   // ─── Artistic & Creative ───────────────────────────────────────
   {
     id: 'street-vibes-graffiti',
@@ -234,14 +383,11 @@ export const FRAME_REGISTRY: readonly Frame[] = [
   },
 
   // ─── Modern & Minimal ──────────────────────────────────────────
-  //   (intentionally empty — owner has not supplied artwork yet.
-  //    Per directive, no placeholder artwork is invented here.
-  //    When the owner drops a PNG into
-  //    public/status/frames/library/ and adds a row above, it
-  //    will appear in the gallery with no editor changes.)
-
-  // ─── Magazine & Editorial ──────────────────────────────────────
-  //   (intentionally empty — see note above.)
+  //   (intentionally empty — none of the owner-supplied frames are
+  //    minimalist. Per directive, no placeholder artwork is invented
+  //    here. When the owner drops a PNG into
+  //    public/status/frames/library/ and adds a row above, it will
+  //    appear in the gallery with no editor changes.)
 ];
 
 /* ------------------------------------------------------------------ */
