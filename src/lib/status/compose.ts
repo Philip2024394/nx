@@ -66,6 +66,30 @@ export const DEFAULT_TRANSFORM: ImageTransform = {
   rotationDeg: 0,
 };
 
+/**
+ * Display mode for the source image inside the 9:16 Status canvas
+ * (owner directive 2026-12-20 "INTERACTIVE IMAGE AND VIDEO FRAMING").
+ *
+ *   - `fill`     — image sized to cover the whole canvas; the user's
+ *                  pan/zoom chooses which part is visible. Classic
+ *                  Instagram-style crop.
+ *   - `fit`      — image sized to contain; the whole frame is
+ *                  visible, canvas space around it is filled with a
+ *                  blurred, scaled-up copy of the same image so the
+ *                  backdrop reads as "ambient" rather than letterbox
+ *                  bars.
+ *   - `original` — image sized to contain; the surrounding space is
+ *                  plain opaque black (the base canvas fill). Chosen
+ *                  when the user wants a clean, un-ornamented preview
+ *                  that preserves the native aspect ratio.
+ *
+ * In all three modes the user's ImageTransform (pan, zoom factor,
+ * rotation) still applies on top — the mode only sets the BASE scale.
+ */
+export type DisplayMode = 'fill' | 'fit' | 'original';
+
+export const DEFAULT_DISPLAY_MODE: DisplayMode = 'fill';
+
 export type FilterPreset = 'original' | 'warm' | 'cool' | 'night' | 'mono';
 
 /**
@@ -254,6 +278,12 @@ export function loadImage(src: string): Promise<HTMLImageElement> {
 export type BakeInput = {
   image: HTMLImageElement;
   transform: ImageTransform;
+  /**
+   * Base framing mode. Defaults to `'fill'` for callers that haven't
+   * been updated — keeps the pre-framing bake path byte-identical for
+   * existing tests. New callers should pass the user's current mode.
+   */
+  displayMode?: DisplayMode;
   filter: FilterSpec;
   overlays: OverlaySpec[];
   strokes: DrawStroke[];
@@ -288,24 +318,59 @@ export async function bakeStatusImage(input: BakeInput): Promise<BakeOutput> {
   ctx.fillStyle = '#000000';
   ctx.fillRect(0, 0, COMPOSE_WIDTH, COMPOSE_HEIGHT);
 
-  /* ---- Layer 1: image ---- */
+  /* ---- Layer 1: image ----
+   *
+   * Three display modes, owner-approved 2026-12-20:
+   *
+   *   fill     — cover: image scaled so shorter side matches the
+   *              canvas. Image fills every pixel; some of it may be
+   *              off-screen. User pan/zoom moves the visible crop.
+   *   fit      — contain: image scaled so longer side matches the
+   *              canvas. The whole frame is visible; the surrounding
+   *              canvas is filled with a BLURRED cover-sized copy of
+   *              the same image so there are no hard letterbox bars.
+   *   original — contain: same as fit for the image draw, but the
+   *              backdrop stays the base solid black. Honest,
+   *              un-ornamented letterbox preserving native aspect.
+   *
+   * Both the backdrop (if any) and the main image receive the CSS
+   * filter so a Night/Warm look reads consistently across the whole
+   * canvas instead of a blurred-un-filtered backdrop clashing with
+   * a filtered foreground.
+   */
+  const srcW = input.image.naturalWidth || input.image.width;
+  const srcH = input.image.naturalHeight || input.image.height;
+  const coverScale = Math.max(COMPOSE_WIDTH / srcW, COMPOSE_HEIGHT / srcH);
+  const containScale = Math.min(COMPOSE_WIDTH / srcW, COMPOSE_HEIGHT / srcH);
+  const mode: DisplayMode = input.displayMode ?? 'fill';
+
+  // Backdrop pass — only Fit uses the blurred-cover ambient fill.
+  // Original stays black (already painted above). Fill has no
+  // visible backdrop because the main image covers everything.
+  if (mode === 'fit') {
+    ctx.save();
+    ctx.filter = cssFilter(input.filter) + ' blur(24px) brightness(0.65)';
+    ctx.translate(COMPOSE_WIDTH / 2, COMPOSE_HEIGHT / 2);
+    const bdW = srcW * coverScale;
+    const bdH = srcH * coverScale;
+    ctx.drawImage(input.image, -bdW / 2, -bdH / 2, bdW, bdH);
+    ctx.restore();
+  }
+
   ctx.save();
   // Apply CSS filter before any draw call — ctx.filter uses the same
   // CSS filter() grammar as the preview, so WYSIWYG is literal.
   ctx.filter = cssFilter(input.filter);
   // Translate to centre, rotate, translate by user pan, then draw image
-  // sized to "cover" with the user scale on top.
+  // sized per display mode with the user scale on top.
   ctx.translate(COMPOSE_WIDTH / 2, COMPOSE_HEIGHT / 2);
   ctx.rotate((input.transform.rotationDeg * Math.PI) / 180);
   ctx.translate(
     input.transform.tx * COMPOSE_WIDTH * 0.5,
     input.transform.ty * COMPOSE_HEIGHT * 0.5,
   );
-  // "cover" base fit — scale so the shorter side matches the canvas.
-  const srcW = input.image.naturalWidth || input.image.width;
-  const srcH = input.image.naturalHeight || input.image.height;
-  const coverScale = Math.max(COMPOSE_WIDTH / srcW, COMPOSE_HEIGHT / srcH);
-  const finalScale = coverScale * input.transform.scale;
+  const baseScale = mode === 'fill' ? coverScale : containScale;
+  const finalScale = baseScale * input.transform.scale;
   const drawW = srcW * finalScale;
   const drawH = srcH * finalScale;
   ctx.drawImage(input.image, -drawW / 2, -drawH / 2, drawW, drawH);

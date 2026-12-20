@@ -76,9 +76,11 @@ import {
 import {
   bakeStatusImage,
   cssFilter,
+  DEFAULT_DISPLAY_MODE,
   DEFAULT_FILTER,
   DEFAULT_TRANSFORM,
   loadImage,
+  type DisplayMode,
   type DrawStroke,
   type FilterPreset,
   type FilterSpec,
@@ -229,6 +231,16 @@ export default function StatusCreator({ onClose, onCreated }: StatusCreatorProps
   const [image, setImage] = useState<HTMLImageElement | null>(null);
   const [imageUrl, setImageUrl] = useState<string | null>(null);
   const [transform, setTransform] = useState<ImageTransform>({ ...DEFAULT_TRANSFORM });
+  // Owner directive 2026-12-20: three display modes + per-mode
+  // transform memory. Switching Fit→Fill→Fit must preserve the
+  // user's previous crop in each mode. We keep a ref map of the
+  // last-seen transform per mode and swap it in on switch.
+  const [displayMode, setDisplayMode] = useState<DisplayMode>(DEFAULT_DISPLAY_MODE);
+  const transformsByModeRef = useRef<Record<DisplayMode, ImageTransform>>({
+    fill: { ...DEFAULT_TRANSFORM },
+    fit: { ...DEFAULT_TRANSFORM },
+    original: { ...DEFAULT_TRANSFORM },
+  });
   const [filter, setFilter] = useState<FilterSpec>({ ...DEFAULT_FILTER });
   const [overlays, setOverlays] = useState<UiOverlay[]>([]);
   const [strokes, setStrokes] = useState<DrawStroke[]>([]);
@@ -292,6 +304,14 @@ export default function StatusCreator({ onClose, onCreated }: StatusCreatorProps
       });
       setImage(img);
       setTransform({ ...DEFAULT_TRANSFORM });
+      // New image — clear per-mode transform memory so a stale crop
+      // from a previous photo doesn't leak into this one.
+      transformsByModeRef.current = {
+        fill: { ...DEFAULT_TRANSFORM },
+        fit: { ...DEFAULT_TRANSFORM },
+        original: { ...DEFAULT_TRANSFORM },
+      };
+      setDisplayMode(DEFAULT_DISPLAY_MODE);
       setFilter({ ...DEFAULT_FILTER });
       setOverlays([]);
       setStrokes([]);
@@ -403,6 +423,35 @@ export default function StatusCreator({ onClose, onCreated }: StatusCreatorProps
   }, []);
   const clearStrokes = useCallback(() => setStrokes([]), []);
 
+  /* ---------- Display-mode switching ----------
+   *
+   * Owner directive 2026-12-20 recommendation: "save the user's
+   * framing while they edit, so if they change from Fit to Fill
+   * and back, their previous crop isn't lost."
+   *
+   * We stash the current `transform` into the ref under the OLD
+   * mode, then load the transform for the NEW mode from the ref
+   * (which was either seeded from DEFAULT_TRANSFORM when the image
+   * was picked, or carries whatever the user last did in that mode).
+   */
+  const switchDisplayMode = useCallback(
+    (next: DisplayMode) => {
+      if (next === displayMode) return;
+      transformsByModeRef.current[displayMode] = transform;
+      setTransform(transformsByModeRef.current[next]);
+      setDisplayMode(next);
+    },
+    [displayMode, transform],
+  );
+
+  const resetFraming = useCallback(() => {
+    // Reset applies to the CURRENT mode only. Other modes keep
+    // whatever the user did there — matches the "preserve per-mode
+    // framing" recommendation.
+    transformsByModeRef.current[displayMode] = { ...DEFAULT_TRANSFORM };
+    setTransform({ ...DEFAULT_TRANSFORM });
+  }, [displayMode]);
+
   /* ---------- Serialise to server overlays ---------- */
   const toServerOverlays = useCallback((): Status['overlays'] => {
     return overlays.map((o) => {
@@ -481,6 +530,7 @@ export default function StatusCreator({ onClose, onCreated }: StatusCreatorProps
             bakeStatusImage({
               image,
               transform,
+              displayMode,
               filter,
               overlays: overlays.map(toComposeOverlay),
               strokes,
@@ -622,6 +672,9 @@ export default function StatusCreator({ onClose, onCreated }: StatusCreatorProps
             image={image}
             transform={transform}
             setTransform={setTransform}
+            displayMode={displayMode}
+            switchDisplayMode={switchDisplayMode}
+            resetFraming={resetFraming}
             filter={filter}
             setFilter={setFilter}
             overlays={overlays}
@@ -969,6 +1022,9 @@ type ImageBodyProps = {
   image: HTMLImageElement;
   transform: ImageTransform;
   setTransform: (t: ImageTransform) => void;
+  displayMode: DisplayMode;
+  switchDisplayMode: (m: DisplayMode) => void;
+  resetFraming: () => void;
   filter: FilterSpec;
   setFilter: (f: FilterSpec) => void;
   overlays: UiOverlay[];
@@ -1198,8 +1254,38 @@ function ImageModeBody(p: ImageBodyProps) {
             onOverlayPointerUp(e);
           }}
         >
-          {/* Image — CSS filter + transform live. The bake path uses the
-              SAME filter string so what you see is what you get. */}
+          {/* Blurred ambient backdrop — only in Fit mode. Matches the
+              bake path (compose.ts) which paints a blur(24px) cover
+              copy of the same image behind a contained foreground.
+              The backdrop does NOT receive the user pan/zoom because
+              that would make the ambient fill fight the foreground.
+              It DOES receive the CSS filter so a Night/Warm look is
+              consistent across the whole frame. */}
+          {p.displayMode === 'fit' && (
+            <img
+              alt=""
+              src={p.image.src}
+              draggable={false}
+              aria-hidden
+              style={{
+                position: 'absolute',
+                left: '50%',
+                top: '50%',
+                width: '100%',
+                height: '100%',
+                objectFit: 'cover',
+                transform: 'translate(-50%, -50%)',
+                filter: cssFilter(p.filter) + ' blur(24px) brightness(0.65)',
+                pointerEvents: 'none',
+              }}
+            />
+          )}
+          {/* Main image — CSS filter + transform live. The bake path
+              uses the SAME filter string and the SAME displayMode logic
+              so what you see is what you get.
+              - Fill:     object-fit cover  (fills canvas, pan/zoom crops)
+              - Fit:      object-fit contain (whole frame visible, ambient blur bg)
+              - Original: object-fit contain (whole frame visible, black bg) */}
           <img
             alt=""
             src={p.image.src}
@@ -1210,7 +1296,7 @@ function ImageModeBody(p: ImageBodyProps) {
               top: '50%',
               width: '100%',
               height: '100%',
-              objectFit: 'cover',
+              objectFit: p.displayMode === 'fill' ? 'cover' : 'contain',
               transform: `translate(-50%, -50%) rotate(${p.transform.rotationDeg}deg) translate(${p.transform.tx * 50}%, ${p.transform.ty * 50}%) scale(${p.transform.scale})`,
               filter: cssFilter(p.filter),
               transformOrigin: 'center center',
@@ -1254,7 +1340,13 @@ function ImageModeBody(p: ImageBodyProps) {
       {/* Tool panel */}
       <div className="mt-3 rounded-xl bg-white/5 border border-white/10 p-3">
         {p.activeTool === 'transform' && (
-          <TransformPanel transform={p.transform} setTransform={p.setTransform} />
+          <TransformPanel
+            transform={p.transform}
+            setTransform={p.setTransform}
+            displayMode={p.displayMode}
+            switchDisplayMode={p.switchDisplayMode}
+            resetFraming={p.resetFraming}
+          />
         )}
         {p.activeTool === 'filter' && (
           <FilterPanel filter={p.filter} setFilter={p.setFilter} />
@@ -1343,18 +1435,71 @@ function ToolIcon({ glyph }: { glyph: 'transform' | 'filter' | 'text' | 'draw' |
 function TransformPanel({
   transform,
   setTransform,
+  displayMode,
+  switchDisplayMode,
+  resetFraming,
 }: {
   transform: ImageTransform;
   setTransform: (t: ImageTransform) => void;
+  displayMode: DisplayMode;
+  switchDisplayMode: (m: DisplayMode) => void;
+  resetFraming: () => void;
 }) {
+  // Zoom slider range depends on display mode. In Fill the natural
+  // position is cover (scale=1), zoom-in only. In Fit/Original the
+  // natural position is contain (scale=1), and the user may want to
+  // zoom BEYOND contain to crop into the image — so the slider lets
+  // them go to 3× while still letting them zoom OUT a touch (0.6).
+  const zoomMin = displayMode === 'fill' ? 1 : 0.6;
+  const zoomMax = 3;
   return (
     <div className="space-y-3">
-      <div className="text-[11px] text-white/60">Drag the photo to reposition. Pinch is coming — use the slider for now.</div>
+      {/*
+        Fit / Fill / Original — owner-approved 2026-12-20.
+        Fill is the default. Switching modes preserves each mode's
+        last transform so the user can bounce between them without
+        losing their crop.
+      */}
+      <div>
+        <div className="text-[11px] text-white/60 mb-1.5">Display</div>
+        <div
+          className="flex rounded-lg bg-white/5 border border-white/10 p-0.5"
+          role="group"
+          aria-label="Display mode"
+        >
+          {(
+            [
+              { id: 'fill',     label: 'Fill',     hint: 'Fill the canvas, crop sides' },
+              { id: 'fit',      label: 'Fit',      hint: 'Whole image visible, blurred backdrop' },
+              { id: 'original', label: 'Original', hint: 'Native aspect, black backdrop' },
+            ] as const
+          ).map((m) => {
+            const active = displayMode === m.id;
+            return (
+              <button
+                key={m.id}
+                type="button"
+                onClick={() => switchDisplayMode(m.id)}
+                title={m.hint}
+                aria-pressed={active}
+                className={`flex-1 py-1.5 rounded-md text-[11px] font-semibold transition ${
+                  active ? 'bg-white/90 text-ink-900' : 'text-white/75 hover:bg-white/5'
+                }`}
+              >
+                {m.label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+      <div className="text-[11px] text-white/60">
+        Drag the photo to reposition. Use the Zoom slider to scale.
+      </div>
       <Slider
         label="Zoom"
         value={transform.scale}
-        min={1}
-        max={3}
+        min={zoomMin}
+        max={zoomMax}
         step={0.01}
         onChange={(v) => setTransform({ ...transform, scale: v })}
       />
@@ -1381,10 +1526,10 @@ function TransformPanel({
       </div>
       <button
         type="button"
-        onClick={() => setTransform({ ...DEFAULT_TRANSFORM })}
+        onClick={resetFraming}
         className="w-full text-xs text-white/60 py-1 rounded-md hover:bg-white/5"
       >
-        Reset position
+        Reset framing
       </button>
     </div>
   );
