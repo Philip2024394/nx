@@ -2006,12 +2006,62 @@ function VideoModeBody({
   onDecodeError: () => void;
 }) {
   const videoRef = useRef<HTMLVideoElement>(null);
-  // Landscape videos were being centre-cropped to 9:16 with no way to
-  // see the full frame. Track the native source aspect to pick a
-  // sensible default fit (cover for portrait ≤9:16, contain for
-  // landscape) and let the user toggle.
+  const frameRef = useRef<HTMLDivElement>(null);
   const [sourceAspect, setSourceAspect] = useState<number | null>(null);
-  const [fit, setFit] = useState<'cover' | 'contain'>('cover');
+
+  /* ---- Framing state (local — bake is still sealed) --------------
+   *
+   * Owner directive 2026-12-20 ("INTERACTIVE IMAGE AND VIDEO
+   * FRAMING") requires the same three display modes on video as on
+   * image: Fill (crop), Fit (whole frame + ambient backdrop),
+   * Original (native aspect, no backdrop). We also allow drag,
+   * pinch, and rotation.
+   *
+   * CRITICAL honesty note (owner directive §6):
+   *   "If video framing cannot yet be baked into the final output,
+   *    clearly identify that limitation and do not claim it is
+   *    complete."
+   * Our video bake path is still gated behind Batch 8 storage
+   * approval, so these controls are PREVIEW ONLY. We do not surface
+   * displayMode / transform to the parent because the parent has
+   * nothing to persist them with today — raising them to parent
+   * would imply a publish path that does not exist. The banner at
+   * the bottom tells the user explicitly.
+   */
+  const [displayMode, setDisplayMode] = useState<DisplayMode>(DEFAULT_DISPLAY_MODE);
+  const [transform, setTransform] = useState<ImageTransform>({ ...DEFAULT_TRANSFORM });
+  const transformsByModeRef = useRef<Record<DisplayMode, ImageTransform>>({
+    fill: { ...DEFAULT_TRANSFORM },
+    fit: { ...DEFAULT_TRANSFORM },
+    original: { ...DEFAULT_TRANSFORM },
+  });
+
+  // Reset framing when the source changes so one video's crop
+  // doesn't bleed into the next. videoUrl is the natural signal
+  // because the editor replaces it when the user picks a new file.
+  useEffect(() => {
+    transformsByModeRef.current = {
+      fill: { ...DEFAULT_TRANSFORM },
+      fit: { ...DEFAULT_TRANSFORM },
+      original: { ...DEFAULT_TRANSFORM },
+    };
+    setTransform({ ...DEFAULT_TRANSFORM });
+    setDisplayMode(DEFAULT_DISPLAY_MODE);
+  }, [videoUrl]);
+
+  const switchDisplayMode = useCallback((next: DisplayMode) => {
+    if (next === displayMode) return;
+    // Owner recommendation: preserve each mode's framing so toggling
+    // Fit ⇄ Fill doesn't lose the user's previous crop.
+    transformsByModeRef.current[displayMode] = transform;
+    setTransform(transformsByModeRef.current[next]);
+    setDisplayMode(next);
+  }, [displayMode, transform]);
+
+  const resetFraming = useCallback(() => {
+    transformsByModeRef.current[displayMode] = { ...DEFAULT_TRANSFORM };
+    setTransform({ ...DEFAULT_TRANSFORM });
+  }, [displayMode]);
 
   const visibleEnd = useMemo(() => {
     if (duration == null) return VIDEO_MAX_MS;
@@ -2049,47 +2099,197 @@ function VideoModeBody({
     };
   }, []);
 
+  /* ---- Pointer gestures on video (drag + pinch) -------------------
+   *
+   * Identical gesture math to the image path so the user gets the
+   * same muscle memory on both media types. Single pointer = drag;
+   * two pointers = pinch-to-zoom + midpoint pan.
+   *
+   * We removed the native <video controls> attribute because its
+   * scrubber bar steals pointer events — the user cannot
+   * meaningfully drag/pinch a preview that has a native controls
+   * overlay. Playback still loops muted via autoplay (set in
+   * onLoadedMetadata below). The user controls the output window
+   * via the Start/End trim sliders beneath.
+   */
+  const pointers = useRef<Map<number, { x: number; y: number }>>(new Map());
+  const panState = useRef<{ startX: number; startY: number; startTx: number; startTy: number } | null>(null);
+  const pinchState = useRef<{
+    startDist: number;
+    startMidX: number;
+    startMidY: number;
+    startScale: number;
+    startTx: number;
+    startTy: number;
+  } | null>(null);
+
+  function pointerMid(): { x: number; y: number; dist: number } | null {
+    if (pointers.current.size < 2) return null;
+    const vals = Array.from(pointers.current.values());
+    const a = vals[0]!;
+    const b = vals[1]!;
+    return {
+      x: (a.x + b.x) / 2,
+      y: (a.y + b.y) / 2,
+      dist: Math.hypot(a.x - b.x, a.y - b.y),
+    };
+  }
+
+  function onVideoPointerDown(e: ReactPointerEvent) {
+    (e.target as Element).setPointerCapture(e.pointerId);
+    pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pointers.current.size === 1) {
+      panState.current = {
+        startX: e.clientX,
+        startY: e.clientY,
+        startTx: transform.tx,
+        startTy: transform.ty,
+      };
+      pinchState.current = null;
+    } else if (pointers.current.size === 2) {
+      const mid = pointerMid();
+      if (mid) {
+        pinchState.current = {
+          startDist: mid.dist,
+          startMidX: mid.x,
+          startMidY: mid.y,
+          startScale: transform.scale,
+          startTx: transform.tx,
+          startTy: transform.ty,
+        };
+      }
+      panState.current = null;
+    }
+  }
+
+  function onVideoPointerMove(e: ReactPointerEvent) {
+    if (!pointers.current.has(e.pointerId)) return;
+    pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const box = frameRef.current?.getBoundingClientRect();
+    if (!box) return;
+
+    if (pointers.current.size >= 2 && pinchState.current) {
+      const s = pinchState.current;
+      const mid = pointerMid();
+      if (!mid) return;
+      const distRatio = mid.dist / Math.max(1, s.startDist);
+      const nextScale = clamp(s.startScale * distRatio, 0.4, 3);
+      const dx = (mid.x - s.startMidX) / box.width * 2;
+      const dy = (mid.y - s.startMidY) / box.height * 2;
+      setTransform({
+        ...transform,
+        scale: nextScale,
+        tx: clamp(s.startTx + dx, -1.5, 1.5),
+        ty: clamp(s.startTy + dy, -1.5, 1.5),
+      });
+      return;
+    }
+
+    const s = panState.current;
+    if (!s) return;
+    const dx = (e.clientX - s.startX) / box.width * 2;
+    const dy = (e.clientY - s.startY) / box.height * 2;
+    setTransform({
+      ...transform,
+      tx: clamp(s.startTx + dx, -1.5, 1.5),
+      ty: clamp(s.startTy + dy, -1.5, 1.5),
+    });
+  }
+
+  function onVideoPointerUp(e: ReactPointerEvent) {
+    pointers.current.delete(e.pointerId);
+    try { (e.target as Element).releasePointerCapture(e.pointerId); } catch { /* ignore */ }
+    if (pointers.current.size < 2) {
+      pinchState.current = null;
+    }
+    if (pointers.current.size === 1) {
+      const remaining = pointers.current.values().next().value;
+      if (remaining) {
+        panState.current = {
+          startX: remaining.x,
+          startY: remaining.y,
+          startTx: transform.tx,
+          startTy: transform.ty,
+        };
+      }
+    } else if (pointers.current.size === 0) {
+      panState.current = null;
+    }
+  }
+
+  const zoomMin = displayMode === 'fill' ? 1 : 0.6;
+
   return (
     <div className="px-3 pt-2">
-      <div className="mx-auto rounded-xl overflow-hidden bg-black relative" style={{ aspectRatio: '9 / 16', maxWidth: 'min(100%, 320px)', width: '100%' }}>
+      <div
+        ref={frameRef}
+        className="mx-auto rounded-xl overflow-hidden bg-black relative select-none touch-none"
+        style={{ aspectRatio: '9 / 16', maxWidth: 'min(100%, 320px)', width: '100%' }}
+        onPointerDown={videoUrl ? onVideoPointerDown : undefined}
+        onPointerMove={videoUrl ? onVideoPointerMove : undefined}
+        onPointerUp={videoUrl ? onVideoPointerUp : undefined}
+        onPointerCancel={videoUrl ? onVideoPointerUp : undefined}
+      >
         {videoUrl ? (
-          <video
-            ref={videoRef}
-            src={videoUrl}
-            onLoadedMetadata={(e) => {
-              const v = e.currentTarget;
-              setDuration(v.duration * 1000);
-              // Record native aspect so fit toggle knows which way is
-              // which. A videoWidth of 0 means metadata is incomplete;
-              // caller's duration check will surface the error.
-              if (v.videoWidth > 0 && v.videoHeight > 0) {
-                const aspect = v.videoWidth / v.videoHeight;
-                setSourceAspect(aspect);
-                // Portrait (≤ 9:16 ≈ 0.5625) gets 'cover' (fills frame
-                // with no bars). Landscape defaults to 'contain' so
-                // the user sees the whole frame; they can toggle back
-                // to 'cover' if they want the crop.
-                setFit(aspect <= 9 / 16 + 0.05 ? 'cover' : 'contain');
-              }
-              // Muted autoplay is widely allowed and gives the user
-              // an immediate "yes, it works" signal. Audio stays off
-              // until they interact with controls.
-              v.muted = true;
-              v.play().catch(() => { /* user-gesture required; harmless */ });
-            }}
-            onError={() => {
-              // Browser rejected the file — codec not supported (HEVC
-              // on Chrome Windows, AV1 on older browsers, DRM-protected
-              // MP4, etc.). Surface to the caller so the user sees a
-              // real error instead of a silent black square.
-              onDecodeError();
-            }}
-            controls
-            muted
-            playsInline
-            loop
-            className={`w-full h-full ${fit === 'cover' ? 'object-cover' : 'object-contain'}`}
-          />
+          <>
+            {/* Fit mode: solid black backdrop. Owner note — unlike
+                the still-image Fit mode we do NOT render a second
+                blurred <video> element as an ambient backdrop,
+                because duplicating a decoded video stream would
+                double GPU cost on low-end mobile for a preview-only
+                effect. The published bake path (when it lands) can
+                revisit this with a single-frame poster blur. */}
+            <video
+              ref={videoRef}
+              src={videoUrl}
+              onLoadedMetadata={(e) => {
+                const v = e.currentTarget;
+                setDuration(v.duration * 1000);
+                if (v.videoWidth > 0 && v.videoHeight > 0) {
+                  const aspect = v.videoWidth / v.videoHeight;
+                  setSourceAspect(aspect);
+                  // Pick a sensible default: tall sources (≤ 9:16)
+                  // fill naturally; landscape starts in Fit so the
+                  // user can see the whole frame.
+                  const initialMode: DisplayMode =
+                    aspect <= 9 / 16 + 0.05 ? 'fill' : 'fit';
+                  setDisplayMode(initialMode);
+                  setTransform(transformsByModeRef.current[initialMode]);
+                }
+                v.muted = true;
+                v.play().catch(() => { /* user-gesture required; harmless */ });
+              }}
+              onError={() => {
+                onDecodeError();
+              }}
+              muted
+              playsInline
+              loop
+              draggable={false}
+              style={{
+                position: 'absolute',
+                left: '50%',
+                top: '50%',
+                width: '100%',
+                height: '100%',
+                objectFit: displayMode === 'fill' ? 'cover' : 'contain',
+                transform: `translate(-50%, -50%) rotate(${transform.rotationDeg}deg) translate(${transform.tx * 50}%, ${transform.ty * 50}%) scale(${transform.scale})`,
+                transformOrigin: 'center center',
+                pointerEvents: 'none',
+              }}
+            />
+            {/* Dashed selection frame — owner directive 2026-12-20.
+                Mirrors the image editor so the user sees the same
+                affordance on both media types. */}
+            <div
+              aria-hidden
+              className="absolute inset-1 rounded-lg pointer-events-none"
+              style={{
+                border: '1.5px dashed rgba(255,255,255,0.75)',
+                boxShadow: 'inset 0 0 0 1px rgba(0,0,0,0.3)',
+              }}
+            />
+          </>
         ) : (
           <div className="absolute inset-0 grid place-items-center text-white/60 text-xs">
             No video selected
@@ -2097,24 +2297,59 @@ function VideoModeBody({
         )}
       </div>
 
-      {sourceAspect !== null && (
-        <div className="mt-2 flex items-center justify-between gap-3">
-          <div className="text-[11px] text-white/50">
-            {sourceAspect >= 1 ? 'Landscape source' : sourceAspect < 9 / 16 - 0.05 ? 'Tall source' : 'Portrait source'}
+      {videoUrl && sourceAspect !== null && (
+        <div className="mt-2 space-y-2">
+          <div className="flex items-center justify-between gap-3">
+            <div className="text-[11px] text-white/50">
+              {sourceAspect >= 1
+                ? 'Landscape source'
+                : sourceAspect < 9 / 16 - 0.05
+                  ? 'Tall source'
+                  : 'Portrait source'}
+            </div>
+            <div className="inline-flex rounded-full bg-white/5 border border-white/10 p-0.5">
+              {(['fill', 'fit', 'original'] as const).map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  onClick={() => switchDisplayMode(m)}
+                  className={`px-2.5 py-1 text-[11px] font-semibold rounded-full transition capitalize ${
+                    displayMode === m ? 'bg-white/90 text-ink-900' : 'text-white/70'
+                  }`}
+                >
+                  {m}
+                </button>
+              ))}
+            </div>
           </div>
-          <div className="inline-flex rounded-full bg-white/5 border border-white/10 p-0.5">
-            {(['cover', 'contain'] as const).map((f) => (
-              <button
-                key={f}
-                type="button"
-                onClick={() => setFit(f)}
-                className={`px-2.5 py-1 text-[11px] font-semibold rounded-full transition ${
-                  fit === f ? 'bg-white/90 text-ink-900' : 'text-white/70'
-                }`}
-              >
-                {f === 'cover' ? 'Fill' : 'Fit'}
-              </button>
-            ))}
+
+          <Slider
+            label={`Zoom ${transform.scale.toFixed(2)}×`}
+            value={transform.scale}
+            min={zoomMin}
+            max={3}
+            step={0.01}
+            onChange={(v) => setTransform({ ...transform, scale: v })}
+          />
+          <Slider
+            label={`Rotate ${Math.round(transform.rotationDeg)}°`}
+            value={transform.rotationDeg}
+            min={-180}
+            max={180}
+            step={1}
+            onChange={(v) => setTransform({ ...transform, rotationDeg: v })}
+          />
+          <div className="flex items-center justify-between">
+            <div className="text-[10px] text-white/40">
+              Drag the video to reposition. Pinch with two fingers to zoom.
+            </div>
+            <button
+              type="button"
+              onClick={resetFraming}
+              className="text-[10px] font-semibold text-white/60 hover:text-white underline underline-offset-2"
+            >
+              Reset framing
+            </button>
           </div>
         </div>
       )}
@@ -2202,7 +2437,13 @@ function VideoModeBody({
       >
         <div className="font-semibold text-white/85 mb-0.5">Video posting coming soon</div>
         <div className="leading-snug">
-          You can trim, preview and shift the 15-second window here. Posting the trimmed clip needs the storage path to be turned on — your trim choices are kept but the bytes are not sent yet. Text and Photo statuses post today.
+          You can trim, preview, shift the 15-second window, and
+          frame your video (Fit / Fill / Original, drag, pinch,
+          rotate). Posting the trimmed, framed clip needs the storage
+          path to be turned on — your choices are kept in the preview
+          but the bytes are <span className="font-semibold">not</span> sent yet,
+          and the framing is <span className="font-semibold">not</span> baked
+          into the output. Text and Photo statuses post today.
         </div>
       </div>
     </div>
