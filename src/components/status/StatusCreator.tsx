@@ -1914,7 +1914,7 @@ function TextPanel({
         </>
       )}
       {!selected && (
-        <div className="text-[11px] text-white/50">Tap "Add text" to drop a label on your photo. Drag to position, then tweak size, font and colour here.</div>
+        <div className="text-[11px] text-white/50">Tap &ldquo;Add text&rdquo; to drop a label on your photo. Drag to position, then tweak size, font and colour here.</div>
       )}
     </div>
   );
