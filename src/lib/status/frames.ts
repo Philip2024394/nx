@@ -111,7 +111,7 @@ export type Frame = {
 /* ------------------------------------------------------------------ */
 
 /**
- * 22 owner-supplied PNGs, scattered across 5 of the 6 collections at
+ * 28 owner-supplied PNGs, scattered across 5 of the 6 collections at
  * varied display-order slots. Each artwork lives in
  * `public/status/frames/library/<id>.png`.
  *
@@ -185,6 +185,17 @@ export const FRAME_REGISTRY: readonly Frame[] = [
     height: 1672,
     isActive: true,
     displayOrder: 4,
+  },
+  {
+    id: 'loving-you-romantic-rose',
+    name: 'Loving You — Romantic Rose',
+    collection: 'luxury-elegant',
+    assetUrl: '/status/frames/library/loving-you-romantic-rose.png',
+    thumbnailUrl: '/status/frames/library/loving-you-romantic-rose.png',
+    width: 941,
+    height: 1672,
+    isActive: true,
+    displayOrder: 6,
   },
   {
     id: 'death-notice-memorial',
@@ -276,6 +287,28 @@ export const FRAME_REGISTRY: readonly Frame[] = [
     isActive: true,
     displayOrder: 6,
   },
+  {
+    id: 'good-morning-rock-star',
+    name: 'Good Morning Rock Star',
+    collection: 'fun-colourful',
+    assetUrl: '/status/frames/library/good-morning-rock-star.png',
+    thumbnailUrl: '/status/frames/library/good-morning-rock-star.png',
+    width: 941,
+    height: 1672,
+    isActive: true,
+    displayOrder: 7,
+  },
+  {
+    id: 'karaoke-night-neon-party',
+    name: 'Karaoke Night Neon Party',
+    collection: 'fun-colourful',
+    assetUrl: '/status/frames/library/karaoke-night-neon-party.png',
+    thumbnailUrl: '/status/frames/library/karaoke-night-neon-party.png',
+    width: 941,
+    height: 1672,
+    isActive: true,
+    displayOrder: 8,
+  },
 
   // ─── Vintage & Retro ───────────────────────────────────────────
   {
@@ -299,6 +332,17 @@ export const FRAME_REGISTRY: readonly Frame[] = [
     height: 1672,
     isActive: true,
     displayOrder: 1,
+  },
+  {
+    id: 'cinematic-movie-recommendation',
+    name: 'Cinematic Movie Recommendation',
+    collection: 'vintage-retro',
+    assetUrl: '/status/frames/library/cinematic-movie-recommendation.png',
+    thumbnailUrl: '/status/frames/library/cinematic-movie-recommendation.png',
+    width: 941,
+    height: 1672,
+    isActive: true,
+    displayOrder: 2,
   },
   {
     id: 'cinematic-rusted-jail',
@@ -358,6 +402,17 @@ export const FRAME_REGISTRY: readonly Frame[] = [
     displayOrder: 3,
   },
   {
+    id: 'youtube-time-creative-overlay',
+    name: 'YouTube Time Creative Overlay',
+    collection: 'magazine-editorial',
+    assetUrl: '/status/frames/library/youtube-time-creative-overlay.png',
+    thumbnailUrl: '/status/frames/library/youtube-time-creative-overlay.png',
+    width: 941,
+    height: 1672,
+    isActive: true,
+    displayOrder: 4,
+  },
+  {
     id: 'gym-time-fitness-poster',
     name: 'Gym Time Fitness Poster',
     collection: 'magazine-editorial',
@@ -370,6 +425,17 @@ export const FRAME_REGISTRY: readonly Frame[] = [
   },
 
   // ─── Artistic & Creative ───────────────────────────────────────
+  {
+    id: 'im-bored-cartoon-photo',
+    name: "I'm Bored — Cartoon Photo",
+    collection: 'artistic-creative',
+    assetUrl: '/status/frames/library/im-bored-cartoon-photo.png',
+    thumbnailUrl: '/status/frames/library/im-bored-cartoon-photo.png',
+    width: 941,
+    height: 1672,
+    isActive: true,
+    displayOrder: 0,
+  },
   {
     id: 'street-vibes-graffiti',
     name: 'Street Vibes Graffiti',
