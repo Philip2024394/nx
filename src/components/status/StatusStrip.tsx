@@ -33,6 +33,7 @@
 
 import Avatar from '@/components/Avatar';
 import type { StatusContactRow, StatusFeedGroup } from '@/lib/status/client';
+import { DailyThoughtCard } from '@/components/status/DailyThoughtCard';
 
 export type StatusStripProps = {
   groups: StatusFeedGroup[];
@@ -46,6 +47,19 @@ export type StatusStripProps = {
    * tiles are rendered but non-interactive.
    */
   onOpenContact?: (contact: StatusContactRow) => void;
+  /**
+   * NEX Daily Thought™ (owner directive 2026-12-20). When provided,
+   * renders a distinctive orange "Daily" tile FIRST in the strip,
+   * before Self and all contacts. `opened === false` shows the
+   * pulsing-unread state; `opened === true` shows the calm viewed
+   * state; `opened === null` shows a loading placeholder. Omitting
+   * `dailyThought` entirely (undefined) hides the tile — used by
+   * surfaces that have not yet opted into the feature.
+   */
+  dailyThought?: {
+    opened: boolean | null;
+    onOpen: () => void;
+  };
 };
 
 type Tier = 'self' | 'unread' | 'read' | 'none';
@@ -94,6 +108,7 @@ export default function StatusStrip({
   onOpenOwner,
   onStartCreate,
   onOpenContact,
+  dailyThought,
 }: StatusStripProps) {
   const entries = partition(groups, contacts);
   const hasAnyActive = groups.some((g) => !g.isSelf && g.statuses.length > 0);
@@ -106,6 +121,18 @@ export default function StatusStrip({
         aria-label="Statuses"
         className="flex gap-3 px-3 py-2 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
       >
+        {/* NEX Daily Thought — featured, leftmost. Owner directive
+            2026-12-20: "Place the Daily Thought card directly
+            underneath the Contacts header, before the ordinary
+            contact status items." It is NOT counted as a contact and
+            does NOT feed into the (self / unread / read / none)
+            partition above. */}
+        {dailyThought && (
+          <DailyThoughtCard
+            opened={dailyThought.opened}
+            onOpen={dailyThought.onOpen}
+          />
+        )}
         {entries.map((entry) =>
           entry.tier === 'self' ? (
             <SelfTile

@@ -20,14 +20,19 @@
  * and manual QA while Batch 1 verification is in progress.
  */
 
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import PhoneFrame from '@/components/PhoneFrame';
 import StatusStrip from '@/components/status/StatusStrip';
 import StatusCreator from '@/components/status/StatusCreator';
 import StatusViewer from '@/components/status/StatusViewer';
 import StatusViewersList from '@/components/status/StatusViewersList';
+import DailyThoughtViewer from '@/components/status/DailyThoughtViewer';
 import { useLiveStatusFeed } from '@/lib/status/live';
 import type { StatusFeedGroup } from '@/lib/status/client';
+import {
+  getDailyThought,
+  type DailyThoughtPayload,
+} from '@/lib/daily-thought/client';
 
 export default function StatusPlaygroundPage() {
   // Live feed: fetches once on mount, re-prunes at next-expiry
@@ -39,6 +44,32 @@ export default function StatusPlaygroundPage() {
   const [openGroup, setOpenGroup] = useState<StatusFeedGroup | null>(null);
   const [creatorOpen, setCreatorOpen] = useState(false);
   const [viewersStatusId, setViewersStatusId] = useState<string | null>(null);
+
+  // NEX Daily Thought™ state. Loaded once on mount; the server guarantees
+  // the same thought-for-the-day on every request (deterministic by
+  // date + viewer), so no polling or refetch loop is required. Opened
+  // flag is refreshed when the viewer closes so the strip card reflects
+  // the viewed state without another round trip.
+  const [dailyThought, setDailyThought] = useState<DailyThoughtPayload | null>(null);
+  const [dailyThoughtOpen, setDailyThoughtOpen] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const res = await getDailyThought();
+      if (cancelled) return;
+      if (res.ok) setDailyThought(res.data);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+  const handleDailyThoughtOpen = useCallback(() => {
+    if (!dailyThought) return;
+    setDailyThoughtOpen(true);
+  }, [dailyThought]);
+  const handleDailyThoughtOpenedChanged = useCallback((opened: boolean) => {
+    setDailyThought((prev) => (prev ? { ...prev, viewer: { ...prev.viewer, opened } } : prev));
+  }, []);
 
   return (
     <main className="min-h-screen bg-ink-50 py-6">
@@ -78,6 +109,10 @@ export default function StatusPlaygroundPage() {
                   else if (g.isSelf) setCreatorOpen(true);
                 }}
                 onStartCreate={() => setCreatorOpen(true)}
+                dailyThought={{
+                  opened: dailyThought ? dailyThought.viewer.opened : null,
+                  onOpen: handleDailyThoughtOpen,
+                }}
               />
 
               {/* Below-strip summary — useful evidence surface. Shows
@@ -123,6 +158,14 @@ export default function StatusPlaygroundPage() {
             <StatusViewersList
               statusId={viewersStatusId}
               onClose={() => setViewersStatusId(null)}
+            />
+          )}
+          {dailyThoughtOpen && dailyThought && (
+            <DailyThoughtViewer
+              initial={dailyThought}
+              preview
+              onClose={() => setDailyThoughtOpen(false)}
+              onOpenedChanged={handleDailyThoughtOpenedChanged}
             />
           )}
         </div>

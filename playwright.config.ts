@@ -46,7 +46,15 @@ export default defineConfig({
   projects: [
     {
       name: 'mobile-chromium',
-      use: { ...devices['iPhone 13'] },
+      // Use Chromium explicitly with iPhone 13 viewport + UA (devices['iPhone 13']
+      // defaults to WebKit, which isn't installed in this sandbox). Keeps the
+      // mobile characteristics (DPR 3, touch, isMobile) via the `use` block
+      // above while running on the Chromium binary that is installed.
+      use: {
+        browserName: 'chromium',
+        ...devices['iPhone 13'],
+        defaultBrowserType: 'chromium',
+      },
     },
   ],
   // The dev server is NOT auto-started by this config. Reason: owner
