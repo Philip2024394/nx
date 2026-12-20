@@ -1331,9 +1331,9 @@ function ChatView({
         <div style={{ position: 'relative', zIndex: 1 }}>
           <ChatShopDiscovery defaultCountry={visitor.country} />
         </div>
-        <div ref={scrollRef} style={{ position: 'relative', zIndex: 1 }} className="flex-1 overflow-y-auto chat-scroll p-4 flex flex-col gap-2">
+        <div ref={scrollRef} style={{ position: 'relative', zIndex: 1 }} className="flex-1 overflow-y-auto chat-scroll pt-2 pb-4 flex flex-col gap-0 bg-white/85 backdrop-blur-sm">
           {messages.length === 0 && (
-            <div className="text-center text-xs text-ink-400 mt-4 max-w-xs mx-auto space-y-1">
+            <div className="text-center text-xs text-ink-400 mt-4 max-w-xs mx-auto space-y-1 px-4">
               <div className="text-sm text-ink-700 font-medium">
                 Chat with {owner.displayName} in your own language.
               </div>
@@ -1359,8 +1359,9 @@ function ChatView({
                   readAt={m.readAt}
                   isFirstOfGroup={isFirstOfGroup}
                   isLastOfGroup={isLastOfGroup}
-                  showSender={!m.mine && isFirstOfGroup}
-                  senderName={owner.displayName}
+                  showSender={isFirstOfGroup}
+                  senderName={m.mine ? visitor.displayName : owner.displayName}
+                  senderImage={m.mine ? visitor.profileImage : owner.profileImage}
                   deliveryState={m.deliveryState}
                 >
                   <MessageBubble mine={m.mine} body={m.body} isLastOfGroup={isLastOfGroup} />
@@ -1558,11 +1559,23 @@ function ReadTicks({ read, onBrand }: { read: boolean; onBrand: boolean }) {
 }
 
 /**
- * Wraps a bubble with WhatsApp/iMessage-style metadata:
- *   - optional sender-name chip above the first bubble of an incoming run
- *   - the bubble itself (children)
- *   - a footer line under the bubble with timestamp + (outgoing) read ticks
- * Spacing tightens between consecutive same-sender bubbles.
+ * Row-based, bubble-free message shell (redesign 2026-12-20).
+ *
+ * Layout per message group:
+ *   [square avatar 36px, first-of-group only] [header: bold name · right-aligned time]
+ *                                             [body / media (children)]
+ *                                             [reactions, if any]
+ *                                             [mine: tick or honest delivery label]
+ *
+ * A subtle horizontal divider is drawn under the last message of each
+ * sender group. Both incoming and outgoing messages use the exact same
+ * row layout — there is no right-aligned "mine" variant. Grouping tightens
+ * spacing for consecutive same-sender messages.
+ *
+ * Delivery-state honesty is preserved from the previous bubble shell:
+ * only a server-supplied `readAt` renders the blue double-tick. Local
+ * device states (`saved`, `sending`, `accepted`, `failed`, `offline`)
+ * render as a small italic label instead of implying recipient delivery.
  */
 export function BubbleShell({
   mine,
@@ -1570,9 +1583,15 @@ export function BubbleShell({
   readAt,
   isFirstOfGroup,
   isLastOfGroup,
-  showSender,
+  // Legacy prop from the prior bubble layout — kept in the signature so
+  // existing callers compile. In the row layout the sender header is
+  // always shown on the first message of a group, regardless of mine,
+  // because every row now has the same avatar + name treatment.
+  showSender: _showSender,
   senderName,
+  senderImage,
   deliveryState,
+  reactions,
   children,
 }: {
   mine: boolean;
@@ -1580,40 +1599,73 @@ export function BubbleShell({
   readAt?: string;
   isFirstOfGroup: boolean;
   isLastOfGroup: boolean;
-  showSender: boolean;
+  showSender?: boolean;
   senderName?: string;
+  /** Avatar source for the sender. Falls back to initials when omitted. */
+  senderImage?: string | null;
   /**
    * Device-level delivery state for mine messages. When provided and
    * NOT 'delivered', a small italic label replaces the read-ticks —
-   * so the bubble is never shown as delivered just because it was
+   * so the message is never shown as delivered just because it was
    * saved locally.
    */
   deliveryState?: DeliveryState;
+  /**
+   * Optional reactions row rendered under the message content. Not wired
+   * to live reaction data yet — present so a future reaction surface can
+   * render inline without another shell rewrite.
+   */
+  reactions?: Array<{ emoji: string; count: number }>;
   children: React.ReactNode;
 }) {
+  const name = senderName ?? '';
   return (
-    <div className={`flex flex-col max-w-[80%] ${mine ? 'self-end items-end' : 'self-start items-start'} ${isFirstOfGroup ? 'mt-2' : 'mt-0.5'}`}>
-      {showSender && senderName && (
-        <span className="text-[10px] font-semibold text-ink-500 mb-0.5 px-1">{senderName}</span>
-      )}
-      {children}
-      {isLastOfGroup && (
-        <span className={`inline-flex items-center gap-1 mt-0.5 px-1 text-[10px] text-ink-400`}>
-          <span>{formatBubbleTime(createdAt)}</span>
-          {mine && (
-            // Only a readAt from the server (via ReadTicks) can claim
-            // recipient-side viewing. Every other state — including
-            // 'accepted' — gets an explicit, non-tick label so the UI
-            // never implies "delivered to the human" from server
-            // acceptance alone.
-            readAt
+    <div
+      className={`flex gap-3 ${isFirstOfGroup ? 'pt-3' : 'pt-0.5'} ${isLastOfGroup ? 'pb-3 border-b border-ink-200/60' : 'pb-0'} px-3`}
+    >
+      {/* Avatar column — fixed width so the content column aligns across
+          messages even when the avatar is only rendered on the first row
+          of a group. Square avatar with a small corner radius per owner
+          directive. */}
+      <div className="shrink-0 w-9">
+        {isFirstOfGroup && (
+          <Avatar name={name} src={senderImage ?? undefined} size={36} rounded="lg" />
+        )}
+      </div>
+      <div className="min-w-0 flex-1 flex flex-col">
+        {isFirstOfGroup && (
+          <div className="flex items-baseline gap-2">
+            <span className="font-semibold text-[14px] text-ink-900 truncate">{name}</span>
+            <span className="ml-auto shrink-0 text-[11px] text-ink-400">{formatBubbleTime(createdAt)}</span>
+          </div>
+        )}
+        <div className="text-[15px] leading-snug text-ink-900 mt-0.5">
+          {children}
+        </div>
+        {reactions && reactions.length > 0 && (
+          <div className="mt-1.5 flex flex-wrap gap-1.5">
+            {reactions.map((r, i) => (
+              <span
+                key={i}
+                className="inline-flex items-center gap-1 text-[12px] px-2 py-0.5 rounded-full bg-white/80 border border-ink-200/70 text-ink-700"
+              >
+                <span aria-hidden="true">{r.emoji}</span>
+                {r.count > 1 && <span className="font-medium">{r.count}</span>}
+              </span>
+            ))}
+          </div>
+        )}
+        {isLastOfGroup && mine && (
+          <div className="mt-1 inline-flex items-center gap-1 text-[11px] text-ink-400">
+            {readAt
               ? <ReadTicks read={true} onBrand={false} />
               : deliveryState
                 ? <span className="italic">{deliveryLabel(deliveryState)}</span>
                 : <ReadTicks read={false} onBrand={false} />
-          )}
-        </span>
-      )}
+            }
+          </div>
+        )}
+      </div>
     </div>
   );
 }
@@ -1636,21 +1688,23 @@ function deliveryLabel(s: DeliveryState): string {
 }
 
 // ---------------------------------------------------------------------------
-// MessageBubble — renders inline photo attachments captured by CallCentre,
-// otherwise plain text. Photo messages start with "[📷 photo]\n<dataUrl>".
-// Grouping info (`isLastOfGroup`) tunes the bottom corner so the last
-// bubble in a same-sender run gets a slight tail cut (iMessage style).
+// MessageBubble — body renderer (name retained for backwards compatibility).
+//
+// Routes special-prefix message bodies to their structured renderers (photo,
+// attachment, quote request, connection request/status) and otherwise renders
+// plain text inline. In the 2026-12-20 bubble-free redesign it no longer
+// wraps content in a bubble — the surrounding `BubbleShell` row supplies
+// sender identity, timestamp, and dividers. Media appears directly in the
+// row, constrained to a reasonable width so it doesn't force horizontal
+// scroll on 360 / 390px mobile viewports.
 // ---------------------------------------------------------------------------
-function MessageBubble({ mine, body, isLastOfGroup = true }: { mine: boolean; body: string; isLastOfGroup?: boolean }) {
-  const tail = isLastOfGroup
-    ? (mine ? 'rounded-br-md' : 'rounded-bl-md')
-    : '';
+function MessageBubble({ mine, body, isLastOfGroup: _isLastOfGroup = true }: { mine: boolean; body: string; isLastOfGroup?: boolean }) {
   const photoPrefix = '[📷 photo]\n';
   if (body.startsWith(photoPrefix)) {
     const dataUrl = body.slice(photoPrefix.length);
     if (dataUrl.startsWith('data:image/')) {
       return (
-        <div className={`rounded-2xl overflow-hidden ${tail}`}>
+        <div className="mt-1 rounded-lg overflow-hidden max-w-[260px]">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src={dataUrl} alt="Shared photo" className="block w-full h-auto" />
         </div>
@@ -1670,7 +1724,7 @@ function MessageBubble({ mine, body, isLastOfGroup = true }: { mine: boolean; bo
     return <ConnectionStatusCard mine={mine} body={body} />;
   }
   return (
-    <div className={`px-3 py-2 rounded-2xl ${tail} text-sm whitespace-pre-wrap shadow-[0_2px_8px_rgba(10,11,16,0.07),0_1px_2px_rgba(10,11,16,0.05)] ${mine ? 'bg-brand-400 text-white' : 'bg-white border border-ink-100'}`}>
+    <div className="whitespace-pre-wrap break-words">
       {body}
     </div>
   );
@@ -1683,7 +1737,7 @@ function MessageBubble({ mine, body, isLastOfGroup = true }: { mine: boolean; bo
  * where meta is `{ name, type, size }`. Malformed meta falls back to a
  * plain "Attachment" label so broken messages never crash the thread.
  */
-function AttachmentCard({ mine, body }: { mine: boolean; body: string }) {
+function AttachmentCard({ mine: _mine, body }: { mine: boolean; body: string }) {
   const lines = body.split('\n');
   const metaLine = lines[1] ?? '';
   const dataUrl = lines.slice(2).join('\n');
@@ -1699,17 +1753,17 @@ function AttachmentCard({ mine, body }: { mine: boolean; body: string }) {
     <a
       href={dataUrl || '#'}
       download={name}
-      className={`max-w-[80%] flex items-center gap-3 px-3 py-2 rounded-2xl text-sm no-underline ${mine ? 'self-end bg-brand-500 text-white' : 'self-start bg-white border border-ink-100 text-ink-700'}`}
+      className="mt-1 inline-flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg bg-white/70 hover:bg-white border border-ink-200/60 text-ink-900 text-sm no-underline max-w-full"
     >
-      <span className={`shrink-0 w-9 h-9 grid place-items-center rounded-lg ${mine ? 'bg-white/20' : 'bg-ink-50'}`} aria-hidden="true">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <span className="shrink-0 w-7 h-7 grid place-items-center rounded-md bg-ink-50 text-ink-700" aria-hidden="true">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
           <path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z" />
           <path d="M14 2v6h6" />
         </svg>
       </span>
       <span className="min-w-0 flex-1">
         <span className="block truncate font-medium">{name}</span>
-        {size && <span className={`block text-[11px] ${mine ? 'text-white/80' : 'text-ink-400'}`}>{size}</span>}
+        {size && <span className="block text-[11px] text-ink-400">{size}</span>}
       </span>
     </a>
   );
@@ -1720,7 +1774,7 @@ function AttachmentCard({ mine, body }: { mine: boolean; body: string }) {
  * machine-parseable [QUOTE_REQUEST]{json} header on line 1 and a human-readable
  * body below — if the JSON header is malformed we fall back to the plain text.
  */
-export function QuoteRequestCard({ mine, body }: { mine: boolean; body: string }) {
+export function QuoteRequestCard({ mine: _mine, body }: { mine: boolean; body: string }) {
   const firstNewline = body.indexOf('\n');
   const header = firstNewline === -1 ? body : body.slice(0, firstNewline);
   const rest = firstNewline === -1 ? '' : body.slice(firstNewline + 1);
@@ -1732,14 +1786,14 @@ export function QuoteRequestCard({ mine, body }: { mine: boolean; body: string }
   } catch {
     // Malformed header — show as plain message instead of a broken card.
     return (
-      <div className={`max-w-[80%] px-3 py-2 rounded-2xl text-sm whitespace-pre-wrap ${mine ? 'self-end bg-brand-500 text-white' : 'self-start bg-white border border-ink-100'}`}>
+      <div className="whitespace-pre-wrap break-words">
         {rest || body}
       </div>
     );
   }
   return (
-    <div className={`max-w-[85%] rounded-2xl overflow-hidden border ${mine ? 'self-end border-brand-500/40 bg-brand-500/5' : 'self-start border-ink-200 bg-white'}`}>
-      <div className={`px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wide ${mine ? 'bg-brand-500 text-white' : 'bg-ink-50 text-ink-700'}`}>
+    <div className="mt-1 rounded-lg overflow-hidden border border-ink-200/70 bg-white/70">
+      <div className="px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wide bg-ink-50 text-ink-700">
         Quote request {reference && <span className="font-mono normal-case tracking-normal ml-1">· {reference}</span>}
       </div>
       <pre className="px-3 py-2 text-xs font-sans text-ink-700 whitespace-pre-wrap break-words m-0">{rest}</pre>
@@ -1803,8 +1857,8 @@ export function ConnectionRequestCard({ mine, body }: { mine: boolean; body: str
   }
 
   return (
-    <div className={`max-w-[85%] rounded-2xl overflow-hidden border ${mine ? 'self-end border-brand-500/40 bg-brand-500/5' : 'self-start border-ink-200 bg-white'}`}>
-      <div className={`px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wide ${mine ? 'bg-brand-500 text-white' : 'bg-ink-50 text-ink-700'}`}>
+    <div className="mt-1 rounded-lg overflow-hidden border border-ink-200/70 bg-white/70">
+      <div className="px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wide bg-ink-50 text-ink-700">
         Connection request
         {payload.requesterDisplayName && (
           <span className="normal-case tracking-normal ml-1 font-normal">
