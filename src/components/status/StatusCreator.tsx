@@ -666,6 +666,7 @@ export default function StatusCreator({ onClose, onCreated }: StatusCreatorProps
             trimEnd={trimEnd}
             setTrimStart={setTrimStart}
             setTrimEnd={setTrimEnd}
+            onDecodeError={() => setErr({ code: 'video_decode_failed', status: 0 })}
           />
         )}
 
@@ -1696,6 +1697,7 @@ function VideoModeBody({
   trimEnd,
   setTrimStart,
   setTrimEnd,
+  onDecodeError,
 }: {
   videoUrl: string | null;
   duration: number | null;
@@ -1704,8 +1706,15 @@ function VideoModeBody({
   trimEnd: number;
   setTrimStart: (v: number) => void;
   setTrimEnd: (v: number) => void;
+  onDecodeError: () => void;
 }) {
   const videoRef = useRef<HTMLVideoElement>(null);
+  // Landscape videos were being centre-cropped to 9:16 with no way to
+  // see the full frame. Track the native source aspect to pick a
+  // sensible default fit (cover for portrait ≤9:16, contain for
+  // landscape) and let the user toggle.
+  const [sourceAspect, setSourceAspect] = useState<number | null>(null);
+  const [fit, setFit] = useState<'cover' | 'contain'>('cover');
 
   const visibleEnd = useMemo(() => {
     if (duration == null) return VIDEO_MAX_MS;
@@ -1750,10 +1759,39 @@ function VideoModeBody({
           <video
             ref={videoRef}
             src={videoUrl}
-            onLoadedMetadata={(e) => setDuration(e.currentTarget.duration * 1000)}
+            onLoadedMetadata={(e) => {
+              const v = e.currentTarget;
+              setDuration(v.duration * 1000);
+              // Record native aspect so fit toggle knows which way is
+              // which. A videoWidth of 0 means metadata is incomplete;
+              // caller's duration check will surface the error.
+              if (v.videoWidth > 0 && v.videoHeight > 0) {
+                const aspect = v.videoWidth / v.videoHeight;
+                setSourceAspect(aspect);
+                // Portrait (≤ 9:16 ≈ 0.5625) gets 'cover' (fills frame
+                // with no bars). Landscape defaults to 'contain' so
+                // the user sees the whole frame; they can toggle back
+                // to 'cover' if they want the crop.
+                setFit(aspect <= 9 / 16 + 0.05 ? 'cover' : 'contain');
+              }
+              // Muted autoplay is widely allowed and gives the user
+              // an immediate "yes, it works" signal. Audio stays off
+              // until they interact with controls.
+              v.muted = true;
+              v.play().catch(() => { /* user-gesture required; harmless */ });
+            }}
+            onError={() => {
+              // Browser rejected the file — codec not supported (HEVC
+              // on Chrome Windows, AV1 on older browsers, DRM-protected
+              // MP4, etc.). Surface to the caller so the user sees a
+              // real error instead of a silent black square.
+              onDecodeError();
+            }}
             controls
+            muted
             playsInline
-            className="w-full h-full object-cover"
+            loop
+            className={`w-full h-full ${fit === 'cover' ? 'object-cover' : 'object-contain'}`}
           />
         ) : (
           <div className="absolute inset-0 grid place-items-center text-white/60 text-xs">
@@ -1761,6 +1799,28 @@ function VideoModeBody({
           </div>
         )}
       </div>
+
+      {sourceAspect !== null && (
+        <div className="mt-2 flex items-center justify-between gap-3">
+          <div className="text-[11px] text-white/50">
+            {sourceAspect >= 1 ? 'Landscape source' : sourceAspect < 9 / 16 - 0.05 ? 'Tall source' : 'Portrait source'}
+          </div>
+          <div className="inline-flex rounded-full bg-white/5 border border-white/10 p-0.5">
+            {(['cover', 'contain'] as const).map((f) => (
+              <button
+                key={f}
+                type="button"
+                onClick={() => setFit(f)}
+                className={`px-2.5 py-1 text-[11px] font-semibold rounded-full transition ${
+                  fit === f ? 'bg-white/90 text-ink-900' : 'text-white/70'
+                }`}
+              >
+                {f === 'cover' ? 'Fill' : 'Fit'}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
 
       {duration !== null && (
         <div className="mt-3 space-y-3">
@@ -1924,6 +1984,8 @@ function errMessage(code: string, status: number): string {
       return 'Video file is too large. Pick one under 200 MB.';
     case 'video_duration_unreadable':
       return 'Could not read the video length. Try another file.';
+    case 'video_decode_failed':
+      return 'Your browser cannot play this video format. Try an MP4 (H.264) file.';
     case 'video_publish_pending_storage_approval':
       return 'Video publishing is not available yet.';
     case 'media_too_large':

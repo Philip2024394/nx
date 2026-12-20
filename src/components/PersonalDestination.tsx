@@ -895,6 +895,12 @@ function StatusViewer({
   // contact must NOT change the UI design — it just swaps what's
   // playing inside the existing container.
   const [activeGroup, setActiveGroup] = useState<StatusFeedGroup | null>(null);
+  // Pauses the auto-advance timer while StatusHome has a nested
+  // overlay open (Creator / Viewer / ViewersList). Without this the
+  // 3.2s-per-frame timer keeps ticking during image upload and after
+  // ~16s fires onClose(), unmounting the whole Status surface — the
+  // user perceives this as "diverted back to home" mid-upload.
+  const [innerOverlayOpen, setInnerOverlayOpen] = useState(false);
   const effectiveOwner: Pick<NexUser, 'displayName' | 'profileImage' | 'hideOnline'> & {
     country: string | null;
   } =
@@ -912,7 +918,11 @@ function StatusViewer({
 
   // Advance progress every TICK_MS and move to the next frame when full.
   // Closes the viewer after the last frame to mirror the Stories pattern.
+  // When a nested overlay (Creator / inner Viewer / ViewersList) is
+  // mounted, the timer PAUSES so auto-close cannot yank the whole
+  // Status surface out from under an active upload.
   useEffect(() => {
+    if (innerOverlayOpen) return; // paused
     setProgress(0);
     const start = Date.now();
     const timer = window.setInterval(() => {
@@ -933,7 +943,7 @@ function StatusViewer({
       }
     }, TICK_MS);
     return () => window.clearInterval(timer);
-  }, [idx, effectiveFrames.length, activeGroup, onClose]);
+  }, [idx, effectiveFrames.length, activeGroup, onClose, innerOverlayOpen]);
 
   // Keyboard flow — Esc closes, arrows step. Nice for desktop verification
   // without taking away from the tap-first design.
@@ -1100,6 +1110,7 @@ function StatusViewer({
             setActiveGroup(g);
             setIdx(0);
           }}
+          onInnerOverlayChange={setInnerOverlayOpen}
         />
       </div>
 

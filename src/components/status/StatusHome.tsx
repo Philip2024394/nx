@@ -96,6 +96,16 @@ export type StatusHomeProps = {
    * is preserved for the dev playground.
    */
   onPlayGroup?: (group: StatusFeedGroup) => void;
+  /**
+   * Fires whenever StatusHome opens or closes a nested overlay
+   * (StatusCreator / StatusViewer / StatusViewersList). The parent
+   * uses this to pause competing timers — e.g. the legacy mock
+   * StatusViewer's auto-advance would otherwise close the whole
+   * Status surface while the user is in the file picker inside the
+   * Creator, which the user perceives as "diverted back to home".
+   * The flag is `true` while ANY of these sheets are open.
+   */
+  onInnerOverlayChange?: (open: boolean) => void;
 };
 
 /**
@@ -209,11 +219,21 @@ function StatusActionFooter({
   );
 }
 
-export default function StatusHome({ onOpenContact, onPlayGroup }: StatusHomeProps = {}) {
+export default function StatusHome({ onOpenContact, onPlayGroup, onInnerOverlayChange }: StatusHomeProps = {}) {
   const { prunedFeed, contacts, err, loading, refresh } = useLiveStatusFeed();
   const [openGroup, setOpenGroup] = useState<StatusFeedGroup | null>(null);
   const [creatorOpen, setCreatorOpen] = useState<boolean>(false);
   const [viewersStatusId, setViewersStatusId] = useState<string | null>(null);
+
+  // Signal the parent whenever any nested overlay opens/closes so it
+  // can pause competing timers (owner-reported bug 2026-12-20: the
+  // legacy StatusViewer auto-advance closed the Status surface while
+  // the user was still in the Creator's file picker). Fires on every
+  // transition — including initial `false`.
+  const innerOpen = creatorOpen || openGroup !== null || viewersStatusId !== null;
+  useEffect(() => {
+    onInnerOverlayChange?.(innerOpen);
+  }, [innerOpen, onInnerOverlayChange]);
 
   // Merge demo rows AFTER real rows so real contacts always lead the
   // strip. Memoised so the injected arrays' identity stays stable
