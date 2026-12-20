@@ -132,6 +132,38 @@ const FILTER_PRESETS: { id: FilterPreset; label: string }[] = [
 const MAX_OVERLAYS = 20;        // matches server cap
 const VIDEO_MAX_MS = 15_000;    // owner directive §3
 
+/* ---------- Source-media caps (crash/freeze prevention, 2026-12-20) ---
+ *
+ * The editor accepts user-picked images/videos directly via <input
+ * type=file>. Without caps a user can pick a 50MP RAW-converted JPEG
+ * or a 2GB phone capture and either (a) crash the tab on decode or
+ * (b) wedge the UI for seconds while the browser decodes.
+ *
+ * Caps are chosen conservatively so a typical phone photo (6–12MP at
+ * 2–4MB) passes with room to spare. Numbers we enforce:
+ *
+ *   - IMAGE raw file: 25MB (modern phone HEIC-converted JPEGs land at
+ *     3–8MB; RAW-exports hit 20MB; above that is unusual and risks
+ *     decode OOM on low-end devices).
+ *   - IMAGE decoded pixels: 40 megapixels (≈ 6324×6324). Composed
+ *     output is 1080×1920 = 2.07MP so 40MP is >19× overshoot — plenty
+ *     for any reasonable source.
+ *   - VIDEO raw file: 200MB (a 15s H.264 1080p ≈ 10–30MB; 200MB
+ *     covers over-ambitious captures without opening the door to a
+ *     multi-GB upload).
+ *
+ * Reject MIMEs that can't be drawn by canvas (image/svg+xml bypasses
+ * the magic-byte path), and reject MIMEs the server will refuse so
+ * the user gets a local-first error instead of a round-trip.
+ */
+const MAX_SOURCE_IMAGE_BYTES = 25 * 1024 * 1024;
+const MAX_SOURCE_IMAGE_PIXELS = 40_000_000;
+const MAX_SOURCE_VIDEO_BYTES = 200 * 1024 * 1024;
+const BAKE_TIMEOUT_MS = 15_000;
+
+const ACCEPTED_IMAGE_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif']);
+const ACCEPTED_VIDEO_MIMES_PREFIX = 'video/';
+
 /* ------------------------------------------------------------------ */
 /* Local overlay type (supersedes compose's OverlaySpec for state —    */
 /* we augment with selection + draft text).                            */
@@ -224,10 +256,40 @@ export default function StatusCreator({ onClose, onCreated }: StatusCreatorProps
 
   /* ---------- Image loading ---------- */
   const onPickImage = useCallback(async (file: File) => {
+    // Preflight the file before we spend memory decoding it. These
+    // caps are documented up-top; the checks run in cheap-first order
+    // (type → size → decode → megapixels).
+    if (file.type && !ACCEPTED_IMAGE_MIMES.has(file.type)) {
+      setErr({ code: 'image_type_unsupported', status: 0 });
+      return;
+    }
+    if (file.size > MAX_SOURCE_IMAGE_BYTES) {
+      setErr({ code: 'image_file_too_large', status: 0 });
+      return;
+    }
     const url = URL.createObjectURL(file);
     try {
       const img = await loadImage(url);
-      setImageUrl(url);
+      // Megapixel cap — a 50MP source will decode successfully on
+      // desktop but OOM mid-bake on low-end mobile. Reject early.
+      const w = img.naturalWidth || img.width;
+      const h = img.naturalHeight || img.height;
+      if (!w || !h) {
+        URL.revokeObjectURL(url);
+        setErr({ code: 'image_load_failed', status: 0 });
+        return;
+      }
+      if (w * h > MAX_SOURCE_IMAGE_PIXELS) {
+        URL.revokeObjectURL(url);
+        setErr({ code: 'image_dimensions_too_large', status: 0 });
+        return;
+      }
+      // Replacing an existing picked image — revoke the old URL so we
+      // don't leak the previous blob while the editor is open.
+      setImageUrl((prev) => {
+        if (prev && prev !== url) URL.revokeObjectURL(prev);
+        return url;
+      });
       setImage(img);
       setTransform({ ...DEFAULT_TRANSFORM });
       setFilter({ ...DEFAULT_FILTER });
@@ -244,8 +306,22 @@ export default function StatusCreator({ onClose, onCreated }: StatusCreatorProps
 
   /* ---------- Video loading ---------- */
   const onPickVideo = useCallback((file: File) => {
+    // Preflight checks mirror the image path (type → size). Duration
+    // is validated on `loadedmetadata` inside VideoModeBody because
+    // we can't read it without decoding a bit.
+    if (file.type && !file.type.startsWith(ACCEPTED_VIDEO_MIMES_PREFIX)) {
+      setErr({ code: 'video_type_unsupported', status: 0 });
+      return;
+    }
+    if (file.size > MAX_SOURCE_VIDEO_BYTES) {
+      setErr({ code: 'video_file_too_large', status: 0 });
+      return;
+    }
     const url = URL.createObjectURL(file);
-    setVideoUrl(url);
+    setVideoUrl((prev) => {
+      if (prev && prev !== url) URL.revokeObjectURL(prev);
+      return url;
+    });
     setMode('video');
     setVideoDuration(null);
     setTrimStart(0);
@@ -394,13 +470,30 @@ export default function StatusCreator({ onClose, onCreated }: StatusCreatorProps
         }
         // Bake composite to a 1080x1920 JPEG. Overlays included in the
         // bake → published pixels === preview pixels.
-        const baked = await bakeStatusImage({
-          image,
-          transform,
-          filter,
-          overlays: overlays.map(toComposeOverlay),
-          strokes,
-        });
+        //
+        // Freeze protection: wrap the bake in a timeout. Canvas 2D
+        // can't be aborted but we can stop waiting on it so the UI
+        // remains responsive and the user sees a real error instead
+        // of a stuck Post button.
+        let baked;
+        try {
+          baked = await Promise.race([
+            bakeStatusImage({
+              image,
+              transform,
+              filter,
+              overlays: overlays.map(toComposeOverlay),
+              strokes,
+            }),
+            new Promise<never>((_, reject) =>
+              setTimeout(() => reject(new Error('bake_timeout')), BAKE_TIMEOUT_MS),
+            ),
+          ]);
+        } catch (e) {
+          const msg = e instanceof Error ? e.message : '';
+          setErr({ code: msg === 'bake_timeout' ? 'image_bake_timeout' : 'image_bake_failed', status: 0 });
+          return;
+        }
         // Transitional: server accepts a data URL as media.src and
         // size-caps server-side. See compose.ts header for rationale.
         const input: CreateStatusInput = {
@@ -557,6 +650,14 @@ export default function StatusCreator({ onClose, onCreated }: StatusCreatorProps
             videoUrl={videoUrl}
             duration={videoDuration}
             setDuration={(d) => {
+              // Reject non-finite durations (Infinity for some live
+              // captures; NaN for malformed files). Without this the
+              // trim sliders compute Infinity/NaN bounds and the UI
+              // wedges.
+              if (!Number.isFinite(d) || d <= 0) {
+                setErr({ code: 'video_duration_unreadable', status: 0 });
+                return;
+              }
               setVideoDuration(d);
               setTrimStart(0);
               setTrimEnd(Math.min(d, VIDEO_MAX_MS));
@@ -710,7 +811,7 @@ function ModePicker({
           <div className="font-semibold text-white">Video</div>
           <div className="text-xs text-white/80">Trim up to 15 seconds</div>
           <div className="text-[10px] text-white/60 mt-1">
-            Publishing pending storage approval
+            Preview and trim only — posting coming soon
           </div>
         </div>
       </button>
@@ -1624,6 +1725,24 @@ function VideoModeBody({
     return () => v.removeEventListener('timeupdate', onTime);
   }, [trimStart, trimEnd]);
 
+  // Pause + detach source on unmount so a background <video> isn't
+  // still decoding after the editor sheet closes. Without this the
+  // browser keeps buffering + decoding frames until GC fires.
+  useEffect(() => {
+    const v = videoRef.current;
+    return () => {
+      if (v) {
+        try {
+          v.pause();
+          v.removeAttribute('src');
+          v.load();
+        } catch {
+          // ignore — element already detached from DOM
+        }
+      }
+    };
+  }, []);
+
   return (
     <div className="px-3 pt-2">
       <div className="mx-auto rounded-xl overflow-hidden bg-black relative" style={{ aspectRatio: '9 / 16', maxWidth: 'min(100%, 320px)', width: '100%' }}>
@@ -1674,11 +1793,11 @@ function VideoModeBody({
 
       <div
         role="status"
-        className="mt-4 rounded-lg bg-amber-500/15 border border-amber-500/30 px-3 py-2 text-xs text-amber-200"
+        className="mt-4 rounded-lg bg-white/5 border border-white/10 px-3 py-2 text-xs text-white/70"
       >
-        <div className="font-semibold mb-0.5">Publishing is paused</div>
-        <div className="text-amber-200/80">
-          Video Status needs a signed Supabase Storage bucket + size cap + MIME allowlist + server-side duration check. None of that is approved yet. The editor stays fully usable so this flow can be reviewed; the Post button stays disabled until the owner clears the storage path.
+        <div className="font-semibold text-white/85 mb-0.5">Video posting coming soon</div>
+        <div>
+          You can trim and preview here, but posting video is not available yet. Save your trim choices and try a Text or Photo status for now.
         </div>
       </div>
     </div>
@@ -1785,12 +1904,28 @@ function errMessage(code: string, status: number): string {
       return 'Posting is disabled in preview mode.';
     case 'image_load_failed':
       return 'Could not open that image. Try a smaller JPEG or PNG.';
+    case 'image_type_unsupported':
+      return 'That image format is not supported. Use JPEG, PNG, WebP or HEIC.';
+    case 'image_file_too_large':
+      return 'Image file is too large. Pick one under 25 MB.';
+    case 'image_dimensions_too_large':
+      return 'Image resolution is too large. Pick one under 40 megapixels.';
+    case 'image_bake_timeout':
+      return 'Preparing the image took too long. Try a smaller photo or fewer overlays.';
+    case 'image_bake_failed':
+      return 'Could not prepare the image. Try a different photo.';
     case 'no_image_picked':
       return 'Pick an image first.';
     case 'too_many_overlays':
       return 'You already have the maximum number of overlays on this status.';
+    case 'video_type_unsupported':
+      return 'That file is not a video.';
+    case 'video_file_too_large':
+      return 'Video file is too large. Pick one under 200 MB.';
+    case 'video_duration_unreadable':
+      return 'Could not read the video length. Try another file.';
     case 'video_publish_pending_storage_approval':
-      return 'Video publishing is paused until the owner clears the storage path.';
+      return 'Video publishing is not available yet.';
     case 'media_too_large':
       return 'Image is too complex for the current transitional storage. Try fewer stickers or a simpler composition.';
     case 'media_src_invalid':
