@@ -2,12 +2,11 @@ import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { getOrCreateVisitor } from '@/lib/session/session';
 import { createProduct, ensureFreeSubscription, listProductsByShop } from '@/lib/data/store';
-import { SHOP_PLANS } from '@/lib/plans';
-import { classifyAccount } from '@/lib/policy/account-class';
 import { authorizeWrite } from '@/lib/policy/storage-boundary';
 import { DISCOUNT_OPTIONS } from '@/lib/promo/pricing';
 import { checkSameOrigin } from '@/lib/security/same-origin';
 import { allow } from '@/lib/ratelimit';
+import { resolveEntitlementSnapshot, toShopView, hasWriteAccess } from '@/lib/server/entitlement-resolver';
 
 /**
  * Image data URL validator. Mirrors the avatar contract in /api/profile:
@@ -82,23 +81,44 @@ export async function POST(req: Request) {
   }
 
   // CC-W3-1: ensure a subscription row exists (create Free when absent;
-  // preserve any existing row unchanged).
-  const sub = await ensureFreeSubscription(visitor.id);
-  const plan = SHOP_PLANS[sub.planId];
-  const allowance = plan.productAllowance;
+  // preserve any existing row unchanged). This row is NOT the source of
+  // truth for publish allowance — it only tracks the local session state.
+  await ensureFreeSubscription(visitor.id);
+
+  // Authoritative Shop allowance comes from the single resolver
+  // (reads webhook-written `entitlement_grants`, not any in-memory
+  // subscription row). CC-W3-1 is preserved: the resolver cannot be
+  // promoted to paid by any client-reachable write path.
+  const snap = await resolveEntitlementSnapshot(visitor.id);
+  const shopView = toShopView(snap);
+  const allowance = shopView.productAllowance;
 
   if (published) {
-    const current = await listProductsByShop(visitor.id, { onlyPublished: true });
-    if (current.length >= allowance) {
-      return NextResponse.json({
-        error: 'allowance_exceeded',
-        allowance,
-        upgrade: {
-          uk:   { priceMinor: 999, currency: 'GBP' },
-          asia: { priceMinor: 499, currency: 'GBP' },
-          message: 'Your free shop includes 5 published products. Upgrade to the Shop Plan to publish more.',
-        },
-      }, { status: 402 });
+    // In grace: existing published listings stay visible but no new
+    // publishes are allowed. Pure-free users hit the cap at 5.
+    if (shopView.inGrace || !hasWriteAccess(snap, 'shop')) {
+      const current = await listProductsByShop(visitor.id, { onlyPublished: true });
+      if (current.length >= (shopView.hasPaidShop ? allowance : 5)) {
+        return NextResponse.json({
+          error: shopView.inGrace ? 'shop_in_grace' : 'allowance_exceeded',
+          allowance,
+          upgrade: {
+            message: shopView.inGrace
+              ? 'Your Shop subscription is in the read-only grace period. Reactivate billing to publish new listings.'
+              : 'Your free shop includes 5 published products. Upgrade to the Shop Plan to publish more.',
+          },
+        }, { status: 402 });
+      }
+    } else {
+      // paid + active: cap at the paid allowance
+      const current = await listProductsByShop(visitor.id, { onlyPublished: true });
+      if (current.length >= allowance) {
+        return NextResponse.json({
+          error: 'allowance_exceeded',
+          allowance,
+          upgrade: { message: 'You have reached your Shop publishing allowance.' },
+        }, { status: 402 });
+      }
     }
   }
 
@@ -108,7 +128,7 @@ export async function POST(req: Request) {
   // records migrate to a real managed store and we flip destination to
   // `cloud_business` + mode `strict` — at that point a free_personal
   // write will fail here, not inside the storage client.
-  const accountClass = classifyAccount(sub);
+  const accountClass = shopView.hasPaidShop && !shopView.inGrace ? 'paid_shop' : 'free_personal';
   const decision = authorizeWrite({
     accountClass,
     resource: 'business_product',
@@ -124,10 +144,10 @@ export async function POST(req: Request) {
 
   // ─── Promotional entitlement gate ─────────────────────────────────────
   // A non-zero discount percentage is a PROMOTIONAL PLACEMENT — only
-  // available to active paid-shop accounts. A free shop can still
-  // publish ordinary listings; it just cannot ride the carousel.
+  // available to accounts with active write access to the shop
+  // capability (grace is read-only, so promos are not allowed there).
   const wantsPromo = (parsed.data.discountPct ?? 0) > 0;
-  if (wantsPromo && accountClass !== 'paid_shop') {
+  if (wantsPromo && !hasWriteAccess(snap, 'shop')) {
     return NextResponse.json({
       error: 'promotion_requires_paid_plan',
       detail: 'Promotional carousel placements require an active NEX Shop Plan. Your ordinary listing is unaffected.',

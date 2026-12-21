@@ -48,9 +48,24 @@ import {
   markDailyThoughtOpened,
   toggleDailyThoughtReaction,
 } from '@/lib/daily-thought/client';
+import type { StatusFeedGroup } from '@/lib/status/client';
+import Avatar from '@/components/Avatar';
 
 type Props = {
   initial: DailyThoughtPayload;
+  /**
+   * Stage 1 inline profile strip (owner-approved 2026-12-21). When
+   * provided, a compact horizontal avatar row renders at the top of
+   * the viewer so the user can still see and switch to other profiles
+   * without closing Daily Thought. Tapping an avatar calls
+   * `onOpenGroup` (parent decides whether to close this overlay before
+   * opening the group viewer).
+   *
+   * Optional so existing demo/dev mounts that don't have a feed in
+   * scope keep working unchanged.
+   */
+  profileStripGroups?: StatusFeedGroup[];
+  onOpenGroup?: (g: StatusFeedGroup) => void;
   onClose: () => void;
   /**
    * When true, the viewer positions itself with `absolute inset-0` so
@@ -73,10 +88,20 @@ type Props = {
   autoAdvanceMs?: number;
 };
 
-const DEFAULT_AUTO_ADVANCE_MS = 6000;
+// Owner directive 2026-12-21: hold the daily card for 8 seconds, then
+// auto-advance to the next status. Replaces the previous 6s dwell. The
+// value is still exposed through the `autoAdvanceMs` prop so tests can
+// collapse it to zero.
+const DEFAULT_AUTO_ADVANCE_MS = 8000;
+// Public NEX marketing URL used by (a) the share payload and (b) the
+// in-card watermark. Kept as a constant so both producers stay in sync
+// when the brand surface changes.
+const SHARE_URL = 'https://asknexapp.com';
 
 export default function DailyThoughtViewer({
   initial,
+  profileStripGroups,
+  onOpenGroup,
   onClose,
   preview = true,
   onOpenedChanged,
@@ -131,16 +156,30 @@ export default function DailyThoughtViewer({
     return () => cancelAnimationFrame(raf);
   }, []);
 
-  // Auto-advance: close after `autoAdvanceMs` unless the viewer has
-  // touched any affordance. Owner directive: hold for 6 seconds, then
-  // move on. Setting `autoAdvanceMs` to <= 0 disables the timer (used
-  // in tests).
+  // Countdown number shown inside the ring. Starts at the ceil-seconds
+  // value of the dwell and ticks down to 1 — owner directive 2026-12-21
+  // ("user knows from 8 seconds 7 6 5 4 3 2 1").
+  const [secondsLeft, setSecondsLeft] = useState(() =>
+    Math.max(1, Math.ceil(autoAdvanceMs / 1000)),
+  );
+
+  // Auto-advance: close after `autoAdvanceMs` — HARD timer per owner
+  // directive 2026-12-21. The close button is gone and reactions no
+  // longer pause the timer; the card always moves on at the dwell
+  // deadline. The ring + number in the top-right corner give the user
+  // explicit visibility into the remaining time. Setting
+  // `autoAdvanceMs` to <= 0 disables both the timer and the counter
+  // (used in tests).
   useEffect(() => {
     if (autoAdvanceMs <= 0) return;
-    const t = window.setTimeout(() => {
-      if (!interactedRef.current) onClose();
-    }, autoAdvanceMs);
-    return () => window.clearTimeout(t);
+    const closeAt = window.setTimeout(() => onClose(), autoAdvanceMs);
+    const tick = window.setInterval(() => {
+      setSecondsLeft((s) => Math.max(0, s - 1));
+    }, 1000);
+    return () => {
+      window.clearTimeout(closeAt);
+      window.clearInterval(tick);
+    };
   }, [autoAdvanceMs, onClose]);
 
   const markInteracted = useCallback(() => {
@@ -178,7 +217,11 @@ export default function DailyThoughtViewer({
 
   const onShare = useCallback(async () => {
     markInteracted();
-    const shareText = `${payload.thought.title}\n\n${payload.thought.body}\n\n\u2014 NEX Daily Thought\u2122`;
+    // Owner directive 2026-12-21: shared cards must carry the public
+    // NEX URL so the recipient can find the app. The same string is
+    // also rendered as a small watermark on the card so screenshot
+    // shares do not drop it.
+    const shareText = `${payload.thought.title}\n\n${payload.thought.body}\n\n\u2014 NEX Daily Thought\u2122\n${SHARE_URL}`;
     // Prefer Web Share API when available (mobile). Fall back to
     // clipboard. Both are client-only; no server trip.
     const navAny = navigator as Navigator & {
@@ -246,30 +289,124 @@ export default function DailyThoughtViewer({
           >
             <MiniBulbIcon className="w-4 h-4 text-white" />
           </span>
-          <span className="text-[10px] font-bold tracking-[0.15em] text-brand-400 uppercase">
-            NEX Daily Thought&trade;
+          <span className="text-base font-extrabold tracking-[0.15em] text-black uppercase">
+            Daily Thought&trade;
           </span>
         </div>
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="Close"
-          className="w-8 h-8 grid place-items-center rounded-full bg-white/10 hover:bg-white/20 transition"
-        >
-          <svg
-            width="14"
-            height="14"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2.5"
-            strokeLinecap="round"
-          >
-            <line x1="6" y1="6" x2="18" y2="18" />
-            <line x1="18" y1="6" x2="6" y2="18" />
-          </svg>
-        </button>
+        {/* Countdown ring — owner directive 2026-12-21: no close
+            button; the card auto-advances after 8 seconds and the
+            viewer should see the time ticking down "8 7 6 5 4 3 2 1".
+            Implementation: an SVG rim that drains its stroke-dashoffset
+            from 0 to the full circumference over `autoAdvanceMs` using
+            a single CSS transition (no per-frame JS), plus a 1-second
+            interval for the numeric readout. The entire stack
+            `aria-hidden`s because the countdown is decorative — the
+            underlying auto-close is already the source of truth. */}
+        <CountdownRing
+          durationMs={autoAdvanceMs}
+          secondsLeft={secondsLeft}
+          running={entered && autoAdvanceMs > 0}
+        />
       </div>
+
+      {/* Inline profile strip — Stage 1 (owner-approved 2026-12-21).
+          Keeps the other profiles visible so the viewer can switch
+          without closing the Daily Thought. Only renders when the
+          parent supplies the feed; demo/dev mounts without a feed
+          simply skip it. Horizontal scroll, compact 44px avatars,
+          brand-ring on unread groups. Tap routes through
+          `onOpenGroup` which the parent handles (typically closes
+          the viewer and opens the status group). */}
+      {profileStripGroups && profileStripGroups.length > 0 && (
+        <div
+          className="px-3 pb-2"
+          role="group"
+          aria-label="Other statuses"
+        >
+          <div
+            className="flex items-center gap-2 overflow-x-auto no-scrollbar"
+            style={{ scrollbarWidth: 'none' }}
+          >
+            {profileStripGroups.map((g) => (
+              <div
+                key={g.owner.id}
+                className="flex flex-col items-center gap-1 shrink-0"
+              >
+                <span className="relative">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      markInteracted();
+                      onOpenGroup?.(g);
+                    }}
+                    className="focus:outline-none"
+                    aria-label={
+                      g.isSelf && g.statuses.length === 0
+                        ? 'Add your status'
+                        : `Open ${g.owner.displayName || g.owner.nexId}'s status`
+                    }
+                  >
+                    <span
+                      className={
+                        'block rounded-full p-[2px] ' +
+                        (g.unread
+                          ? 'bg-gradient-to-br from-brand-500 to-brand-400'
+                          : 'bg-white/20')
+                      }
+                    >
+                      <span className="block rounded-full bg-black/40 p-[2px]">
+                        <Avatar
+                          src={g.owner.profileImage ?? null}
+                          name={g.owner.displayName || g.owner.nexId}
+                          size={40}
+                        />
+                      </span>
+                    </span>
+                  </button>
+                  {/* Owner-reported 2026-12-21: with the daily card open,
+                      the main StatusActionFooter + button is hidden so
+                      the user had no visible way to enter the editor.
+                      The self tile is the editor menu entry — mirror
+                      StatusStrip.SelfTile and overlay a + badge so the
+                      affordance is present on this strip too. The badge
+                      shares the self tile's onOpenGroup path; for the
+                      self group with no statuses, the parent already
+                      routes that to opening the creator. */}
+                  {g.isSelf && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        markInteracted();
+                        onOpenGroup?.(g);
+                      }}
+                      aria-label="Add status"
+                      style={{ touchAction: 'manipulation' }}
+                      className="absolute -bottom-1 -right-1 w-[18px] h-[18px] grid place-items-center rounded-full bg-brand-500 text-white ring-2 ring-white hover:bg-brand-600 transition before:absolute before:-inset-3 before:content-[''] before:rounded-full"
+                    >
+                      <svg
+                        width="10"
+                        height="10"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="3"
+                        strokeLinecap="round"
+                        aria-hidden="true"
+                      >
+                        <line x1="12" y1="5" x2="12" y2="19" />
+                        <line x1="5" y1="12" x2="19" y2="12" />
+                      </svg>
+                    </button>
+                  )}
+                </span>
+                <span className="max-w-[56px] truncate text-[10px] text-white/80">
+                  {g.isSelf ? 'You' : (g.owner.displayName || g.owner.nexId)}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Thought card — Vintage NEX Wisdom Compass Card as the visual
           anchor, with the day's thought composited on top. 9:16 aspect
@@ -298,29 +435,45 @@ export default function DailyThoughtViewer({
             className="absolute inset-0 w-full h-full object-cover pointer-events-none select-none"
           />
 
-          {/* Text overlay. Positioned in the lower-middle of the card
-              where the compass artwork has calm space. A subtle gradient
-              wash keeps the text legible regardless of exact artwork
-              brightness. */}
+          {/* Text overlay. Owner directive 2026-12-21: centered on the
+              card with black text. A soft white radial wash keeps the
+              text legible regardless of exact artwork brightness
+              underneath — replaces the previous dark bottom gradient
+              which was tuned for white text. */}
           <div
-            className="absolute inset-0 flex flex-col justify-end px-5 pb-6"
+            className="absolute inset-0 flex flex-col items-center justify-center text-center px-5"
             style={{
               backgroundImage:
-                'linear-gradient(to top, rgba(10,21,38,0.85) 0%, rgba(10,21,38,0.55) 25%, rgba(10,21,38,0.0) 55%)',
+                'radial-gradient(ellipse at center, rgba(255,255,255,0.85) 0%, rgba(255,255,255,0.72) 45%, rgba(255,255,255,0) 72%)',
             }}
           >
-            <span className="text-[10px] uppercase tracking-[0.2em] font-semibold text-brand-300 mb-2">
+            <span className="text-[10px] uppercase tracking-[0.2em] font-semibold text-black/70 mb-2">
               {payload.thought.categoryLabel}
             </span>
-            <h1 className="text-lg font-bold text-white leading-snug mb-2">
+            <h1 className="text-lg font-bold text-black leading-snug mb-2">
               {payload.thought.title}
             </h1>
-            <p className="text-[13px] text-white/90 leading-snug">
+            <p className="text-[13px] text-black/85 leading-snug">
               {payload.thought.body}
             </p>
-            <div className="mt-3 text-[10px] text-white/50">
+            <div className="mt-3 text-[10px] text-black/55">
               A thought from NEX &middot; Today
             </div>
+          </div>
+
+          {/* Share watermark — owner directive 2026-12-21. Small,
+              positioned at the card's bottom edge so any screenshot
+              share of the card also captures the brand URL. Always
+              visible (not just at share time) because that's the only
+              way to guarantee a screenshot contains it; the visual
+              cost is a single line of grey 8px text. */}
+          <div
+            aria-hidden
+            className="absolute bottom-2 inset-x-0 text-center pointer-events-none select-none"
+          >
+            <span className="text-[9px] font-semibold tracking-[0.18em] text-black/50 uppercase">
+              asknexapp.com
+            </span>
           </div>
         </div>
       </div>
@@ -338,7 +491,7 @@ export default function DailyThoughtViewer({
             onClick={() => onToggle('heart')}
             disabled={reactionPending}
           >
-            <HeartIcon filled={hasHeart} className="w-5 h-5" />
+            <HeartIcon filled={hasHeart} className="w-5 h-5 text-red-700" />
           </ReactionButton>
 
           <ReactionButton
@@ -347,7 +500,7 @@ export default function DailyThoughtViewer({
             onClick={() => onToggle('smile')}
             disabled={reactionPending}
           >
-            <SmileIcon filled={hasSmile} className="w-5 h-5" />
+            <SmileIcon filled={hasSmile} className="w-5 h-5 text-yellow-400" />
           </ReactionButton>
 
           <ReactionButton
@@ -355,8 +508,8 @@ export default function DailyThoughtViewer({
             active={shareState !== 'idle'}
             onClick={onShare}
           >
-            <ShareIcon className="w-5 h-5" />
-            <span className="text-[11px] font-semibold">{shareLabel}</span>
+            <ShareIcon className="w-5 h-5 text-orange-500" />
+            <span className="text-[11px] font-semibold text-orange-500">{shareLabel}</span>
           </ReactionButton>
         </div>
 
@@ -401,6 +554,77 @@ function ReactionButton({
     >
       {children}
     </button>
+  );
+}
+
+/**
+ * CountdownRing — decorative top-right indicator that replaces the old
+ * close button (owner directive 2026-12-21). Two concentric circles in
+ * an SVG: a dim rail and an animated progress stroke whose
+ * `stroke-dashoffset` transitions from 0 (full ring showing) to the
+ * circumference (empty) over the dwell duration. The numeric seconds
+ * readout is overlaid in the centre and is driven by the parent's
+ * once-per-second tick. Everything is `aria-hidden` because the auto-
+ * close is the source of truth; the ring is a visual hint, not an
+ * interactive control.
+ */
+function CountdownRing({
+  durationMs,
+  secondsLeft,
+  running,
+}: {
+  durationMs: number;
+  secondsLeft: number;
+  running: boolean;
+}) {
+  // SVG geometry — radius 13 inside a 32×32 box leaves a 2.5px stroke
+  // margin so the rim doesn't clip when rotated. Circumference is used
+  // as the strokeDasharray so the full ring = 1 revolution of "progress".
+  const RADIUS = 13;
+  const CIRC = 2 * Math.PI * RADIUS;
+  return (
+    <span
+      aria-hidden
+      className="relative w-8 h-8 inline-grid place-items-center"
+    >
+      <svg
+        className="absolute inset-0 -rotate-90"
+        viewBox="0 0 32 32"
+        width="32"
+        height="32"
+      >
+        {/* Rail — faint white track so the drain reads even on the
+            warm orange background. */}
+        <circle
+          cx="16"
+          cy="16"
+          r={RADIUS}
+          fill="none"
+          stroke="rgba(255,255,255,0.22)"
+          strokeWidth="2.5"
+        />
+        {/* Progress stroke — starts fully drawn (offset 0), transitions
+            to empty (offset = CIRC) over `durationMs`. `running` gates
+            the transition so the pre-entrance state doesn't animate. */}
+        <circle
+          cx="16"
+          cy="16"
+          r={RADIUS}
+          fill="none"
+          stroke="#FF8A2E"
+          strokeWidth="2.5"
+          strokeLinecap="round"
+          strokeDasharray={CIRC}
+          strokeDashoffset={running ? CIRC : 0}
+          style={{
+            transition: running ? `stroke-dashoffset ${durationMs}ms linear` : 'none',
+          }}
+        />
+      </svg>
+      <span className="relative text-[11px] font-bold text-white leading-none">
+        {Math.max(1, secondsLeft)}
+      </span>
+    </span>
   );
 }
 

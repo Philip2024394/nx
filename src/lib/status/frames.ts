@@ -104,6 +104,23 @@ export type Frame = {
    * don't all clump at slot 0.
    */
   displayOrder: number;
+  /**
+   * Phase 2 (2026-12-21): optional surface-usage tag. Non-breaking —
+   * when absent the frame is available to every surface that
+   * historically consumed the registry (i.e. Status Image frames).
+   *
+   * Values:
+   *   - 'status-image'      → selectable inside the Photo editor's
+   *                           Frames tool (today's behaviour).
+   *   - 'banner-background' → selectable inside Banner Studio when
+   *                           the Phase 3+ canvas lands.
+   *
+   * Field is advisory: the frame-select UI decides which surfaces
+   * to honour. No consumer treats missing `usage` as "none" — missing
+   * is treated as "all surfaces", preserving every existing frame's
+   * current reachability.
+   */
+  usage?: readonly ('status-image' | 'banner-background')[];
 };
 
 /* ------------------------------------------------------------------ */
@@ -164,28 +181,14 @@ export const FRAME_REGISTRY: readonly Frame[] = [
     isActive: true,
     displayOrder: 2,
   },
-  {
-    id: 'free-tonight-romantic-night-out',
-    name: 'Free Tonight — Romantic Night Out',
-    collection: 'luxury-elegant',
-    assetUrl: '/status/frames/library/free-tonight-romantic-night-out.png',
-    thumbnailUrl: '/status/frames/library/free-tonight-romantic-night-out.png',
-    width: 941,
-    height: 1672,
-    isActive: true,
-    displayOrder: 3,
-  },
-  {
-    id: 'glamorous-jester-hearts',
-    name: 'Glamorous Jester Hearts',
-    collection: 'luxury-elegant',
-    assetUrl: '/status/frames/library/glamorous-jester-hearts.png',
-    thumbnailUrl: '/status/frames/library/glamorous-jester-hearts.png',
-    width: 941,
-    height: 1672,
-    isActive: true,
-    displayOrder: 4,
-  },
+  // (free-tonight-romantic-night-out moved to fun-colourful
+  //  after the 2026-12-20 artwork scan — flirty champagne
+  //  invitation with "Let's go…" tag reads as party/fun, not
+  //  formal luxury.)
+  // (glamorous-jester-hearts moved to artistic-creative after
+  //  the 2026-12-20 artwork scan — Harley-style illustrated
+  //  jester character is a stylised piece of character art,
+  //  not a luxury/glamour piece.)
   {
     id: 'loving-you-romantic-rose',
     name: 'Loving You — Romantic Rose',
@@ -308,6 +311,17 @@ export const FRAME_REGISTRY: readonly Frame[] = [
     height: 1672,
     isActive: true,
     displayOrder: 8,
+  },
+  {
+    id: 'free-tonight-romantic-night-out',
+    name: 'Free Tonight — Romantic Night Out',
+    collection: 'fun-colourful',
+    assetUrl: '/status/frames/library/free-tonight-romantic-night-out.png',
+    thumbnailUrl: '/status/frames/library/free-tonight-romantic-night-out.png',
+    width: 941,
+    height: 1672,
+    isActive: true,
+    displayOrder: 9,
   },
 
   // ─── Vintage & Retro ───────────────────────────────────────────
@@ -446,6 +460,17 @@ export const FRAME_REGISTRY: readonly Frame[] = [
     height: 1672,
     isActive: true,
     displayOrder: 2,
+  },
+  {
+    id: 'glamorous-jester-hearts',
+    name: 'Glamorous Jester Hearts',
+    collection: 'artistic-creative',
+    assetUrl: '/status/frames/library/glamorous-jester-hearts.png',
+    thumbnailUrl: '/status/frames/library/glamorous-jester-hearts.png',
+    width: 941,
+    height: 1672,
+    isActive: true,
+    displayOrder: 1,
   },
 
   // ─── Modern & Minimal ──────────────────────────────────────────

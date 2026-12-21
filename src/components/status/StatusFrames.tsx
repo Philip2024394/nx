@@ -35,7 +35,7 @@
  */
 'use client';
 
-import { useMemo, useState } from 'react';
+import { Fragment, useMemo, useState } from 'react';
 import {
   COLLECTION_LABELS,
   FRAME_COLLECTIONS,
@@ -43,6 +43,25 @@ import {
   type FrameCollection,
   framesInCollection,
 } from '@/lib/status/frames';
+
+/**
+ * Virtual "All" tab (owner directive 2026-12-20, mid-session feedback):
+ * "where is all my frames — i don't see all my frames in the frame
+ * library". The panel is themed by collection, which the owner asked
+ * for, but the first-landing experience was showing only one collection
+ * at a time and that read as "frames are missing". The "all" sentinel
+ * below sits BEFORE the themed tabs and flattens every active frame
+ * into one grid with small section headers so the full library is
+ * visible without changing the themed-browsing behaviour anyone already
+ * learned.
+ *
+ * We use a distinct string value (not any FrameCollection) so the type
+ * system keeps reminding us the two modes are different — flat (All)
+ * vs themed (one FrameCollection). The handful of switch points in this
+ * component branch on `activeTab === 'all'`.
+ */
+const ALL_TAB = 'all' as const;
+type TabKey = typeof ALL_TAB | FrameCollection;
 
 type Props = {
   /**
@@ -65,26 +84,34 @@ type Props = {
 };
 
 export function StatusFramesPanel({ activeFrameId, onApplyFrame, onClearFrame }: Props) {
-  // Which collection tab is visible. Default to the collection
-  // containing the currently-applied frame (so returning to the
-  // picker doesn't jump the user away from their active theme),
-  // otherwise the first collection.
-  const initialTab: FrameCollection = useMemo(() => {
+  // Which tab is visible. If a frame is already applied, jump to its
+  // collection so the user lands back in the theme they chose. If
+  // nothing is applied, default to 'all' — owner feedback was that
+  // one-collection-at-a-time made the library look incomplete.
+  const initialTab: TabKey = useMemo(() => {
     if (activeFrameId) {
       for (const c of FRAME_COLLECTIONS) {
         if (framesInCollection(c).some((f) => f.id === activeFrameId)) return c;
       }
     }
-    return FRAME_COLLECTIONS[0];
+    return ALL_TAB;
   }, [activeFrameId]);
 
-  const [activeTab, setActiveTab] = useState<FrameCollection>(initialTab);
+  const [activeTab, setActiveTab] = useState<TabKey>(initialTab);
   // Candidate = tapped-but-not-yet-committed. Seeded with the
   // currently applied frame so the heartbeat dot is already on it
   // when the panel opens.
   const [candidateId, setCandidateId] = useState<string | null>(activeFrameId);
 
-  const frames = useMemo(() => framesInCollection(activeTab), [activeTab]);
+  // Frames for the active themed tab. Empty when we're on the virtual
+  // 'All' tab — the All branch computes its own per-collection lists.
+  const frames = useMemo(
+    () => (activeTab === ALL_TAB ? [] : framesInCollection(activeTab)),
+    [activeTab],
+  );
+
+  // Tab list with the virtual 'All' entry at the front.
+  const tabs: TabKey[] = useMemo(() => [ALL_TAB, ...FRAME_COLLECTIONS], []);
 
   function commit() {
     onApplyFrame(candidateId);
@@ -99,38 +126,71 @@ export function StatusFramesPanel({ activeFrameId, onApplyFrame, onClearFrame }:
 
   return (
     <div className="space-y-3">
-      {/* Collection tabs — mobile-first, horizontal scroll if
-          content overflows the narrow 390/360 chassis. We cap at
-          6 collections so this never gets out of hand. */}
-      <div
-        className="flex gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden -mx-2 px-2"
-        role="tablist"
-        aria-label="Frame collections"
-      >
-        {FRAME_COLLECTIONS.map((c) => {
-          const label = COLLECTION_LABELS[c];
-          const selected = activeTab === c;
-          return (
-            <button
-              key={c}
-              type="button"
-              role="tab"
-              aria-selected={selected}
-              onClick={() => setActiveTab(c)}
-              className={`px-2.5 py-1 text-[11px] font-semibold rounded-full whitespace-nowrap transition shrink-0 ${
-                selected
-                  ? 'bg-white/90 text-ink-900'
-                  : 'bg-white/5 text-white/70 border border-white/10'
-              }`}
-            >
-              {label}
-            </button>
-          );
-        })}
-      </div>
+      {/* Collection selector — owner directive 2026-12-20: replace
+          the pill badges with a dropdown menu. Native <select> is the
+          right affordance on the narrow 390/360 mobile chassis — it
+          renders the full list in an OS-native picker without
+          competing for horizontal space, and it is accessible by
+          default (keyboard + screen reader). The 'All' option sits
+          first so the whole library is one tap away. */}
+      <label className="block">
+        <span className="sr-only">Frame collection</span>
+        <select
+          value={activeTab}
+          onChange={(e) => setActiveTab(e.target.value as TabKey)}
+          aria-label="Frame collection"
+          className="w-full h-9 px-3 pr-8 rounded-lg text-[12px] font-semibold bg-white/5 text-white/90 border border-white/10 focus:outline-none focus:ring-1 focus:ring-white/40 appearance-none bg-no-repeat bg-[length:12px_12px] bg-[right_10px_center] bg-[url('data:image/svg+xml;utf8,<svg%20xmlns=%22http://www.w3.org/2000/svg%22%20viewBox=%220%200%2012%2012%22%20fill=%22white%22%20fill-opacity=%220.6%22><path%20d=%22M2%204l4%204%204-4z%22/></svg>')]"
+        >
+          {tabs.map((t) => (
+            <option key={t} value={t} className="bg-ink-900 text-white">
+              {t === ALL_TAB ? 'All frames' : COLLECTION_LABELS[t]}
+            </option>
+          ))}
+        </select>
+      </label>
 
       {/* Frame grid */}
-      {frames.length === 0 ? (
+      {activeTab === ALL_TAB ? (
+        <div className="space-y-3">
+          <div className="grid grid-cols-3 gap-2">
+            {/* "No frame" chip — always first so the user can un-apply
+                without hunting through sections. */}
+            <NoFrameTile
+              selected={candidateId === null}
+              onSelect={() => setCandidateId(null)}
+            />
+            {framesInCollection(FRAME_COLLECTIONS[0]).map((f) => (
+              <FrameTile
+                key={f.id}
+                frame={f}
+                selected={candidateId === f.id}
+                onSelect={() => setCandidateId(f.id)}
+              />
+            ))}
+          </div>
+          {FRAME_COLLECTIONS.slice(1).map((c) => {
+            const cf = framesInCollection(c);
+            if (cf.length === 0) return null;
+            return (
+              <Fragment key={c}>
+                <div className="text-[11px] font-semibold text-white/60 pt-1">
+                  {COLLECTION_LABELS[c]}
+                </div>
+                <div className="grid grid-cols-3 gap-2">
+                  {cf.map((f) => (
+                    <FrameTile
+                      key={f.id}
+                      frame={f}
+                      selected={candidateId === f.id}
+                      onSelect={() => setCandidateId(f.id)}
+                    />
+                  ))}
+                </div>
+              </Fragment>
+            );
+          })}
+        </div>
+      ) : frames.length === 0 ? (
         <div className="rounded-lg bg-white/5 border border-white/10 px-3 py-6 text-center">
           <div className="text-xs font-semibold text-white/80 mb-1">
             {COLLECTION_LABELS[activeTab]}
@@ -184,7 +244,7 @@ export function StatusFramesPanel({ activeFrameId, onApplyFrame, onClearFrame }:
           <button
             type="button"
             onClick={clear}
-            className="h-9 px-3 rounded-lg text-[11px] font-semibold text-white/70 bg-white/5 border border-white/10 hover:text-white"
+            className="h-9 px-3 rounded-lg text-[11px] font-semibold text-white bg-red-900/90 border border-red-950 hover:bg-red-800"
             aria-label="Remove active frame"
           >
             Clear

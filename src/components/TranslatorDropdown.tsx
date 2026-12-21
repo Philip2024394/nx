@@ -1,58 +1,120 @@
 'use client';
 /**
- * Translator — info modal + active-state modal + state hook.
+ * Translator — info modal + active-state panel + entitlement hook.
  *
- * Previously this file rendered a compose-row pill. The pill moved into
- * the header kebab menu as a plain text link, so this module now
- * exports:
- *   - useTranslatorActive() — client-side on/off flag via localStorage
- *   - TranslatorPanel       — the info body, usable inline inside any
- *                             rounded container (e.g. the destination's
- *                             tab body, next to Chat / Profile / About)
- *   - TranslatorModal       — the floating dialog variant, kept for
- *                             pages that don't host an inline container
- *                             (e.g. /inbox); internally wraps the panel
+ * Exports:
+ *   - useTranslatorActive() — reads the server authoritative
+ *     entitlement via GET /api/translator/status. localStorage is
+ *     ONLY a last-known cache used to avoid a flash while the server
+ *     response is in flight. The cache cannot grant access — the
+ *     hook re-hydrates from the server on every mount and whenever
+ *     `refresh()` is called (e.g. after returning from checkout).
+ *   - TranslatorPanel — inline info body.
+ *   - TranslatorModal — floating dialog variant wrapping the panel.
  *
- * Why localStorage rather than the user record: we're deliberately not
- * widening the JSON persistence model for a dev-only feature flag. When
- * the real subscription flow lands, this moves to the user record on
- * the server and localStorage becomes a cache.
- *
- * Honesty: payment is not wired — pressing "Add translator" sends the
- * user to a dev stub that simulates a Stripe redirect and returns with
- * ?translator=on. The modal copy says so.
+ * Checkout: pressing "Add Auto Translate" routes through the NEX
+ * universal Stripe checkout at /checkout/translator_monthly — the
+ * same route every other paid NEX package uses. There is no
+ * dev-simulation path; the module cannot flip the entitlement
+ * locally. The entitlement only becomes `active` after the
+ * signature-verified webhook writes an `entitlement_grants` row.
  */
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 
-const STORAGE_KEY = 'nex:translator-active';
+const STORAGE_KEY = 'nex:translator-cache';
 
-export function useTranslatorActive(): [boolean, (v: boolean) => void] {
-  const [active, setActive] = useState(false);
-  useEffect(() => {
-    try { setActive(localStorage.getItem(STORAGE_KEY) === '1'); } catch { /* noop */ }
+type TranslatorState = 'loading' | 'active' | 'grace' | 'inactive';
+
+interface TranslatorHookValue {
+  /** True only when the server reports state === 'active'. */
+  active: boolean;
+  /** Full state value for UI that needs to distinguish grace / loading. */
+  state: TranslatorState;
+  /** Re-hydrate from the server (call after returning from checkout). */
+  refresh: () => Promise<void>;
+}
+
+/**
+ * Hook returns a tuple-compatible object for backwards-compatible
+ * destructuring in call sites that previously used
+ * `const [active, setActive] = useTranslatorActive()`. The setter is
+ * intentionally removed — client code cannot grant translator access.
+ * Any existing `setActive(true)` call becomes a no-op refresh; it
+ * does NOT flip the UI to active without a server grant.
+ */
+export function useTranslatorActive(): [
+  boolean,
+  (_v: boolean) => void,
+  TranslatorHookValue,
+] {
+  const [state, setState] = useState<TranslatorState>('loading');
+
+  const fetchState = useCallback(async () => {
+    try {
+      const res = await fetch('/api/translator/status', {
+        method: 'GET',
+        credentials: 'same-origin',
+        cache: 'no-store',
+      });
+      if (!res.ok) {
+        setState('inactive');
+        return;
+      }
+      const body = (await res.json()) as { state?: string };
+      const next: TranslatorState =
+        body.state === 'active' ? 'active'
+          : body.state === 'grace' ? 'grace'
+          : 'inactive';
+      setState(next);
+      try {
+        localStorage.setItem(STORAGE_KEY, next);
+      } catch { /* noop */ }
+    } catch {
+      // Network error: keep whatever the last-known cache says but
+      // never upgrade to 'active' from a cache miss.
+      setState((prev) => (prev === 'loading' ? 'inactive' : prev));
+    }
   }, []);
-  function set(v: boolean) {
-    setActive(v);
-    try { localStorage.setItem(STORAGE_KEY, v ? '1' : '0'); } catch { /* noop */ }
+
+  useEffect(() => {
+    // Seed from last-known cache so the UI doesn't flash to 'inactive'
+    // for a user whose entitlement is still active. The cached value
+    // is strictly a display hint — the server call below is the one
+    // that authorises any state transition.
+    try {
+      const cached = localStorage.getItem(STORAGE_KEY);
+      if (cached === 'active' || cached === 'grace' || cached === 'inactive') {
+        setState(cached);
+      }
+    } catch { /* noop */ }
+    void fetchState();
+  }, [fetchState]);
+
+  // Legacy setter: callers that previously flipped the flag
+  // optimistically now just trigger a server re-check. The server is
+  // the source of truth; this cannot grant access.
+  function legacySetter(_v: boolean) {
+    void fetchState();
   }
-  return [active, set];
+
+  return [
+    state === 'active',
+    legacySetter,
+    { active: state === 'active', state, refresh: fetchState },
+  ];
 }
 
 interface Props {
   open: boolean;
   onClose: () => void;
-  /** Where to return after the checkout stub completes. */
+  /** Where to return after the checkout flow completes. */
   returnTo?: string;
 }
 
 /**
  * TranslatorPanel — the translator explainer / activator body, with no
- * fixed overlay chrome. Use this when you want the content to live
- * inside a container you already own (e.g. the destination tab area).
- *
- * `onClose` is optional: when omitted, the close button in the header
- * is not rendered (the enclosing surface is responsible for dismissal,
- * e.g. tab navigation).
+ * fixed overlay chrome. `onClose` is optional: when omitted the close
+ * button in the header is not rendered.
  */
 export function TranslatorPanel({
   onClose,
@@ -61,17 +123,21 @@ export function TranslatorPanel({
   onClose?: () => void;
   returnTo?: string;
 }) {
-  const [active, setActive] = useTranslatorActive();
+  const [, , hook] = useTranslatorActive();
 
   function goToCheckout() {
-    const url = `/checkout/translator?return=${encodeURIComponent(returnTo)}`;
+    // Universal NEX Stripe checkout for the translator package. The
+    // package code is a stable catalogue identifier. The confirmation
+    // route is the universal /checkout/success page which re-reads
+    // entitlement from the server, so when the user returns here the
+    // next `refresh()` will reflect the active grant (never flipped
+    // client-side).
+    const url = `/checkout/translator_monthly?return=${encodeURIComponent(returnTo)}`;
     window.location.href = url;
   }
 
-  function turnOff() {
-    setActive(false);
-    onClose?.();
-  }
+  const isActive = hook.state === 'active';
+  const inGrace = hook.state === 'grace';
 
   return (
     <div className="w-full bg-white rounded-2xl p-5">
@@ -82,7 +148,13 @@ export function TranslatorPanel({
         <div className="min-w-0 flex-1">
           <h2 className="text-base font-bold text-ink-700 leading-tight">Auto Translate</h2>
           <p className="text-[11px] text-ink-400 leading-tight mt-0.5">
-            {active ? 'Translator is on for this device.' : 'Speak your language. Connect with everyone.'}
+            {hook.state === 'loading'
+              ? 'Checking your subscription…'
+              : isActive
+              ? 'Translator is active on your NEX account.'
+              : inGrace
+              ? 'Translator is in the read-only grace period.'
+              : 'Speak your language. Connect with everyone.'}
           </p>
         </div>
         {onClose && (
@@ -97,8 +169,12 @@ export function TranslatorPanel({
         )}
       </header>
 
-      {active ? (
-        <ActiveBody onTurnOff={turnOff} />
+      {hook.state === 'loading' ? (
+        <LoadingBody />
+      ) : isActive ? (
+        <ActiveBody />
+      ) : inGrace ? (
+        <GraceBody onReactivate={goToCheckout} />
       ) : (
         <InfoBody onActivate={goToCheckout} />
       )}
@@ -106,11 +182,6 @@ export function TranslatorPanel({
   );
 }
 
-/**
- * Centred modal that wraps TranslatorPanel in a floating overlay. Used
- * by pages that don't have a built-in container to host inline content
- * (e.g. the global inbox header).
- */
 export function TranslatorModal({ open, onClose, returnTo = '/inbox' }: Props) {
   if (!open) return null;
   return (
@@ -129,20 +200,26 @@ export function TranslatorModal({ open, onClose, returnTo = '/inbox' }: Props) {
 }
 
 /* ------------------------------------------------------------------ */
-/* Info body — shown to users who don't yet have the add-on            */
+/* Bodies                                                              */
 /* ------------------------------------------------------------------ */
+function LoadingBody() {
+  return (
+    <div className="rounded-xl bg-ink-50 p-3 text-[12px] text-ink-400 leading-relaxed">
+      Checking your subscription…
+    </div>
+  );
+}
+
 function InfoBody({ onActivate }: { onActivate: () => void }) {
   return (
     <>
       <p className="text-[13px] font-semibold text-ink-700 leading-relaxed">
         Speak your language. Connect with everyone.
       </p>
-
       <p className="mt-2 text-[13px] text-ink-700 leading-relaxed">
         Messages are automatically translated both ways in every NEX chat. Tap any message to
         see its original wording.
       </p>
-
       <p className="mt-3 text-[13px] text-ink-700 leading-relaxed">
         🌍 Chat without language barriers.
       </p>
@@ -159,16 +236,13 @@ function InfoBody({ onActivate }: { onActivate: () => void }) {
         One flat monthly price. Unlimited translations.
       </p>
       <p className="mt-1 text-[10px] text-ink-400 italic leading-relaxed text-center">
-        Secure payment. No charge in this demo build.
+        Secure payment via the NEX universal Stripe checkout.
       </p>
     </>
   );
 }
 
-/* ------------------------------------------------------------------ */
-/* Active body — shown once the add-on is on                           */
-/* ------------------------------------------------------------------ */
-function ActiveBody({ onTurnOff }: { onTurnOff: () => void }) {
+function ActiveBody() {
   return (
     <>
       <div className="rounded-xl bg-ok/10 border border-ok/30 p-3 text-[12px] text-ink-700 leading-relaxed flex items-start gap-2">
@@ -181,17 +255,27 @@ function ActiveBody({ onTurnOff }: { onTurnOff: () => void }) {
           text is always available on tap.
         </span>
       </div>
+      <p className="mt-3 text-[11px] text-ink-400 leading-relaxed text-center">
+        Manage your subscription from the Billing page.
+      </p>
+    </>
+  );
+}
 
+function GraceBody({ onReactivate }: { onReactivate: () => void }) {
+  return (
+    <>
+      <div className="rounded-xl bg-warn/10 border border-warn/30 p-3 text-[12px] text-ink-700 leading-relaxed">
+        <b>Grace period.</b> Your last payment failed. Translation remains visible for a
+        short grace window; reactivate to restore ongoing use.
+      </div>
       <button
         type="button"
-        onClick={onTurnOff}
-        className="mt-4 w-full rounded-xl border border-ink-200 py-3 text-sm font-semibold text-ink-700 hover:bg-ink-50"
+        onClick={onReactivate}
+        className="mt-4 w-full rounded-xl bg-brand-500 text-white py-3 text-sm font-semibold hover:bg-brand-600 shadow-[0_4px_12px_rgba(255,114,0,0.35)]"
       >
-        Turn off translator
+        Reactivate subscription
       </button>
-      <p className="mt-2 text-[10px] text-ink-400 leading-relaxed text-center">
-        Turning it off here only affects this device. Your subscription is unchanged.
-      </p>
     </>
   );
 }

@@ -36,6 +36,7 @@
  */
 
 import { findSticker, STATUS_STICKERS } from '@/components/status/StatusStickers';
+import { buildFrameInsideMask } from '@/lib/status/frame-mask';
 import type { ReactElement } from 'react';
 
 export const COMPOSE_WIDTH = 1080;
@@ -388,6 +389,49 @@ export async function bakeStatusImage(input: BakeInput): Promise<BakeOutput> {
   const drawH = srcH * finalScale;
   ctx.drawImage(input.image, -drawW / 2, -drawH / 2, drawW, drawH);
   ctx.restore();
+
+  /* ---- Layer 1b: outer-frame clip ----
+   *
+   * Owner directive 2026-12-20 (mid-session):
+   *   "question frames on outer sides can we remove any image that
+   *    pass outside the outside frame line - is it possible or not
+   *    so our frame is last border and outside is black color only
+   *    if small corners or sides still not fully covered with frame"
+   *
+   * Many of the shipped frames have transparent gaps around their
+   * outer edge (rounded corners, torn/organic borders). Without a
+   * clip those gaps let the user image bleed past what looks like
+   * the frame's silhouette. This pass:
+   *
+   *   1. Builds a binary mask: opaque where the frame's outer
+   *      silhouette encloses the pixel (centre window + under the
+   *      frame), transparent outside the silhouette.
+   *   2. destination-in'd against the user image we just drew →
+   *      everything outside the frame's outer silhouette becomes
+   *      transparent in the canvas.
+   *   3. destination-over fills black behind → the previously-
+   *      painted base-black at line 332 was overwritten by the
+   *      image drawImage above, so we re-paint black only in the
+   *      now-transparent exterior region.
+   *
+   * The frame artwork itself (Layer 2 below) sits on top of this
+   * black exterior, so the user sees: frame on top, user image
+   * inside the frame's silhouette, black in the uncovered corners.
+   */
+  if (input.frame) {
+    const maskCanvas = buildFrameInsideMask(input.frame, COMPOSE_WIDTH, COMPOSE_HEIGHT);
+    ctx.save();
+    ctx.globalCompositeOperation = 'destination-in';
+    ctx.filter = 'none';
+    ctx.drawImage(maskCanvas, 0, 0);
+    ctx.restore();
+    ctx.save();
+    ctx.globalCompositeOperation = 'destination-over';
+    ctx.filter = 'none';
+    ctx.fillStyle = '#000000';
+    ctx.fillRect(0, 0, COMPOSE_WIDTH, COMPOSE_HEIGHT);
+    ctx.restore();
+  }
 
   /* ---- Layer 2: transparent frame artwork ----
    *

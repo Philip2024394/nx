@@ -15,6 +15,7 @@
  * saved-contact list visibility.
  */
 import { useEffect, useRef, useState, useTransition } from 'react';
+import { useRouter } from 'next/navigation';
 import AddToHomeScreenModal, { type InviteContact } from './AddToHomeScreenModal';
 import { shouldInvite } from '@/lib/homescreen';
 import { usePreviewMode } from '@/lib/preview-mode';
@@ -129,10 +130,27 @@ export default function ContactsDrawer({ open, onClose, onOpenChat, demoContact,
   // Local state variable `preview` below is the lookup identity confirmation
   // step, unrelated to this; aliased here to avoid the shadow.
   const { preview: inChassisPreview } = usePreviewMode();
+  const router = useRouter();
   const [loaded, setLoaded] = useState(false);
+  // Separate the "request failed" state from the "list is empty" state.
+  // Owner directive 2026-12-21: an API failure must never be interpreted
+  // as an empty contact list. `loadError` null = success (or not yet
+  // loaded); non-null = fetch did not complete and we don't know whether
+  // the user has contacts or not.
+  const [loadError, setLoadError] = useState<string | null>(null);
+  // Bumping this forces the load-effect to re-run when the user clicks
+  // "Try again" from the error state.
+  const [reloadToken, setReloadToken] = useState(0);
   const [contacts, setContacts] = useState<ContactRow[]>([]);
   const [incoming, setIncoming] = useState<PendingRow[]>([]);
   const [outgoing, setOutgoing] = useState<PendingRow[]>([]);
+  // Empty-state auto-return countdown (seconds remaining). Null = not
+  // counting down. Owner directive 2026-12-21: when a SUCCESSFUL load
+  // confirms the user has no saved contacts, no incoming requests and
+  // no outgoing requests, start a 5-second countdown and auto-return
+  // to the home page. Cancelled if any list becomes non-empty, the
+  // drawer closes, or an error occurs.
+  const [emptyCountdown, setEmptyCountdown] = useState<number | null>(null);
   const [query, setQuery] = useState('');
   const [addValue, setAddValue] = useState('');
   const [addError, setAddError] = useState<string | null>(null);
@@ -198,9 +216,14 @@ export default function ContactsDrawer({ open, onClose, onOpenChat, demoContact,
     });
   }
 
-  // Load on first open.
+  // Load on first open. Bounded by a 10-second AbortController timeout
+  // so a wedged server can never leave the user stuck on
+  // "Loading contacts…". On failure we surface a Try-Again state
+  // rather than quietly flipping `loaded` to true — an API failure
+  // must not be rendered as "no saved contacts yet".
   useEffect(() => {
-    if (!open || loaded) return;
+    if (!open) return;
+    if (loaded && reloadToken === 0) return;
     // Chassis-preview mode (landing page): no network fetches. Seed
     // the accepted-list straight from `demoContacts` so the landing
     // visitor sees a populated contacts page instead of the empty-
@@ -208,29 +231,79 @@ export default function ContactsDrawer({ open, onClose, onOpenChat, demoContact,
     // exist for a mock session.
     if (inChassisPreview) {
       setContacts(demoContacts ?? []);
+      setLoadError(null);
       setLoaded(true);
       return;
     }
     let cancelled = false;
+    setLoadError(null);
+    const ac = new AbortController();
+    const timer = setTimeout(() => ac.abort(), 10_000);
     (async () => {
       try {
-        const r = await fetch('/api/contacts', { credentials: 'include' });
-        if (!r.ok) throw new Error('fetch_failed');
+        const r = await fetch('/api/contacts', { credentials: 'include', signal: ac.signal });
+        if (!r.ok) throw new Error(`http_${r.status}`);
         const data = (await r.json()) as ContactsPayload;
         if (!cancelled) {
           setContacts(data.contacts ?? []);
           setIncoming(data.incoming ?? []);
           setOutgoing(data.outgoing ?? []);
+          setLoadError(null);
           setLoaded(true);
         }
-      } catch {
-        if (!cancelled) setLoaded(true);
+      } catch (e: unknown) {
+        if (!cancelled) {
+          const message =
+            e instanceof DOMException && e.name === 'AbortError'
+              ? 'timeout'
+              : e instanceof Error
+                ? e.message
+                : 'load_failed';
+          setLoadError(message);
+          // Keep `loaded` false — a failed request is not a loaded empty list.
+        }
+      } finally {
+        clearTimeout(timer);
       }
     })();
     return () => {
       cancelled = true;
+      ac.abort();
+      clearTimeout(timer);
     };
-  }, [open, loaded, inChassisPreview, demoContacts]);
+  }, [open, loaded, reloadToken, inChassisPreview, demoContacts]);
+
+  // 5-second auto-return-to-home when a successful load confirms the
+  // user has no saved contacts, no incoming requests, and no outgoing
+  // requests. Cancels on any of: drawer close, error appearing, lists
+  // becoming non-empty, or chassis-preview mode. Owner directive
+  // 2026-12-21.
+  useEffect(() => {
+    if (!open) { setEmptyCountdown(null); return; }
+    if (inChassisPreview) { setEmptyCountdown(null); return; }
+    if (!loaded || loadError) { setEmptyCountdown(null); return; }
+    const isEmpty =
+      contacts.length === 0 && incoming.length === 0 && outgoing.length === 0;
+    if (!isEmpty) { setEmptyCountdown(null); return; }
+
+    setEmptyCountdown(5);
+    const start = Date.now();
+    const id = setInterval(() => {
+      const elapsed = Math.floor((Date.now() - start) / 1000);
+      const remaining = 5 - elapsed;
+      if (remaining <= 0) {
+        clearInterval(id);
+        setEmptyCountdown(0);
+        // Close the drawer first so its state is torn down cleanly,
+        // then route home.
+        onClose();
+        router.push('/');
+      } else {
+        setEmptyCountdown(remaining);
+      }
+    }, 1000);
+    return () => { clearInterval(id); setEmptyCountdown(null); };
+  }, [open, inChassisPreview, loaded, loadError, contacts.length, incoming.length, outgoing.length, onClose, router]);
 
   // Escape to close; focus search on open.
   useEffect(() => {
@@ -544,7 +617,27 @@ export default function ContactsDrawer({ open, onClose, onOpenChat, demoContact,
 
           {/* Accepted contacts — the Stage 1 list, unchanged */}
           <Section title={contacts.length > 0 ? `Contacts (${contacts.length})` : undefined}>
-            {!loaded ? (
+            {loadError ? (
+              <div className="px-3 py-6 bg-white/70 rounded-xl2 text-center">
+                <p className="text-sm font-medium text-ink-900">
+                  {loadError === 'timeout'
+                    ? "Contacts didn't load in time."
+                    : "We couldn't load your contacts."}
+                </p>
+                <p className="mt-1 text-[12px] text-ink-700">Check your connection, then try again.</p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLoaded(false);
+                    setLoadError(null);
+                    setReloadToken((t) => t + 1);
+                  }}
+                  className="mt-3 rounded-full bg-brand-500 hover:bg-brand-600 text-white px-4 h-9 text-sm font-medium"
+                >
+                  Try again
+                </button>
+              </div>
+            ) : !loaded ? (
               <p className="px-3 py-6 text-sm text-ink-700 bg-white/70 rounded-xl2">Loading contacts…</p>
             ) : filtered.length === 0 && !demoVisible ? (
               contacts.length === 0 ? (
@@ -559,6 +652,15 @@ export default function ContactsDrawer({ open, onClose, onOpenChat, demoContact,
                   </svg>
                   <p className="text-sm font-medium text-ink-900">No saved contacts yet.</p>
                   <p className="mt-1 text-[12px] text-ink-700">Add one below using their NEX ID.</p>
+                  {emptyCountdown !== null && emptyCountdown > 0 && (
+                    <p
+                      className="mt-3 text-[11px] text-ink-700"
+                      aria-live="polite"
+                      data-contacts-empty-countdown={emptyCountdown}
+                    >
+                      Returning to home in {emptyCountdown} second{emptyCountdown === 1 ? '' : 's'}…
+                    </p>
+                  )}
                 </div>
               ) : (
                 <p className="px-3 py-6 text-sm text-ink-700 bg-white/70 rounded-xl2">

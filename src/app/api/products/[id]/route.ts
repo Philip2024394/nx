@@ -17,15 +17,13 @@ import {
   deleteProduct,
   ensureFreeSubscription,
   getProduct,
-  getSubscription,
   listProductsByShop,
   updateProduct,
 } from '@/lib/data/store';
-import { SHOP_PLANS } from '@/lib/plans';
-import { classifyAccount } from '@/lib/policy/account-class';
 import { DISCOUNT_OPTIONS } from '@/lib/promo/pricing';
 import { checkSameOrigin } from '@/lib/security/same-origin';
 import { allow } from '@/lib/ratelimit';
+import { resolveEntitlementSnapshot, toShopView, hasWriteAccess } from '@/lib/server/entitlement-resolver';
 
 const DATA_IMAGE = z.string().max(600_000).regex(
   /^data:image\/(webp|jpeg|png);base64,[A-Za-z0-9+/=]+$/,
@@ -105,33 +103,54 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
       return bad('image_required_for_publish', 422);
     }
   }
+  // CC-W3-1: ensure a subscription row exists (session-state side
+  // effect only — NOT the authority for publish allowance).
+  await ensureFreeSubscription(visitor.id);
+
+  // Authoritative allowance comes from the single resolver reading
+  // webhook-written `entitlement_grants`. CC-W3-1 is preserved: the
+  // resolver cannot be promoted to paid by any client-reachable write.
+  const snap = await resolveEntitlementSnapshot(visitor.id);
+  const shopView = toShopView(snap);
+  const allowance = shopView.productAllowance;
+
   if (willBePublished && !wasPublished) {
-    // CC-W3-1: strictly create-if-absent; preserves any existing row.
-    const sub = await ensureFreeSubscription(visitor.id);
-    const allowance = SHOP_PLANS[sub.planId].productAllowance;
-    const current = await listProductsByShop(visitor.id, { onlyPublished: true });
-    if (current.length >= allowance) {
-      return NextResponse.json({
-        error: 'allowance_exceeded',
-        allowance,
-        upgrade: {
-          uk:   { priceMinor: 999, currency: 'GBP' },
-          asia: { priceMinor: 499, currency: 'GBP' },
-          message: 'Your free shop includes 5 published products. Upgrade to the Shop Plan to publish more.',
-        },
-      }, { status: 402 });
+    // Grace: existing published listings stay visible but no new
+    // publishes are allowed. Pure-free users cap at 5.
+    if (shopView.inGrace || !hasWriteAccess(snap, 'shop')) {
+      const current = await listProductsByShop(visitor.id, { onlyPublished: true });
+      if (current.length >= (shopView.hasPaidShop ? allowance : 5)) {
+        return NextResponse.json({
+          error: shopView.inGrace ? 'shop_in_grace' : 'allowance_exceeded',
+          allowance,
+          upgrade: {
+            message: shopView.inGrace
+              ? 'Your Shop subscription is in the read-only grace period. Reactivate billing to publish new listings.'
+              : 'Your free shop includes 5 published products. Upgrade to the Shop Plan to publish more.',
+          },
+        }, { status: 402 });
+      }
+    } else {
+      // paid + active: cap at the paid allowance.
+      const current = await listProductsByShop(visitor.id, { onlyPublished: true });
+      if (current.length >= allowance) {
+        return NextResponse.json({
+          error: 'allowance_exceeded',
+          allowance,
+          upgrade: { message: 'You have reached your Shop publishing allowance.' },
+        }, { status: 402 });
+      }
     }
   }
 
   // ─── Promotional entitlement gate ─────────────────────────────────────
   // Setting a non-zero discount percentage requires an active paid
-  // shop plan. Clearing it (null or 0) is always allowed so a
-  // downgraded owner can tidy up their listings.
+  // shop capability (not grace — grace is read-only). Clearing it
+  // (null or 0) is always allowed so a downgraded owner can tidy up.
   const rawPct = parsed.data.discountPct;
   const settingPromo = typeof rawPct === 'number' && rawPct > 0;
   if (settingPromo) {
-    const sub = await getSubscription(visitor.id);
-    if (classifyAccount(sub) !== 'paid_shop') {
+    if (!hasWriteAccess(snap, 'shop')) {
       return NextResponse.json({
         error: 'promotion_requires_paid_plan',
         detail: 'Promotional carousel placements require an active NEX Shop Plan. Your ordinary listing is unaffected.',

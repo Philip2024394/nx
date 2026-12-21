@@ -82,13 +82,23 @@ export default function StatusPlaygroundPage() {
               <div className="text-sm font-semibold text-ink-900">Status playground</div>
               <div className="text-[11px] text-ink-500">Batch 2 — isolated harness</div>
             </div>
-            <button
-              type="button"
-              onClick={refresh}
-              className="text-xs px-2.5 py-1 rounded-md bg-ink-100 hover:bg-ink-200 text-ink-800"
-            >
-              Refresh
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setCreatorOpen(true)}
+                aria-label="Open status creator"
+                className="text-xs px-2.5 py-1 rounded-md bg-brand-500 hover:bg-brand-600 text-white"
+              >
+                New status
+              </button>
+              <button
+                type="button"
+                onClick={refresh}
+                className="text-xs px-2.5 py-1 rounded-md bg-ink-100 hover:bg-ink-200 text-ink-800"
+              >
+                Refresh
+              </button>
+            </div>
           </header>
 
           {err && (
@@ -164,6 +174,24 @@ export default function StatusPlaygroundPage() {
             <DailyThoughtViewer
               initial={dailyThought}
               preview
+              // Owner-reported 2026-12-21: with the card open no other
+              // avatars were visible. The viewer renders an inline
+              // profile strip when given `profileStripGroups`; the
+              // playground previously omitted it, so the strip had
+              // nothing to render. Wire the live feed groups through —
+              // if the feed is still loading or empty, the viewer's
+              // internal `length > 0` guard hides the strip, so passing
+              // `feed?.groups ?? []` is safe.
+              profileStripGroups={feed?.groups ?? []}
+              onOpenGroup={(g) => {
+                // Mirror StatusHome's open path: close the daily card
+                // first so the status viewer isn't obscured, then open
+                // the tapped group (or the creator for an empty self
+                // tile).
+                setDailyThoughtOpen(false);
+                if (g.statuses.length > 0) setOpenGroup(g);
+                else if (g.isSelf) setCreatorOpen(true);
+              }}
               onClose={() => setDailyThoughtOpen(false)}
               onOpenedChanged={handleDailyThoughtOpenedChanged}
             />

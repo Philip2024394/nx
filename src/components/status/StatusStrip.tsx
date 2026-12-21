@@ -305,11 +305,19 @@ function SelfTile({
         >
           <Avatar name={group.owner.displayName} src={group.owner.profileImage} size={40} />
         </button>
+        {/* The visible badge stays 18×18 (owner's design) but the tap
+            surface is expanded to ~44×44 via a `before:` pseudo so the
+            button meets iOS/Material minimum touch-target size. Without
+            this, the + badge overlaps the avatar button underneath and
+            near-misses open the viewer instead of the creator.
+            `touch-action: manipulation` eliminates the ~300ms tap delay
+            some mobile browsers apply while waiting for double-tap-zoom. */}
         <button
           type="button"
           onClick={onCreate}
           aria-label="Add status"
-          className="absolute -bottom-1 -right-1 w-[18px] h-[18px] grid place-items-center rounded-full bg-brand-500 text-white ring-2 ring-white hover:bg-brand-600 transition"
+          style={{ touchAction: 'manipulation' }}
+          className="absolute -bottom-1 -right-1 w-[18px] h-[18px] grid place-items-center rounded-full bg-brand-500 text-white ring-2 ring-white hover:bg-brand-600 transition before:absolute before:-inset-3 before:content-[''] before:rounded-full"
         >
           <svg
             width="10"

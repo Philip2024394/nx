@@ -23,6 +23,9 @@ import { loadMenuAccount, loadMenuInbox, loadMenuPackages } from '@/lib/menu/act
 import { TERMS_VERSION, PRIVACY_VERSION } from '@/lib/legal/versions';
 import TermsContent from './legal/TermsContent';
 import PrivacyContent from './legal/PrivacyContent';
+import VaultOverlay from './vault/VaultOverlay';
+import { useLongPress } from '@/lib/vault/use-long-press';
+import { dispatchVaultSaveRequest } from '@/lib/vault/long-press';
 // NEX Status integration adapter — mounts the real Status strip +
 // creator + viewer + owner viewers list INSIDE the existing Status
 // overlay (reached by tapping the header status badge), directly under
@@ -33,7 +36,7 @@ import PrivacyContent from './legal/PrivacyContent';
 import StatusHome from './status/StatusHome';
 import type { StatusFeedGroup } from '@/lib/status/client';
 
-type MenuPageWhich = 'menu' | 'account' | 'inbox' | 'claim' | 'packages' | 'terms' | 'privacy';
+type MenuPageWhich = 'menu' | 'account' | 'inbox' | 'claim' | 'packages' | 'terms' | 'privacy' | 'vault';
 /**
  * Narrower union used by the sub-page bodies of `MenuPage`. The root
  * `'menu'` case is handled directly in the `MenuPage` shell and never
@@ -48,7 +51,7 @@ type MenuPageWhich = 'menu' | 'account' | 'inbox' | 'claim' | 'packages' | 'term
  * single source of truth with the standalone `/terms` and `/privacy`
  * pages.
  */
-type MenuSubPageWhich = Exclude<MenuPageWhich, 'menu' | 'terms' | 'privacy'>;
+type MenuSubPageWhich = Exclude<MenuPageWhich, 'menu' | 'terms' | 'privacy' | 'vault'>;
 
 type Tab = 'chat' | 'shop' | 'profile' | 'about' | 'location' | 'translator';
 
@@ -228,6 +231,17 @@ interface Props {
    * remain clipped by the chassis rim.
    */
   chassisWrapped?: boolean;
+  /**
+   * Set by `/[slug]` route when the visitor arrived via `?sample=1`
+   * (i.e. from the NEX guest-welcome surface). Owner directive
+   * 2026-12-21 §3: when the sample destination's Chat tab has no
+   * messages yet, render a NEX-greeter card inside the chat scroll
+   * area — "Welcome to NEX 👋 What would you like to do?" with four
+   * quick-reply tiles. Disappears once the visitor sends their first
+   * message (the greeter is for the *introduction*, not a persistent
+   * surface). Never shown on a direct share link to `/alex`.
+   */
+  isSample?: boolean;
 }
 
 /**
@@ -245,6 +259,7 @@ export default function PersonalDestination({
   demoContacts,
   contactsOpenInitially = false,
   chassisWrapped = false,
+  isSample = false,
 }: Props) {
   // Mirror the server-fetched owner into local state so inline edits
   // (profile/about/location pencil) can refresh the visible destination
@@ -282,7 +297,7 @@ export default function PersonalDestination({
   // so a tap on SHOP while cart/detail/form is open reliably returns to the
   // product list.
   const [shopResetKey, setShopResetKey] = useState(0);
-  const [, setTranslatorActive] = useTranslatorActive();
+  const [, , translatorHook] = useTranslatorActive();
   const [translatorToast, setTranslatorToast] = useState(false);
   // Home-screen shortcut modal — opened from BurgerMenu for this owner.
   const [hsInvite, setHsInvite] = useState<InviteContact | null>(null);
@@ -339,22 +354,24 @@ export default function PersonalDestination({
    */
   const [previewAlert, setPreviewAlert] = useState<{ title: string; body: string } | null>(null);
 
-  // Mirror InboxClient: when the checkout stub bounces back with
-  // ?translator=on, flip the local flag, flash a confirmation toast,
-  // then strip the param so a refresh doesn't re-fire it.
+  // Mirror InboxClient: when the universal checkout bounces back with
+  // ?checkout=translator_monthly, re-query the server for the
+  // authoritative entitlement — never flip the flag from the URL.
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const sp = new URLSearchParams(window.location.search);
-    if (sp.get('translator') === 'on') {
-      setTranslatorActive(true);
-      setTranslatorToast(true);
-      sp.delete('translator');
+    if (sp.get('checkout') === 'translator_monthly') {
+      sp.delete('checkout');
       const clean = window.location.pathname + (sp.toString() ? `?${sp}` : '');
       window.history.replaceState({}, '', clean);
-      const t = setTimeout(() => setTranslatorToast(false), 3200);
-      return () => clearTimeout(t);
+      void translatorHook.refresh().then(() => {
+        if (translatorHook.state === 'active') {
+          setTranslatorToast(true);
+          setTimeout(() => setTranslatorToast(false), 3200);
+        }
+      });
     }
-  }, [setTranslatorActive]);
+  }, [translatorHook]);
 
   // -------------------------------------------------------------------
   // Phase 2 history state machine (owner-authorised 2026-12-19)
@@ -684,7 +701,7 @@ export default function PersonalDestination({
         }
         className="relative overflow-hidden flex-1 min-h-0 flex flex-col"
       >
-        {tab === 'chat' && <ChatView owner={owner} visitor={visitor} onOpenContacts={() => setContactsOpen(true)} ownerPresence={ownerPresence} setOwnerPresence={setOwnerPresence} />}
+        {tab === 'chat' && <ChatView owner={owner} visitor={visitor} onOpenContacts={() => setContactsOpen(true)} ownerPresence={ownerPresence} setOwnerPresence={setOwnerPresence} isSample={isSample} />}
         {tab === 'shop' && <ShopView products={products} currency={currency} owner={owner} visitor={visitor} resetKey={shopResetKey} />}
         {tab === 'profile' && <ProfileView owner={owner} isOwner={isOwner} onUpdate={setOwner} ownerPresence={ownerPresence} />}
         {tab === 'about' && <AboutView owner={owner} isOwner={isOwner} onUpdate={setOwner} />}
@@ -1022,7 +1039,14 @@ function StatusViewer({
       <div className="relative flex-1 flex flex-col z-[1] pb-20">
       {/* Segmented progress bar — one segment per frame. The active segment
           fills based on the auto-advance timer; prior segments are full,
-          later segments are empty. */}
+          later segments are empty. Owner directive 2026-12-20 (daily
+          thought UX): when any nested overlay — specifically the Daily
+          Thought™ viewer — is open the owner wants ONLY the page
+          background image visible, so the surrounding Alex chrome
+          (progress bar, header, status container) is hidden while
+          `innerOverlayOpen` is true. The strip (StatusHome) stays
+          mounted so the viewer it owns does not unmount. */}
+      {!innerOverlayOpen && (
       <div className="px-3 pt-1 flex gap-1">
         {effectiveFrames.map((f, i) => (
           <div key={f.id} className="flex-1 h-0.5 bg-white/25 rounded overflow-hidden">
@@ -1035,13 +1059,18 @@ function StatusViewer({
           </div>
         ))}
       </div>
+      )}
 
       {/* Status header — matches the home-page header pattern. Avatar +
           name + location (map-pin icon + country) in BLACK text so it
           reads against the colored wallpaper. `pt-6` nudges the whole
           header down past the phone earpiece / Dynamic Island area that
           `env(safe-area-inset-top)` on the overlay root doesn't always
-          clear on non-notched devices. Owner directive 2026-12-20. */}
+          clear on non-notched devices. Owner directive 2026-12-20.
+          Hidden while a nested overlay (Daily Thought™ viewer, creator,
+          etc.) is open so the viewer reads against the page background
+          alone. */}
+      {!innerOverlayOpen && (
       <div className="px-4 pt-6 pb-1 flex items-center gap-3 text-ink-900">
         <span
           className={
@@ -1093,6 +1122,7 @@ function StatusViewer({
           </svg>
         </button>
       </div>
+      )}
 
       {/* Updated Status contacts strip — owner directive 2026-12-20
           (urgent correction). The contacts strip lives INSIDE the
@@ -1119,7 +1149,10 @@ function StatusViewer({
           the contacts strip and ends above the + button footer per owner
           directive 2026-12-20. Only the frame body (gradient story +
           tap zones) plays inside this container; header, strip and
-          footer sit outside on the page background image. */}
+          footer sit outside on the page background image. Hidden while
+          a nested overlay is open (Daily Thought™ viewer, creator, etc.)
+          so the viewer reads against the page background alone. */}
+      {!innerOverlayOpen && (
       <div className="flex-1 mx-3 relative rounded-xl2 overflow-hidden ring-1 ring-ink-200/60">
         <div
           className={`absolute inset-0 ${frame.backgroundColor ? '' : frame.bgClass} flex items-center justify-center px-8 text-center`}
@@ -1142,6 +1175,7 @@ function StatusViewer({
           className="absolute inset-y-0 right-0 w-1/3 focus:outline-none"
         />
       </div>
+      )}
 
       {/* Old flow-hint footer removed 2026-12-20 — the Status action
           footer (StatusActionFooter inside StatusHome, absolute-anchored
@@ -1221,6 +1255,7 @@ function ChatView({
   onOpenContacts,
   ownerPresence: _ownerPresence,
   setOwnerPresence,
+  isSample = false,
 }: {
   owner: NexUser;
   visitor: NexUser;
@@ -1228,6 +1263,13 @@ function ChatView({
   /** Presence hoisted to PersonalDestination so the header Avatar can show an online rim. */
   ownerPresence: 'online' | 'offline' | 'unknown';
   setOwnerPresence: (p: 'online' | 'offline' | 'unknown') => void;
+  /**
+   * Owner directive 2026-12-21 §3: when the visitor arrived at this
+   * destination via the guest-welcome surface (`?sample=1`), show a
+   * NEX-greeter card at the top of the chat scroll until they send
+   * their first message. Never set on a direct share link.
+   */
+  isSample?: boolean;
 }) {
   // Preview mode — when true, every network fetch and every IndexedDB
   // read/write in this view is short-circuited. The UI still renders
@@ -1668,7 +1710,76 @@ function ChatView({
           <ChatShopDiscovery defaultCountry={visitor.country} />
         </div>
         <div ref={scrollRef} style={{ position: 'relative', zIndex: 1 }} className="flex-1 overflow-y-auto chat-scroll pt-2 pb-4 flex flex-col gap-0">
-          {messages.length === 0 && (
+          {messages.length === 0 && isSample && (
+            // Owner directive 2026-12-21 §3 — NEX-greeter card shown
+            // inside the sample ChatView until the visitor sends their
+            // first message. The card paints as a NEX chat bubble so
+            // the conversation reads as having started with NEX, not
+            // with Alex. The four actions route to the same existing
+            // destinations as the /welcome tiles — no duplicate chat,
+            // no duplicate shop, no fake interactive surface. Hidden
+            // on direct /alex visits (isSample is false there).
+            <div
+              data-nex-chat-greeter="true"
+              className="mx-3 mt-3 mb-1 rounded-2xl bg-white/95 backdrop-blur-sm ring-1 ring-ink-200/70 shadow-sm p-3"
+            >
+              <div className="flex items-start gap-2">
+                <div className="shrink-0 w-7 h-7 rounded-xl bg-brand-500 grid place-items-center text-white font-black text-xs shadow-sm">
+                  N
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="text-[13px] font-semibold text-ink-900 leading-snug">
+                    Welcome to NEX <span aria-hidden="true">👋</span>
+                  </div>
+                  <div className="text-[12px] text-ink-600 leading-snug mt-0.5">
+                    What would you like to do?
+                  </div>
+                </div>
+              </div>
+              <div className="mt-3 grid grid-cols-2 gap-2">
+                {/* Start chatting — dismisses the greeter by focusing
+                    the composer below. Keeps the visitor in this same
+                    sample conversation; the first message they send
+                    will remove the card naturally via the
+                    `messages.length === 0` guard. */}
+                <button
+                  type="button"
+                  data-nex-chat-greeter-action="Start chatting"
+                  onClick={() => {
+                    const el = document.querySelector<HTMLTextAreaElement>(
+                      'textarea[data-chat-composer="true"], textarea'
+                    );
+                    el?.focus();
+                  }}
+                  className="rounded-xl bg-brand-500 hover:bg-brand-600 text-white text-[12px] font-semibold px-3 py-2 leading-tight text-left"
+                >
+                  Start chatting
+                </button>
+                <Link
+                  href="/offers"
+                  data-nex-chat-greeter-action="Browse shops"
+                  className="rounded-xl bg-ink-900 hover:bg-ink-800 text-white text-[12px] font-semibold px-3 py-2 leading-tight text-left"
+                >
+                  Browse shops
+                </Link>
+                <Link
+                  href="/#how"
+                  data-nex-chat-greeter-action="Discover NEX"
+                  className="rounded-xl bg-white hover:bg-ink-50 text-ink-900 ring-1 ring-ink-200 text-[12px] font-semibold px-3 py-2 leading-tight text-left"
+                >
+                  Discover NEX
+                </Link>
+                <Link
+                  href="/claim"
+                  data-nex-chat-greeter-action="Create your NEX"
+                  className="rounded-xl bg-white hover:bg-ink-50 text-ink-900 ring-1 ring-ink-200 text-[12px] font-semibold px-3 py-2 leading-tight text-left"
+                >
+                  Create your NEX
+                </Link>
+              </div>
+            </div>
+          )}
+          {messages.length === 0 && !isSample && (
             <div className="text-center text-xs text-ink-400 mt-4 max-w-xs mx-auto space-y-1 px-4">
               <div className="text-sm text-ink-700 font-medium">
                 Chat with {owner.displayName} in your own language.
@@ -2083,6 +2194,33 @@ function linkifyBody(body: string): React.ReactNode[] {
   return out.length > 0 ? out : [body];
 }
 
+// ChatPhoto — the <img> wrapper for chat photo messages. Hosts the
+// Vault long-press handler (3-second hold → fire a global save-request
+// event). The Vault overlay listens for the event and handles the
+// confirm modal / entitlement branching on its side; this component
+// stays feature-agnostic beyond dispatching.
+// ---------------------------------------------------------------------------
+function ChatPhoto({ dataUrl }: { dataUrl: string }) {
+  const handlers = useLongPress({
+    onLongPress: () => dispatchVaultSaveRequest({ dataUrl }),
+  });
+  return (
+    <div
+      className="mt-1 rounded-lg overflow-hidden max-w-[260px] select-none"
+      style={{ touchAction: 'pan-y', WebkitUserSelect: 'none' }}
+      {...handlers}
+    >
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img
+        src={dataUrl}
+        alt="Shared photo"
+        className="block w-full h-auto pointer-events-none"
+        draggable={false}
+      />
+    </div>
+  );
+}
+
 // MessageBubble — body renderer (name retained for backwards compatibility).
 //
 // Routes special-prefix message bodies to their structured renderers (photo,
@@ -2099,12 +2237,7 @@ function MessageBubble({ mine, body, isLastOfGroup: _isLastOfGroup = true }: { m
   if (body.startsWith(photoPrefix)) {
     const dataUrl = body.slice(photoPrefix.length);
     if (dataUrl.startsWith('data:image/')) {
-      return (
-        <div className="mt-1 rounded-lg overflow-hidden max-w-[260px]">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={dataUrl} alt="Shared photo" className="block w-full h-auto" />
-        </div>
-      );
+      return <ChatPhoto dataUrl={dataUrl} />;
     }
   }
   if (body.startsWith('[📎 attachment]\n')) {
@@ -4027,6 +4160,7 @@ function MenuPage({
     packages: 'Packages',
     terms: 'Terms of Service',
     privacy: 'Privacy Policy',
+    vault: 'NEX Vault',
   }[which];
 
   return (
@@ -4107,6 +4241,13 @@ function MenuPage({
           <div className="px-5 py-5">
             <PrivacyContent />
           </div>
+        ) : which === 'vault' ? (
+          // NEX Vault — self-contained private-media surface. Owns its
+          // own PIN / unlock / grid branching and talks only to
+          // /api/vault/*. Rendered identically on preview + live
+          // surfaces; server-side session check inside the routes
+          // decides what data (if any) is returned.
+          <VaultOverlay />
         ) : preview ? (
           <MenuPagePreviewBody which={which} />
         ) : (
@@ -4519,6 +4660,19 @@ function BurgerMenu({
             <path d="M3 7l9-4 9 4-9 4-9-4z" />
             <path d="M3 7v10l9 4V11" />
             <path d="M21 7v10l-9 4" />
+          </svg>
+        )}
+      />
+      <MenuRow
+        label="NEX Vault"
+        onClick={() => onOpenMenuPage('vault')}
+        icon={(
+          // Lock-on-folder — distinguishes the Vault from a plain
+          // folder/shield and signals "private + locked" at a glance.
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z" />
+            <rect x="10" y="12" width="4" height="4" rx="0.5" />
+            <path d="M12 9v3" />
           </svg>
         )}
       />

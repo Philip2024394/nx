@@ -79,25 +79,32 @@ export default function InboxClient({
     setState((prev) => prev.filter((r) => r.conversation.id !== DEMO_CONVERSATION_ID));
   }
   const threadRefs = useRef<Record<string, HTMLDetailsElement | null>>({});
-  const [, setTranslatorActive] = useTranslatorActive();
+  const [, , translatorHook] = useTranslatorActive();
   const [translatorToast, setTranslatorToast] = useState(false);
 
-  // When the checkout stub returns with ?translator=on, flip the local
-  // flag, show a brief confirmation toast, and clean the URL so a
-  // refresh doesn't re-fire the toast.
+  // Returning from the NEX universal Stripe checkout: the checkout
+  // success page sets ?checkout=translator_monthly. We DO NOT flip
+  // any client state from the URL — the entitlement is granted only
+  // by the signature-verified webhook. We just re-query the server
+  // so the UI reflects the (now active) grant without requiring a
+  // manual refresh, and surface a toast when the server confirms
+  // the active state.
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const sp = new URLSearchParams(window.location.search);
-    if (sp.get('translator') === 'on') {
-      setTranslatorActive(true);
-      setTranslatorToast(true);
-      sp.delete('translator');
+    if (sp.get('checkout') === 'translator_monthly') {
+      sp.delete('checkout');
       const clean = window.location.pathname + (sp.toString() ? `?${sp}` : '');
       window.history.replaceState({}, '', clean);
-      const t = setTimeout(() => setTranslatorToast(false), 3200);
-      return () => clearTimeout(t);
+      void translatorHook.refresh().then(() => {
+        // Only flash the toast if the server confirms active.
+        if (translatorHook.state === 'active') {
+          setTranslatorToast(true);
+          setTimeout(() => setTranslatorToast(false), 3200);
+        }
+      });
     }
-  }, [setTranslatorActive]);
+  }, [translatorHook]);
 
   function closeContacts() {
     setContactsOpen(false);

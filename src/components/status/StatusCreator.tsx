@@ -64,12 +64,46 @@ import {
   useState,
   type PointerEvent as ReactPointerEvent,
 } from 'react';
+import dynamic from 'next/dynamic';
 import { usePreviewMode } from '@/lib/preview-mode';
 import { createStatus, type CreateStatusInput } from '@/lib/status/client';
 import type { Status } from '@/lib/types';
 import { StatusAudiencePicker } from './StatusAudiencePicker';
 import { StatusFramesPanel } from './StatusFrames';
+
+/**
+ * Banner Studio is lazy-loaded so the ~10-file Banner module graph
+ * (canvas / inspector / layers / toolbar / sidebar / formats /
+ * templates-modal / projects-modal / publish-modal) is NOT parsed
+ * when the user just opens the + picker. Only fetched when the user
+ * taps the Banner card. Keeps the picker mount cheap. ssr:false is
+ * safe because StatusCreator is already a client component.
+ */
+const BannerStudio = dynamic(() => import('./banner/BannerStudio'), {
+  ssr: false,
+  loading: () => (
+    <div className="h-full w-full grid place-items-center bg-neutral-950 text-white/60 text-sm">
+      Loading Banner Studio…
+    </div>
+  ),
+});
+// Banner template selector — the 4-banner picker shown between the
+// mode picker and the editor (owner direction 2026-12-21: "when user
+// select banner it will divert").
+//
+// Owner feedback 2026-12-21: the "+" → menu page open was perceived as
+// too slow. Root cause: this was previously lazy-loaded via
+// `next/dynamic`, so the first "+" press triggered a dev-mode chunk
+// fetch before the 4-card menu could render. StatusCreator's initial
+// mode is `'banner-templates'`, so this selector mounts on every +
+// press — lazy-loading penalises the hot path. Switched to a direct
+// eager import; the menu renders synchronously with the Creator root.
+// BannerStudio above stays lazy because it is only mounted AFTER the
+// user taps the Banner tile.
+import BannerTemplateSelector from './banner/BannerTemplateSelector';
+import type { BannerProject } from '@/lib/status/banner/project';
 import { frameById } from '@/lib/status/frames';
+import { buildFrameInsideMask } from '@/lib/status/frame-mask';
 import {
   STATUS_STICKERS,
   StickerGlyph,
@@ -210,14 +244,33 @@ export type StatusCreatorProps = {
   onCreated?: (status: Status) => void;
 };
 
-type Mode = 'picker' | 'text' | 'image' | 'video';
+// Phase 2 (2026-12-21): 'banner' added as 4th publishing mode. The
+// mode routes to a BannerStudio stub only — no bake, no publish, no
+// schema change. Full Banner Studio is a later phase.
+// 2026-12-21: 'banner-templates' inserted between 'picker' and
+// 'banner' so the Banner button diverts to a 4-image selector screen
+// before the editor opens with the chosen banner loaded.
+// 2026-12-21 (owner directive — "REPLACE THE BANNER FORMAT-SELECTION
+// PAGE"): the creator now opens *directly* on 'banner-templates'. The
+// prior 'picker' intermediate (Text/Photo/Video/Banner cards) is no
+// longer the first screen. Mode `'picker'` + its branch below are
+// retained so the code paths for T/P/V remain in place and can be
+// re-wired in without a refactor if the owner later adds a separate
+// Text/Photo/Video entry — current directive is scoped to the
+// banner entry flow only.
+type Mode = 'picker' | 'text' | 'image' | 'video' | 'banner-templates' | 'banner';
 type ImageTool = 'transform' | 'filter' | 'frame' | 'text' | 'draw' | 'sticker';
 
 export default function StatusCreator({ onClose, onCreated }: StatusCreatorProps) {
   const { preview } = usePreviewMode();
 
   /* ---------- mode + audience + caption (shared) ---------- */
-  const [mode, setMode] = useState<Mode>('picker');
+  // Owner directive 2026-12-21: entry = banner library, not picker.
+  const [mode, setMode] = useState<Mode>('banner-templates');
+  // Project pre-populated by the Banner template selector; null when
+  // the user hasn't picked a template yet (the editor then opens
+  // with a fresh blank project, same as the pre-2026-12-21 flow).
+  const [bannerInitialProject, setBannerInitialProject] = useState<BannerProject | null>(null);
   const [audience, setAudience] = useState<'private' | 'contacts' | 'selected'>('contacts');
   const [audienceUserIds, setAudienceUserIds] = useState<string[]>([]);
   const [caption, setCaption] = useState('');
@@ -255,6 +308,12 @@ export default function StatusCreator({ onClose, onCreated }: StatusCreatorProps
   const [frameId, setFrameId] = useState<string | null>(null);
   const [frameImage, setFrameImage] = useState<HTMLImageElement | null>(null);
   const [frameLoading, setFrameLoading] = useState(false);
+  // Pre-computed PNG data URL of the frame's outer silhouette mask.
+  // Driven by the same applyFrame flow so it stays in sync with
+  // frameImage. Consumed by the preview layer (CSS mask-image) to
+  // clip the user photo to inside the frame's silhouette — mirrors
+  // the destination-in clip compose.ts performs in the bake.
+  const [frameMaskUrl, setFrameMaskUrl] = useState<string | null>(null);
   const [drawColor, setDrawColor] = useState<string>(DRAW_COLORS[0]!);
   const [drawWidth, setDrawWidth] = useState<number>(DRAW_WIDTHS[1]!);
 
@@ -471,6 +530,7 @@ export default function StatusCreator({ onClose, onCreated }: StatusCreatorProps
     if (nextId === null) {
       setFrameId(null);
       setFrameImage(null);
+      setFrameMaskUrl(null);
       return;
     }
     const frame = frameById(nextId);
@@ -480,13 +540,27 @@ export default function StatusCreator({ onClose, onCreated }: StatusCreatorProps
       // branch is defensive.
       setFrameId(null);
       setFrameImage(null);
+      setFrameMaskUrl(null);
       return;
     }
     setFrameLoading(true);
     try {
       const img = await loadImage(frame.assetUrl);
+      // Precompute the outer-silhouette mask once per frame load so
+      // the preview CSS mask-image is ready before the user sees
+      // the image under the frame. Rasterised at the frame's native
+      // size (941×1672 for shipped artwork) — CSS stretches it to
+      // 100%/100% in the preview container, which matches the
+      // cover-scale used by the bake.
+      const maskCanvas = buildFrameInsideMask(
+        img,
+        img.naturalWidth || img.width,
+        img.naturalHeight || img.height,
+      );
+      const maskUrl = maskCanvas.toDataURL('image/png');
       setFrameId(nextId);
       setFrameImage(img);
+      setFrameMaskUrl(maskUrl);
     } catch {
       // Keep the previous frame in place and surface an error so
       // the user isn't left in a confusing "I clicked Use frame
@@ -500,6 +574,7 @@ export default function StatusCreator({ onClose, onCreated }: StatusCreatorProps
   const clearFrame = useCallback(() => {
     setFrameId(null);
     setFrameImage(null);
+    setFrameMaskUrl(null);
   }, []);
 
   /* ---------- Serialise to server overlays ---------- */
@@ -662,7 +737,11 @@ export default function StatusCreator({ onClose, onCreated }: StatusCreatorProps
         paddingBottom: 'env(safe-area-inset-bottom)',
       }}
     >
-      {/* Header */}
+      {/* Header — hidden on banner-templates mode (owner directive
+          2026-12-21): the menu directory page is presented chrome-free,
+          with no top bar and no title. BannerTemplateSelector provides
+          its own minimal floating close affordance. */}
+      {mode !== 'banner-templates' && (
       <div className="flex items-center justify-between px-4 pt-4 pb-3 shrink-0">
         <button
           type="button"
@@ -679,9 +758,10 @@ export default function StatusCreator({ onClose, onCreated }: StatusCreatorProps
           {mode === 'picker' ? 'New Status' :
            mode === 'text'   ? 'Text Status' :
            mode === 'image'  ? 'Photo Status' :
-                               'Video Status'}
+           mode === 'video'  ? 'Video Status' :
+                               'Banner Studio'}
         </div>
-        {mode === 'picker' ? (
+        {(mode === 'picker' || mode === 'banner') ? (
           <div className="w-9 h-9" aria-hidden="true" />
         ) : (
           <button
@@ -694,14 +774,54 @@ export default function StatusCreator({ onClose, onCreated }: StatusCreatorProps
           </button>
         )}
       </div>
+      )}
 
-      {/* Body */}
-      <div className="flex-1 min-h-0 overflow-y-auto">
+      {/* Body — on banner-templates mode the menu must fit the
+          available height exactly (owner: "page menu does not
+          scrolling"), so scroll is disabled for that mode and the
+          selector's four tiles size themselves with flex-1. */}
+      <div className={`flex-1 min-h-0 ${mode === 'banner-templates' ? 'overflow-hidden' : 'overflow-y-auto'}`}>
         {mode === 'picker' && (
           <ModePicker
             onPickText={() => setMode('text')}
             onPickImage={onPickImage}
             onPickVideo={onPickVideo}
+            onPickBanner={() => setMode('banner-templates')}
+          />
+        )}
+
+        {mode === 'banner-templates' && (
+          // Owner directive 2026-12-21: the "Choose a banner" page is
+          // the menu directory for the editor sections, not a
+          // template picker. The four banner PNGs are visual labels
+          // for Text / Photo / Video / Banner entries — each routes
+          // to its respective editor.
+          <BannerTemplateSelector
+            onPickText={() => setMode('text')}
+            onPickImage={onPickImage}
+            onPickVideo={onPickVideo}
+            onPickBanner={() => {
+              // Banner entry opens BannerStudio with a blank project
+              // (no template is pre-loaded — templates are no longer
+              // part of this flow).
+              setBannerInitialProject(null);
+              setMode('banner');
+            }}
+            // The selector is the creator's root screen, so Back
+            // closes the creator entirely.
+            onBack={onClose}
+          />
+        )}
+
+        {mode === 'banner' && (
+          <BannerStudio
+            initialProject={bannerInitialProject ?? undefined}
+            onBack={() => {
+              // Back from editor returns to the menu directory so
+              // the user can pick a different editor section.
+              setBannerInitialProject(null);
+              setMode('banner-templates');
+            }}
           />
         )}
 
@@ -748,6 +868,7 @@ export default function StatusCreator({ onClose, onCreated }: StatusCreatorProps
             onClearStrokes={clearStrokes}
             frameId={frameId}
             frameImage={frameImage}
+            frameMaskUrl={frameMaskUrl}
             frameLoading={frameLoading}
             onApplyFrame={applyFrame}
             onClearFrame={clearFrame}
@@ -780,8 +901,13 @@ export default function StatusCreator({ onClose, onCreated }: StatusCreatorProps
         )}
 
         {/* Shared footer controls (audience + caption + err) — hidden
-            on the mode picker. */}
-        {mode !== 'picker' && (
+            on the mode picker, on banner mode (banner is a Phase 2
+            stub with no publish path yet), and on the banner-templates
+            menu directory (owner directive 2026-12-21: the menu page
+            must not show Audience / Private / Contacts / Selected /
+            Caption controls — it is a navigation surface, not an
+            editor). */}
+        {mode !== 'picker' && mode !== 'banner' && mode !== 'banner-templates' && (
           <div className="px-4 pt-3 pb-4 space-y-4 border-t border-white/5 mt-2">
             {/* Audience */}
             <div>
@@ -863,10 +989,17 @@ function ModePicker({
   onPickText,
   onPickImage,
   onPickVideo,
+  onPickBanner,
 }: {
   onPickText: () => void;
   onPickImage: (file: File) => void | Promise<void>;
   onPickVideo: (file: File) => void;
+  /**
+   * Phase 2 (2026-12-21): fourth publishing format. Opens the
+   * BannerStudio stub inside the same StatusCreator shell. No file
+   * picker — banners are designed inside the app, not uploaded.
+   */
+  onPickBanner: () => void;
 }) {
   const imageRef = useRef<HTMLInputElement>(null);
   const videoRef = useRef<HTMLInputElement>(null);
@@ -896,7 +1029,7 @@ function ModePicker({
         <PickerIcon kind="image" />
         <div className="text-left">
           <div className="font-semibold text-white">Photo</div>
-          <div className="text-xs text-white/80">Crop, filter, draw, stickers</div>
+          <div className="text-xs text-white/80">Move, filter, draw, stickers</div>
         </div>
       </button>
       <input
@@ -944,11 +1077,34 @@ function ModePicker({
           e.currentTarget.value = '';
         }}
       />
+
+      {/*
+        Phase 2 (2026-12-21) — 4th format tile: Banner.
+        Opens BannerStudio stub inside the same creator shell. The
+        stub is not a finished Banner Studio; it exists to establish
+        the mode entry point and the component boundary. Full canvas
+        engine, templates, library consumption and bake pipeline are
+        scheduled for later phases.
+      */}
+      <button
+        type="button"
+        onClick={onPickBanner}
+        className="w-full rounded-2xl bg-gradient-to-br from-amber-600 to-rose-600 p-6 flex items-center gap-4 hover:brightness-110 active:scale-[0.99] transition"
+      >
+        <PickerIcon kind="banner" />
+        <div className="text-left">
+          <div className="font-semibold text-white">Banner</div>
+          <div className="text-xs text-white/80">Design a graphic in the app</div>
+          <div className="text-[10px] text-white/60 mt-1">
+            Facebook, Instagram &amp; Status sizes
+          </div>
+        </div>
+      </button>
     </div>
   );
 }
 
-function PickerIcon({ kind }: { kind: 'text' | 'image' | 'video' }) {
+function PickerIcon({ kind }: { kind: 'text' | 'image' | 'video' | 'banner' }) {
   if (kind === 'text') {
     return (
       <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="#ffffff" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
@@ -965,10 +1121,20 @@ function PickerIcon({ kind }: { kind: 'text' | 'image' | 'video' }) {
       </svg>
     );
   }
+  if (kind === 'video') {
+    return (
+      <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="#ffffff" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+        <rect x="3" y="5" width="14" height="14" rx="2" />
+        <path d="M17 10l4-2v8l-4-2z" />
+      </svg>
+    );
+  }
+  // banner — card-with-text-and-shapes glyph
   return (
     <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="#ffffff" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
-      <rect x="3" y="5" width="14" height="14" rx="2" />
-      <path d="M17 10l4-2v8l-4-2z" />
+      <rect x="3" y="5" width="18" height="14" rx="2" />
+      <path d="M7 10h10M7 14h6" />
+      <circle cx="17" cy="14" r="1.5" />
     </svg>
   );
 }
@@ -1105,6 +1271,16 @@ type ImageBodyProps = {
   frameId: string | null;
   /** Decoded frame image for the preview compositing + bake. */
   frameImage: HTMLImageElement | null;
+  /**
+   * PNG data URL of the frame's outer-silhouette mask (opaque inside,
+   * transparent outside). When present, the preview wraps the user
+   * image + blur-backdrop in a CSS mask so pixels outside the frame's
+   * silhouette are hidden and the black container shows through.
+   * Owner directive 2026-12-20: "frame is last border and outside is
+   * black color only if small corners or sides still not fully
+   * covered with frame". Null = no frame applied, no masking.
+   */
+  frameMaskUrl: string | null;
   /** True while a frame is being fetched + decoded. */
   frameLoading: boolean;
   /** Parent handler that loads the asset and updates frameImage. */
@@ -1420,55 +1596,89 @@ function ImageModeBody(p: ImageBodyProps) {
             onOverlayPointerUp(e);
           }}
         >
-          {/* Blurred ambient backdrop — only in Fit mode. Matches the
-              bake path (compose.ts) which paints a blur(24px) cover
-              copy of the same image behind a contained foreground.
-              The backdrop does NOT receive the user pan/zoom because
-              that would make the ambient fill fight the foreground.
-              It DOES receive the CSS filter so a Night/Warm look is
-              consistent across the whole frame. */}
-          {p.displayMode === 'fit' && (
+          {/* Outer-silhouette clip wrapper.
+              Owner directive 2026-12-20 (mid-session): "frame is last
+              border and outside is black color only if small corners
+              or sides still not fully covered with frame".
+              When a frame is applied, we wrap the backdrop + main
+              image in a div with a CSS alpha mask so anything outside
+              the frame's silhouette is hidden; the black backdrop of
+              the preview container shows through in those uncovered
+              gaps. The frame <img> that follows is NOT masked — it
+              sits intact on top. Mirrors the destination-in clip
+              compose.ts performs during the bake, so WYSIWYG holds. */}
+          <div
+            aria-hidden
+            style={{
+              position: 'absolute',
+              inset: 0,
+              backgroundColor: '#000000',
+              overflow: 'hidden',
+              pointerEvents: 'none',
+              ...(p.frameMaskUrl
+                ? {
+                    WebkitMaskImage: `url(${p.frameMaskUrl})`,
+                    maskImage: `url(${p.frameMaskUrl})`,
+                    WebkitMaskSize: '100% 100%',
+                    maskSize: '100% 100%',
+                    WebkitMaskRepeat: 'no-repeat',
+                    maskRepeat: 'no-repeat',
+                    WebkitMaskPosition: 'center',
+                    maskPosition: 'center',
+                  }
+                : null),
+            }}
+          >
+            {/* Blurred ambient backdrop — only in Fit mode. Matches the
+                bake path (compose.ts) which paints a blur(24px) cover
+                copy of the same image behind a contained foreground.
+                The backdrop does NOT receive the user pan/zoom because
+                that would make the ambient fill fight the foreground.
+                It DOES receive the CSS filter so a Night/Warm look is
+                consistent across the whole frame. */}
+            {p.displayMode === 'fit' && (
+              <img
+                alt=""
+                src={p.image.src}
+                draggable={false}
+                aria-hidden
+                style={{
+                  position: 'absolute',
+                  left: '50%',
+                  top: '50%',
+                  width: '100%',
+                  height: '100%',
+                  objectFit: 'cover',
+                  transform: 'translate(-50%, -50%)',
+                  filter: cssFilter(p.filter) + ' blur(24px) brightness(0.65)',
+                  pointerEvents: 'none',
+                }}
+              />
+            )}
+            {/* Main image — CSS filter + transform live. The bake path
+                uses the SAME filter string and the SAME displayMode logic
+                so what you see is what you get.
+                - Fill:     object-fit cover  (fills canvas, pan/zoom crops)
+                - Fit:      object-fit contain (whole frame visible, ambient blur bg)
+                - Original: object-fit contain (whole frame visible, black bg) */}
             <img
               alt=""
               src={p.image.src}
               draggable={false}
-              aria-hidden
               style={{
                 position: 'absolute',
                 left: '50%',
                 top: '50%',
                 width: '100%',
                 height: '100%',
-                objectFit: 'cover',
-                transform: 'translate(-50%, -50%)',
-                filter: cssFilter(p.filter) + ' blur(24px) brightness(0.65)',
+                objectFit: p.displayMode === 'fill' ? 'cover' : 'contain',
+                transform: `translate(-50%, -50%) rotate(${p.transform.rotationDeg}deg) translate(${p.transform.tx * 50}%, ${p.transform.ty * 50}%) scale(${p.transform.scale})`,
+                filter: cssFilter(p.filter),
+                transformOrigin: 'center center',
                 pointerEvents: 'none',
               }}
             />
-          )}
-          {/* Main image — CSS filter + transform live. The bake path
-              uses the SAME filter string and the SAME displayMode logic
-              so what you see is what you get.
-              - Fill:     object-fit cover  (fills canvas, pan/zoom crops)
-              - Fit:      object-fit contain (whole frame visible, ambient blur bg)
-              - Original: object-fit contain (whole frame visible, black bg) */}
-          <img
-            alt=""
-            src={p.image.src}
-            draggable={false}
-            style={{
-              position: 'absolute',
-              left: '50%',
-              top: '50%',
-              width: '100%',
-              height: '100%',
-              objectFit: p.displayMode === 'fill' ? 'cover' : 'contain',
-              transform: `translate(-50%, -50%) rotate(${p.transform.rotationDeg}deg) translate(${p.transform.tx * 50}%, ${p.transform.ty * 50}%) scale(${p.transform.scale})`,
-              filter: cssFilter(p.filter),
-              transformOrigin: 'center center',
-              pointerEvents: 'none',
-            }}
-          />
+          </div>
 
           {/* Frame layer — transparent artwork drawn above the user
               image, below strokes/overlays. Fixed position: the
@@ -1511,7 +1721,10 @@ function ImageModeBody(p: ImageBodyProps) {
             "Display a subtle dashed selection outline ... Make the
             selected media visually distinguishable from the Status
             canvas."
-            Visible whenever the user is in Crop/Transform mode.
+            Visible whenever the user is in Move/Transform mode (tool
+            renamed from "Crop" 2026-12-21: images uploaded are not
+            cropped — the user moves and scales them behind the fixed
+            frame).
             Purely visual; no pointer events — all interaction goes
             through the preview container above.
           */}
@@ -1544,7 +1757,7 @@ function ImageModeBody(p: ImageBodyProps) {
           role="toolbar"
           aria-label="Editing tools"
         >
-          <ToolButton label="Crop"    active={p.activeTool === 'transform'} onClick={() => { p.setActiveTool('transform'); p.setSelectedOverlayId(null); }} glyph="transform" />
+          <ToolButton label="Move"    active={p.activeTool === 'transform'} onClick={() => { p.setActiveTool('transform'); p.setSelectedOverlayId(null); }} glyph="transform" />
           <ToolButton label="Filter"  active={p.activeTool === 'filter'}    onClick={() => { p.setActiveTool('filter');    p.setSelectedOverlayId(null); }} glyph="filter" />
           <ToolButton
             label="Frame"
@@ -1975,7 +2188,7 @@ function DrawPanel({
       </div>
       <div className="flex gap-2">
         <button type="button" onClick={onUndo} disabled={strokesCount === 0} className="flex-1 py-2 rounded-lg bg-white/10 text-sm disabled:opacity-40">Undo</button>
-        <button type="button" onClick={onClear} disabled={strokesCount === 0} className="flex-1 py-2 rounded-lg bg-white/10 text-sm disabled:opacity-40">Clear</button>
+        <button type="button" onClick={onClear} disabled={strokesCount === 0} className="flex-1 py-2 rounded-lg bg-red-900/90 text-white text-sm disabled:opacity-40 hover:bg-red-800">Clear</button>
       </div>
     </div>
   );

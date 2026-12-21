@@ -41,15 +41,14 @@ export default function MobileSplash() {
       className="min-h-screen flex flex-col px-6 py-10 bg-cover bg-center bg-no-repeat"
       style={{ backgroundImage: "url('/nex-wallpaper-phone.png')" }}
     >
-      {/* Brand mark. Kept compact — the splash is one screen, not a
-          hero scroll. The wordmark alone is enough to anchor the
-          page. */}
-      <header className="flex items-center justify-between">
-        <div className="flex items-center gap-2">
-          <div className="w-9 h-9 rounded-xl bg-brand-500 grid place-items-center text-white font-black text-lg shadow-sm">
-            N
-          </div>
-          <span className="text-ink-900 font-black text-lg tracking-tight">NEX</span>
+      {/* Brand mark. Owner directive 2026-12-21: the black "NEX"
+          wordmark is removed and the "N" logo tile is centred. Owner
+          follow-up 2026-12-21: tile dropped 50px below the top edge
+          and enlarged 50% (56px → 84px square, text-2xl → text-4xl)
+          so the logo carries more visual weight on the splash. */}
+      <header className="flex items-center justify-center mt-[50px]">
+        <div className="w-[84px] h-[84px] rounded-3xl bg-brand-500 grid place-items-center text-white font-black text-4xl shadow-sm">
+          N
         </div>
       </header>
 
@@ -60,10 +59,9 @@ export default function MobileSplash() {
           <h1 className="text-3xl font-black text-ink-900 leading-tight">
             Welcome to NEX
           </h1>
-          <p className="mt-2 text-sm text-ink-500 leading-relaxed">
-            Your personal NEX destination — one link for everything about you.
-            Chat, Shop, About and Location in one place.
-          </p>
+          {/* Owner directive 2026-12-21: the long "Your personal NEX
+              destination…" sub-headline is removed. The heading alone
+              anchors the card; the action buttons speak for the rest. */}
 
           <div className="mt-6 flex flex-col gap-3">
             {/* 1. Sign In — honest about the current credential-auth
@@ -84,23 +82,68 @@ export default function MobileSplash() {
               Claim your NEX ID
             </Link>
 
-            {/* 3. Continue as Guest — preserve existing guest-first
-                 onboarding by entering the seeded demo NEX. The
+            {/* 3. Continue as Guest — owner directive 2026-12-21:
+                 guests must meet NEX first, not Alex. Route now
+                 targets the NEX welcome surface (/welcome) which
+                 establishes the platform identity and offers four
+                 genuine navigation actions (Chat / Shops / Discover
+                 / Create). Alex remains reachable from inside that
+                 surface as a clearly labelled sample profile. The
                  visitor's guest cookie was minted upstream in
                  app/page.tsx by getOrCreateVisitor() before this
-                 component ever renders. */}
+                 component ever renders, and /welcome re-mints it
+                 defensively. */}
             <Link
-              href="/alex"
+              href="/welcome"
               className="w-full h-12 rounded-xl border border-ink-200 bg-white text-ink-900 font-semibold text-sm hover:bg-ink-50 active:scale-[0.99] transition flex items-center justify-center"
             >
               Continue as Guest
             </Link>
           </div>
 
-          <p className="mt-4 text-[11px] text-ink-400 leading-relaxed">
-            Guests browse without an account. Claim a NEX ID anytime to
-            keep your conversations and contacts across devices.
-          </p>
+          {/* Owner directive 2026-12-21: footnote shortened to a
+              punchier three-word tag; follow-up adds a small
+              overlapping avatar stack on the right as social proof
+              that people have joined. Avatars reuse the existing
+              `/public/avatar-presets/av{1..3}.png` tiles — no new
+              assets, no network calls. The "+2k" pill is a plain
+              text badge (not a live count — static social-proof
+              copy, same as competitor landing pages). `aria-hidden`
+              because the proof is visual-only; the preceding text
+              is the accessible content. */}
+          <div className="mt-4 flex items-center justify-between gap-3">
+            <p className="text-[11px] text-ink-400 leading-relaxed">
+              Guests Browse Free.
+            </p>
+            <div className="flex items-center" aria-hidden="true">
+              <div className="flex -space-x-2">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src="/avatar-presets/av1.png"
+                  alt=""
+                  draggable={false}
+                  className="w-6 h-6 rounded-full border-2 border-white object-cover shadow-sm"
+                />
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src="/avatar-presets/av2.png"
+                  alt=""
+                  draggable={false}
+                  className="w-6 h-6 rounded-full border-2 border-white object-cover shadow-sm"
+                />
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src="/avatar-presets/av3.png"
+                  alt=""
+                  draggable={false}
+                  className="w-6 h-6 rounded-full border-2 border-white object-cover shadow-sm"
+                />
+              </div>
+              <span className="ml-2 text-[10px] font-semibold text-ink-500">
+                +2k joined
+              </span>
+            </div>
+          </div>
         </div>
       </main>
 

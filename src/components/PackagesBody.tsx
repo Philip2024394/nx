@@ -158,8 +158,8 @@ export default function PackagesBody({
           Auto-translate add-on
         </h2>
         <p className="mt-1 text-xs text-ink-400">
-          Two-way auto-translation on every chat. Stored as a local
-          browser preference on this device.
+          Two-way auto-translation on every chat. Entitlement is tied
+          to your NEX account.
         </p>
         <div className="mt-3 rounded-xl border border-ink-100 p-4">
           <div className="flex items-baseline justify-between">
@@ -170,14 +170,13 @@ export default function PackagesBody({
             </div>
           </div>
           <p className="mt-1 text-sm text-ink-400">
-            One flat rate. No live card processing in this build —
-            activation enables the preview with no charge.
+            One flat rate. Secure payment via the NEX universal Stripe checkout.
           </p>
           <Link
-            href="/checkout/translator?return=/packages"
+            href="/checkout/translator_monthly?return=/packages"
             className="mt-3 inline-flex w-full items-center justify-center rounded-md bg-brand-500 text-white py-2 text-sm font-medium hover:bg-brand-600"
           >
-            Activate translator
+            Subscribe to Auto-translate
           </Link>
         </div>
       </section>

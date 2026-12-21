@@ -46,12 +46,13 @@
  *   (same behaviour as the playground today).
  */
 
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import Avatar from '@/components/Avatar';
 import StatusStrip from './StatusStrip';
 import StatusCreator from './StatusCreator';
 import StatusViewer from './StatusViewer';
 import StatusViewersList from './StatusViewersList';
+import DailyThoughtViewer from './DailyThoughtViewer';
 import { useLiveStatusFeed } from '@/lib/status/live';
 import {
   listStatusViewers,
@@ -59,6 +60,11 @@ import {
   type StatusFeedGroup,
   type StatusViewerRow,
 } from '@/lib/status/client';
+import {
+  getDailyThought,
+  type DailyThoughtPayload,
+} from '@/lib/daily-thought/client';
+import { usePreviewMode } from '@/lib/preview-mode';
 import {
   DEMO_CONTACT_ROWS,
   DEMO_FEED_GROUPS,
@@ -221,16 +227,59 @@ function StatusActionFooter({
 
 export default function StatusHome({ onOpenContact, onPlayGroup, onInnerOverlayChange }: StatusHomeProps = {}) {
   const { prunedFeed, contacts, err, loading, refresh } = useLiveStatusFeed();
+  const { preview } = usePreviewMode();
   const [openGroup, setOpenGroup] = useState<StatusFeedGroup | null>(null);
   const [creatorOpen, setCreatorOpen] = useState<boolean>(false);
   const [viewersStatusId, setViewersStatusId] = useState<string | null>(null);
+
+  // NEX Daily Thought™ (owner directive 2026-12-20). Load once on mount —
+  // the server guarantees the same thought-for-the-day for the viewer,
+  // so no polling is needed. `null` while in-flight so the strip card
+  // shows its loading state; the payload's `viewer.opened` flag drives
+  // the pulsing-unread vs calm-viewed visual tier after that. Mirrors
+  // the playground wiring (`src/app/dev/status-playground/page.tsx`) so
+  // the feature behaves identically on `/alex` (and every other NEX
+  // profile hosting PersonalDestination) as it does in the dev harness.
+  const [dailyThought, setDailyThought] = useState<DailyThoughtPayload | null>(null);
+  const [dailyThoughtOpen, setDailyThoughtOpen] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const res = await getDailyThought();
+      if (cancelled) return;
+      if (res.ok) setDailyThought(res.data);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+  const handleDailyThoughtOpen = useCallback(() => {
+    if (!dailyThought) return;
+    setDailyThoughtOpen(true);
+  }, [dailyThought]);
+  const handleDailyThoughtOpenedChanged = useCallback((opened: boolean) => {
+    setDailyThought((prev) => (prev ? { ...prev, viewer: { ...prev.viewer, opened } } : prev));
+  }, []);
+  // StatusStrip expects `{ opened, onOpen } | undefined`. We always
+  // provide the object so the orange Daily tile is visible (loading,
+  // unread, or viewed state) rather than hidden while the first fetch
+  // is in flight. `opened === null` → card renders loading placeholder.
+  const dailyThoughtProp = useMemo(
+    () => ({
+      opened: dailyThought ? dailyThought.viewer.opened : null,
+      onOpen: handleDailyThoughtOpen,
+    }),
+    [dailyThought, handleDailyThoughtOpen],
+  );
 
   // Signal the parent whenever any nested overlay opens/closes so it
   // can pause competing timers (owner-reported bug 2026-12-20: the
   // legacy StatusViewer auto-advance closed the Status surface while
   // the user was still in the Creator's file picker). Fires on every
-  // transition — including initial `false`.
-  const innerOpen = creatorOpen || openGroup !== null || viewersStatusId !== null;
+  // transition — including initial `false`. Daily-thought viewer is
+  // included so its 6-second auto-advance can't close the outer
+  // Status overlay out from under an engaged viewer.
+  const innerOpen = creatorOpen || openGroup !== null || viewersStatusId !== null || dailyThoughtOpen;
   useEffect(() => {
     onInnerOverlayChange?.(innerOpen);
   }, [innerOpen, onInnerOverlayChange]);
@@ -286,8 +335,38 @@ export default function StatusHome({ onOpenContact, onPlayGroup, onInnerOverlayC
             }}
             onStartCreate={() => setCreatorOpen(true)}
             onOpenContact={undefined}
+            dailyThought={dailyThoughtProp}
           />
-          <StatusActionFooter selfGroup={null} onAddClick={() => setCreatorOpen(true)} />
+          {!dailyThoughtOpen && !creatorOpen && (
+            <StatusActionFooter selfGroup={null} onAddClick={() => setCreatorOpen(true)} />
+          )}
+          {dailyThoughtOpen && dailyThought && (
+            // Owner-reported 2026-12-21: with the card open, the other
+            // profiles were hidden. The error branch and the live-feed
+            // branch already pass `profileStripGroups`; the loading
+            // branch was missing it, so a viewer opened during the
+            // initial-fetch window rendered the thought card without
+            // the inline strip. Mirror the error branch's wiring so
+            // the same demo rows stay visible — including the
+            // `onOpenGroup` tap path that closes the daily thought
+            // and opens the tapped group.
+            <DailyThoughtViewer
+              initial={dailyThought}
+              preview={preview}
+              profileStripGroups={[selfPlaceholder, ...DEMO_FEED_GROUPS]}
+              onOpenGroup={(g) => {
+                setDailyThoughtOpen(false);
+                if (g.statuses.length > 0) {
+                  if (onPlayGroup) onPlayGroup(g);
+                  else setOpenGroup(g);
+                } else if (g.isSelf) {
+                  setCreatorOpen(true);
+                }
+              }}
+              onClose={() => setDailyThoughtOpen(false)}
+              onOpenedChanged={handleDailyThoughtOpenedChanged}
+            />
+          )}
         </>
       );
     }
@@ -347,8 +426,29 @@ export default function StatusHome({ onOpenContact, onPlayGroup, onInnerOverlayC
           }}
           onStartCreate={() => setCreatorOpen(true)}
           onOpenContact={onOpenContact}
+          dailyThought={dailyThoughtProp}
         />
-        <StatusActionFooter selfGroup={null} onAddClick={() => setCreatorOpen(true)} />
+        {!creatorOpen && (
+          <StatusActionFooter selfGroup={null} onAddClick={() => setCreatorOpen(true)} />
+        )}
+        {dailyThoughtOpen && dailyThought && (
+          <DailyThoughtViewer
+            initial={dailyThought}
+            preview={preview}
+            profileStripGroups={[selfPlaceholder, ...DEMO_FEED_GROUPS]}
+            onOpenGroup={(g) => {
+              setDailyThoughtOpen(false);
+              if (g.statuses.length > 0) {
+                if (onPlayGroup) onPlayGroup(g);
+                else setOpenGroup(g);
+              } else if (g.isSelf) {
+                setCreatorOpen(true);
+              }
+            }}
+            onClose={() => setDailyThoughtOpen(false)}
+            onOpenedChanged={handleDailyThoughtOpenedChanged}
+          />
+        )}
       </>
     );
   }
@@ -382,11 +482,14 @@ export default function StatusHome({ onOpenContact, onPlayGroup, onInnerOverlayC
           if (c.userId.startsWith('demo-')) return;
           onOpenContact?.(c);
         }}
+        dailyThought={dailyThoughtProp}
       />
-      <StatusActionFooter
-        selfGroup={prunedFeed.groups.find((g) => g.isSelf) ?? null}
-        onAddClick={() => setCreatorOpen(true)}
-      />
+      {!dailyThoughtOpen && !creatorOpen && (
+        <StatusActionFooter
+          selfGroup={prunedFeed.groups.find((g) => g.isSelf) ?? null}
+          onAddClick={() => setCreatorOpen(true)}
+        />
+      )}
 
       {creatorOpen && (
         <StatusCreator
@@ -416,6 +519,34 @@ export default function StatusHome({ onOpenContact, onPlayGroup, onInnerOverlayC
         <StatusViewersList
           statusId={viewersStatusId}
           onClose={() => setViewersStatusId(null)}
+        />
+      )}
+
+      {/* NEX Daily Thought™ viewer overlay. `preview` is sourced from
+          `usePreviewMode()` so the overlay stays chassis-contained
+          (`absolute inset-0`) when PersonalDestination is rendered inside
+          a PhoneFrame on desktop, and switches to `fixed inset-0` on the
+          live mobile route — identical pattern to StatusViewer /
+          StatusCreator / StatusViewersList, so no OS alert() or other
+          chassis-escaping surface is introduced. */}
+      {dailyThoughtOpen && dailyThought && (
+        <DailyThoughtViewer
+          initial={dailyThought}
+          preview={preview}
+          profileStripGroups={stripGroups}
+          onOpenGroup={(g) => {
+            // Close the daily thought first so the status viewer isn't
+            // obscured, then route through the existing open path.
+            setDailyThoughtOpen(false);
+            if (g.statuses.length > 0) {
+              if (onPlayGroup) onPlayGroup(g);
+              else setOpenGroup(g);
+            } else if (g.isSelf) {
+              setCreatorOpen(true);
+            }
+          }}
+          onClose={() => setDailyThoughtOpen(false)}
+          onOpenedChanged={handleDailyThoughtOpenedChanged}
         />
       )}
     </>

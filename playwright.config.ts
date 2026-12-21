@@ -30,7 +30,7 @@ export default defineConfig({
     timeout: 5_000,
   },
   use: {
-    baseURL: 'http://localhost:3000',
+    baseURL: process.env.PLAYWRIGHT_BASE_URL || 'http://localhost:3000',
     // Trace only on failure so successful runs stay fast. Review via
     // `pnpm exec playwright show-trace <path>` when a test fails.
     trace: 'retain-on-failure',
