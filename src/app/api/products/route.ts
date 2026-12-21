@@ -7,6 +7,7 @@ import { DISCOUNT_OPTIONS } from '@/lib/promo/pricing';
 import { checkSameOrigin } from '@/lib/security/same-origin';
 import { allow } from '@/lib/ratelimit';
 import { resolveEntitlementSnapshot, toShopView, hasWriteAccess } from '@/lib/server/entitlement-resolver';
+import { captureRouteError } from '@/lib/server/error-logger';
 
 /**
  * Image data URL validator. Mirrors the avatar contract in /api/profile:
@@ -43,6 +44,7 @@ const New = z.object({
  * caller tries to publish straight away.
  */
 export async function POST(req: Request) {
+  try {
   // CSRF: reject cross-origin product-create.
   const origin = checkSameOrigin(req);
   if (!origin.allow) {
@@ -171,17 +173,36 @@ export async function POST(req: Request) {
     discountEndsAt,
   });
   return NextResponse.json({ product: p });
+  } catch (err) {
+    const cid = captureRouteError(err, {
+      route: '/api/products',
+      httpMethod: 'POST',
+      httpStatus: 500,
+      errorCode: 'product_create_internal',
+    });
+    return NextResponse.json({ error: 'internal', correlation_id: cid }, { status: 500 });
+  }
 }
 
 /** GET /api/products?shopUserId=... — list products for a shop. */
 export async function GET(req: Request) {
-  const url = new URL(req.url);
-  const shopUserId = url.searchParams.get('shopUserId');
-  if (!shopUserId) return bad('missing_shopUserId');
-  const visitor = await getOrCreateVisitor();
-  const onlyPublished = shopUserId !== visitor.id;
-  const products = await listProductsByShop(shopUserId, { onlyPublished });
-  return NextResponse.json({ products });
+  try {
+    const url = new URL(req.url);
+    const shopUserId = url.searchParams.get('shopUserId');
+    if (!shopUserId) return bad('missing_shopUserId');
+    const visitor = await getOrCreateVisitor();
+    const onlyPublished = shopUserId !== visitor.id;
+    const products = await listProductsByShop(shopUserId, { onlyPublished });
+    return NextResponse.json({ products });
+  } catch (err) {
+    const cid = captureRouteError(err, {
+      route: '/api/products',
+      httpMethod: 'GET',
+      httpStatus: 500,
+      errorCode: 'product_list_internal',
+    });
+    return NextResponse.json({ error: 'internal', correlation_id: cid }, { status: 500 });
+  }
 }
 
 function bad(code: string, status = 400) {

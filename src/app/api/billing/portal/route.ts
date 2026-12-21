@@ -14,10 +14,13 @@ import { stripeClient } from '@/lib/server/stripe';
 import { admin } from '@/lib/server/supabase-admin';
 import { checkSameOrigin } from '@/lib/security/same-origin';
 import { allow } from '@/lib/ratelimit';
+import { captureRouteError } from '@/lib/server/error-logger';
 
 export const dynamic = 'force-dynamic';
 
 export async function POST(req: Request): Promise<NextResponse> {
+  let ownerIdForLog: string | null = null;
+  try {
   const origin = checkSameOrigin(req);
   if (!origin.allow) {
     return NextResponse.json({ error: 'forbidden_origin', reason: origin.reason }, { status: 403 });
@@ -25,6 +28,7 @@ export async function POST(req: Request): Promise<NextResponse> {
 
   const me = await getVisitorOrNull();
   if (!me) return NextResponse.json({ error: 'no_session' }, { status: 401 });
+  ownerIdForLog = me.id;
 
   if (!allow(`portal:${me.id}`, 10, 60_000)) {
     return NextResponse.json({ error: 'rate_limited' }, { status: 429 });
@@ -58,4 +62,14 @@ export async function POST(req: Request): Promise<NextResponse> {
   });
 
   return NextResponse.json({ url: session.url });
+  } catch (err) {
+    const cid = captureRouteError(err, {
+      route: '/api/billing/portal',
+      httpMethod: 'POST',
+      httpStatus: 500,
+      errorCode: 'portal_session_internal',
+      ownerId: ownerIdForLog,
+    });
+    return NextResponse.json({ error: 'internal', correlation_id: cid }, { status: 500 });
+  }
 }

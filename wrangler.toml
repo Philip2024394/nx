@@ -1,0 +1,39 @@
+# NEX — Cloudflare Pages deployment config
+#
+# Framework: Next.js 15.1.3 (App Router).
+# Adapter:   @cloudflare/next-on-pages (install when the owner enables
+#            Cloudflare deploy; wrangler alone cannot build a Next.js
+#            app for Pages).
+#
+# This file is informational until the owner runs:
+#   pnpm add -D wrangler @cloudflare/next-on-pages
+#   npx wrangler login
+#   npx wrangler pages project create nex
+#   npx @cloudflare/next-on-pages
+#   npx wrangler pages deploy .vercel/output/static
+#
+# Secrets (env vars) are set via:
+#   wrangler pages secret put NEX_SESSION_SECRET
+#   wrangler pages secret put NEX_SUPABASE_SERVICE_ROLE
+#   ...
+# Setting them in this file would leak them in the repo.
+
+name = "nex"
+compatibility_date = "2026-12-21"
+compatibility_flags = ["nodejs_compat"]
+pages_build_output_dir = ".vercel/output/static"
+
+# Non-secret, build-time public values can live here. Everything secret
+# belongs in `wrangler pages secret put`.
+[vars]
+# NEX_PUBLIC_BASE_URL is the canonical production origin. Override per
+# environment via the dashboard or `--env`.
+NEX_PUBLIC_BASE_URL = "https://nex.app"
+NEX_ALLOW_STRIPE_LIVE = "0"
+
+# Preview-branch environment. Pages auto-deploys branch previews; the
+# preview URL is https://<branch>.nex.pages.dev.
+[env.preview]
+[env.preview.vars]
+NEX_PUBLIC_BASE_URL = "https://preview.nex.pages.dev"
+NEX_ALLOW_STRIPE_LIVE = "0"

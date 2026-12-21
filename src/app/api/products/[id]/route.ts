@@ -24,6 +24,7 @@ import { DISCOUNT_OPTIONS } from '@/lib/promo/pricing';
 import { checkSameOrigin } from '@/lib/security/same-origin';
 import { allow } from '@/lib/ratelimit';
 import { resolveEntitlementSnapshot, toShopView, hasWriteAccess } from '@/lib/server/entitlement-resolver';
+import { captureRouteError } from '@/lib/server/error-logger';
 
 const DATA_IMAGE = z.string().max(600_000).regex(
   /^data:image\/(webp|jpeg|png);base64,[A-Za-z0-9+/=]+$/,
@@ -51,6 +52,7 @@ const Patch = z.object({
 });
 
 export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }> }) {
+  try {
   // CSRF: reject cross-origin product-edit.
   const origin = checkSameOrigin(req);
   if (!origin.allow) {
@@ -167,9 +169,19 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
   const next = await updateProduct(id, patch);
   if (!next) return bad('update_failed');
   return NextResponse.json({ product: next });
+  } catch (err) {
+    const cid = captureRouteError(err, {
+      route: '/api/products/[id]',
+      httpMethod: 'PATCH',
+      httpStatus: 500,
+      errorCode: 'product_update_internal',
+    });
+    return NextResponse.json({ error: 'internal', correlation_id: cid }, { status: 500 });
+  }
 }
 
 export async function DELETE(req: Request, ctx: { params: Promise<{ id: string }> }) {
+  try {
   // CSRF: reject cross-origin product-delete.
   const origin = checkSameOrigin(req);
   if (!origin.allow) {
@@ -194,6 +206,15 @@ export async function DELETE(req: Request, ctx: { params: Promise<{ id: string }
   if (!ok) return bad('delete_failed');
   // Return the deleted record so the client can POST it back on Undo.
   return NextResponse.json({ deleted: existing });
+  } catch (err) {
+    const cid = captureRouteError(err, {
+      route: '/api/products/[id]',
+      httpMethod: 'DELETE',
+      httpStatus: 500,
+      errorCode: 'product_delete_internal',
+    });
+    return NextResponse.json({ error: 'internal', correlation_id: cid }, { status: 500 });
+  }
 }
 
 function bad(code: string, status = 400) {

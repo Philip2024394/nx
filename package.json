@@ -9,6 +9,8 @@
     "start": "next start -p 3000",
     "typecheck": "tsc --noEmit",
     "lint": "next lint",
+    "test": "node --test src/lib/server/error-logger.test.ts scripts/rls-inventory.test.ts scripts/preflight-env.test.ts",
+    "preflight": "node --experimental-strip-types scripts/preflight-env.ts",
     "e2e": "playwright test",
     "e2e:ui": "playwright test --ui"
   },

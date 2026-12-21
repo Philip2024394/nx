@@ -42,6 +42,7 @@ import {
   graceCapabilitiesForSubscription,
   reactivateCapabilitiesForSubscription,
 } from '@/lib/server/entitlement-writer';
+import { captureRouteError } from '@/lib/server/error-logger';
 
 export const dynamic = 'force-dynamic';
 
@@ -403,6 +404,14 @@ export async function POST(req: Request): Promise<NextResponse> {
     }
   } catch (e: unknown) {
     outcome = 'rejected';
+    const cid = captureRouteError(e, {
+      route: '/api/billing/stripe/webhook',
+      httpMethod: 'POST',
+      httpStatus: 200,
+      errorCode: 'stripe_webhook_apply_failed',
+      ownerId: ownerId ?? null,
+      context: { event_type: event.type, event_id: event.id },
+    });
     await client.from('billing_events').insert({
       event_id: event.id,
       provider: 'stripe',
@@ -411,7 +420,7 @@ export async function POST(req: Request): Promise<NextResponse> {
       source: 'webhook',
       payload_fingerprint: fingerprint(raw),
       previous_state: null,
-      new_state: { error: e instanceof Error ? e.message : String(e) },
+      new_state: { error: e instanceof Error ? e.message : String(e), correlation_id: cid },
       write_outcome: outcome,
     });
     return NextResponse.json({ ok: true, outcome });

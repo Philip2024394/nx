@@ -34,6 +34,7 @@ import {
 import { allow } from '@/lib/ratelimit';
 import { checkSameOrigin } from '@/lib/security/same-origin';
 import { randomBytes } from 'node:crypto';
+import { captureRouteError } from '@/lib/server/error-logger';
 
 export const dynamic = 'force-dynamic';
 
@@ -63,6 +64,7 @@ function parseDataUrl(dataUrl: string): { mime: string; bytes: Buffer } | null {
 // GET — list items + mint signed URLs
 // =====================================================================
 export async function GET(): Promise<NextResponse> {
+  try {
   const me = await getVisitorOrNull();
   if (!me) return NextResponse.json({ error: 'no_session' }, { status: 401 });
 
@@ -117,6 +119,15 @@ export async function GET(): Promise<NextResponse> {
   });
 
   return NextResponse.json({ items, entitlement });
+  } catch (err) {
+    const cid = captureRouteError(err, {
+      route: '/api/vault/items',
+      httpMethod: 'GET',
+      httpStatus: 500,
+      errorCode: 'vault_list_internal',
+    });
+    return NextResponse.json({ error: 'internal', correlation_id: cid }, { status: 500 });
+  }
 }
 
 // =====================================================================
@@ -127,6 +138,7 @@ export async function GET(): Promise<NextResponse> {
 //   { mimeType, dataBase64, sourceMessageId? }                  // explicit
 // =====================================================================
 export async function POST(req: Request): Promise<NextResponse> {
+  try {
   const origin = checkSameOrigin(req);
   if (!origin.allow) {
     return NextResponse.json({ error: 'forbidden_origin', reason: origin.reason }, { status: 403 });
@@ -287,4 +299,13 @@ export async function POST(req: Request): Promise<NextResponse> {
     signedUrlExpiresAt: new Date(Date.now() + VAULT_SIGNED_URL_TTL_SECONDS * 1000).toISOString(),
   };
   return NextResponse.json({ ok: true, item });
+  } catch (err) {
+    const cid = captureRouteError(err, {
+      route: '/api/vault/items',
+      httpMethod: 'POST',
+      httpStatus: 500,
+      errorCode: 'vault_upload_internal',
+    });
+    return NextResponse.json({ error: 'internal', correlation_id: cid }, { status: 500 });
+  }
 }
