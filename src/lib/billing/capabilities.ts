@@ -24,6 +24,10 @@ export const CAPABILITIES = {
   DOOR_KNOCKER_STARTER: 'door_knocker_starter',
   DOOR_KNOCKER_PROFESSIONAL: 'door_knocker_professional',
   DOOR_KNOCKER_ELITE: 'door_knocker_elite',
+  /** Link Page tiers. Creator < Business < Pro; higher tiers imply lower. */
+  LINK_PAGE_CREATOR: 'link_page_creator',
+  LINK_PAGE_BUSINESS: 'link_page_business',
+  LINK_PAGE_PRO: 'link_page_pro',
 } as const;
 
 export type CapabilityCode = (typeof CAPABILITIES)[keyof typeof CAPABILITIES];
@@ -40,4 +44,7 @@ export const CAPABILITY_LABELS: Record<CapabilityCode, string> = {
   door_knocker_starter: 'Door Knocker — Starter',
   door_knocker_professional: 'Door Knocker — Professional',
   door_knocker_elite: 'Door Knocker — Elite',
+  link_page_creator: 'NEX Link Page — Creator',
+  link_page_business: 'NEX Link Page — Business',
+  link_page_pro: 'NEX Link Page — Pro',
 };

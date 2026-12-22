@@ -1633,10 +1633,18 @@ export async function listAbuseReportsFor(subjectUserId: string): Promise<AbuseR
 // ---------------------------------------------------------------------------
 // Shop + subscriptions
 // ---------------------------------------------------------------------------
-export async function listProductsByShop(shopUserId: string, opts: { onlyPublished?: boolean } = {}): Promise<Product[]> {
+export async function listProductsByShop(
+  shopUserId: string,
+  opts: { onlyPublished?: boolean; includeDeleted?: boolean } = {},
+): Promise<Product[]> {
   const s = await load();
   return Object.values(s.products)
-    .filter((p) => p.shopUserId === shopUserId && (!opts.onlyPublished || p.published))
+    .filter(
+      (p) =>
+        p.shopUserId === shopUserId &&
+        (opts.includeDeleted || !p.softDeletedAt) &&
+        (!opts.onlyPublished || p.published),
+    )
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
 

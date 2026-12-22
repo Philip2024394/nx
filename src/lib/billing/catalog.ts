@@ -318,6 +318,96 @@ export const PACKAGES: readonly Package[] = [
       refundCopy: DISCLOSURE_REFUND_WINDOW_PENDING,
     },
   },
+  // -------------------------------------------------------------------------
+  // NEX Link Page — authored under the master Link Page build directive.
+  // `available: false` on all three until the owner authorises Stripe scope
+  // extension beyond the Vault-only unpark (memory: NX Proposal 02 parked).
+  // Prices below are PROPOSED USD reference prices from the Link Page
+  // directive and remain subject to owner approval. Env vars are placeholders
+  // — no live Stripe price id is bound here.
+  // -------------------------------------------------------------------------
+  {
+    code: 'link_page_creator_monthly',
+    name: 'NEX Link Page — Creator',
+    kind: 'recurring',
+    priceMinor: 299,
+    currency: 'USD',
+    billingPeriod: 'month',
+    stripePriceEnv: 'NEX_STRIPE_PRICE_LINK_PAGE_CREATOR_USD',
+    grants: [CAPABILITIES.LINK_PAGE_CREATOR],
+    market: { allowedCountries: 'any', label: 'Worldwide (USD)' },
+    available: false,
+    receiptDescription: 'NEX Link Page — Creator monthly',
+    disclosure: {
+      policyVersion: VERSION_V1,
+      tagline: 'Unlock creator themes, unlimited links and pageview analytics.',
+      bullets: [
+        'Access to the Creator theme pack.',
+        'Unlimited links per page.',
+        'Pageview + click analytics.',
+      ],
+      renewalCopy:
+        'Renews automatically each month at the displayed price. Cancel anytime from Billing.',
+      cancellationCopy: DISCLOSURE_CANCEL_ANYTIME,
+      refundCopy: DISCLOSURE_REFUND_WINDOW_PENDING,
+    },
+  },
+  {
+    code: 'link_page_business_monthly',
+    name: 'NEX Link Page — Business',
+    kind: 'recurring',
+    priceMinor: 599,
+    currency: 'USD',
+    billingPeriod: 'month',
+    stripePriceEnv: 'NEX_STRIPE_PRICE_LINK_PAGE_BUSINESS_USD',
+    grants: [CAPABILITIES.LINK_PAGE_BUSINESS, CAPABILITIES.LINK_PAGE_CREATOR],
+    market: { allowedCountries: 'any', label: 'Worldwide (USD)' },
+    available: false,
+    receiptDescription: 'NEX Link Page — Business monthly',
+    disclosure: {
+      policyVersion: VERSION_V1,
+      tagline: 'Business themes, custom header colours and priority support.',
+      bullets: [
+        'Everything in Creator.',
+        'Business theme pack.',
+        'Priority support for Link Page issues.',
+      ],
+      renewalCopy:
+        'Renews automatically each month at the displayed price. Cancel anytime from Billing.',
+      cancellationCopy: DISCLOSURE_CANCEL_ANYTIME,
+      refundCopy: DISCLOSURE_REFUND_WINDOW_PENDING,
+    },
+  },
+  {
+    code: 'link_page_pro_monthly',
+    name: 'NEX Link Page — Pro',
+    kind: 'recurring',
+    priceMinor: 999,
+    currency: 'USD',
+    billingPeriod: 'month',
+    stripePriceEnv: 'NEX_STRIPE_PRICE_LINK_PAGE_PRO_USD',
+    grants: [
+      CAPABILITIES.LINK_PAGE_PRO,
+      CAPABILITIES.LINK_PAGE_BUSINESS,
+      CAPABILITIES.LINK_PAGE_CREATOR,
+    ],
+    market: { allowedCountries: 'any', label: 'Worldwide (USD)' },
+    available: false,
+    receiptDescription: 'NEX Link Page — Pro monthly',
+    disclosure: {
+      policyVersion: VERSION_V1,
+      tagline: 'The flagship Link Page — every theme, every feature.',
+      bullets: [
+        'Everything in Business.',
+        'Luxury + flagship theme pack.',
+        'Earliest access to new Link Page features.',
+      ],
+      renewalCopy:
+        'Renews automatically each month at the displayed price. Cancel anytime from Billing.',
+      cancellationCopy: DISCLOSURE_CANCEL_ANYTIME,
+      refundCopy: DISCLOSURE_REFUND_WINDOW_PENDING,
+    },
+  },
 ];
 
 const PACKAGES_BY_CODE = new Map<string, Package>(PACKAGES.map((p) => [p.code, p]));

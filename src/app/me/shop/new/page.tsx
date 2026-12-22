@@ -52,7 +52,7 @@ export default async function NewListingPage({
       </div>
       <div className="flex flex-col gap-3">
         <Link
-          href="/me/shop/new?type=physical"
+          href="/me/shop/new/category"
           className="rounded-xl border border-ink-100 p-4 hover:bg-ink-50 flex items-start gap-3"
         >
           <span className="w-10 h-10 rounded-xl bg-brand-500 text-white grid place-items-center shadow-[0_4px_12px_rgba(255,114,0,0.35)]">

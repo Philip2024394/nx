@@ -1,0 +1,83 @@
+/**
+ * GET /api/live/feed?tab=for_you|subscribing|matches&limit=&before=
+ *
+ * Returns one page of FeedPostView rows for the requested tab.
+ * - for_you     — public discovery feed, excludes blocked + not-interested.
+ * - subscribing — posts from creators the viewer follows.
+ * - matches     — only enabled when a matching system backs it. Until then
+ *                 returns `{ ok: true, items: [], supported: false }` per
+ *                 the owner directive (do NOT fake Matches).
+ *
+ * Viewer identity is server-resolved from the session cookie; `viewerState`
+ * is empty for guests. Discovery is open to guests (Principle #1 — public
+ * reach beyond existing contacts); interactions require a claimed account.
+ */
+import { NextResponse } from 'next/server';
+import { getVisitorOrNull } from '@/lib/session/session';
+import { ensureLoaded, hasLiked, hasSave, isFollowing, hasBlock, listPublicFeed, listSubscribingFeed } from '@/lib/live/store';
+import { feedTabSchema } from '@/lib/live/validation';
+import { getUser } from '@/lib/data/store';
+import type { FeedPost, FeedPostView } from '@/lib/live/types';
+
+export const dynamic = 'force-dynamic';
+
+export async function GET(req: Request) {
+  await ensureLoaded();
+  const url = new URL(req.url);
+  const tabParsed = feedTabSchema.safeParse(url.searchParams.get('tab') ?? 'for_you');
+  if (!tabParsed.success) {
+    return NextResponse.json({ error: 'invalid_tab' }, { status: 400 });
+  }
+  const tab = tabParsed.data;
+  const limit = Math.min(50, Math.max(1, Number(url.searchParams.get('limit') ?? '20')));
+  const before = url.searchParams.get('before') ?? undefined;
+
+  const viewer = await getVisitorOrNull();
+  const viewerId = viewer?.id ?? null;
+
+  let posts: FeedPost[] = [];
+  let supported = true;
+  if (tab === 'for_you') {
+    posts = await listPublicFeed(viewerId, { limit, before });
+  } else if (tab === 'subscribing') {
+    if (!viewerId) return NextResponse.json({ error: 'not_authenticated' }, { status: 401 });
+    posts = await listSubscribingFeed(viewerId, { limit, before });
+  } else {
+    // 'matches' — owner directive: do NOT fake Matches until a matching
+    // system exists. Return empty + supported=false so the UI can show
+    // the right state.
+    supported = false;
+  }
+
+  const items: FeedPostView[] = [];
+  for (const post of posts) {
+    const creator = await getUser(post.creatorUserId);
+    if (!creator) continue;
+    const liked = viewerId ? await hasLiked(post.id, viewerId) : false;
+    const saved = viewerId ? await hasSave(viewerId, post.id) : false;
+    const following = viewerId ? await isFollowing(viewerId, post.creatorUserId) : false;
+    const blockedByMe = viewerId ? await hasBlock(viewerId, post.creatorUserId) : false;
+    items.push({
+      post,
+      creator: {
+        userId: creator.id,
+        displayName: creator.displayName,
+        slug: creator.slug,
+        nexId: creator.nexId,
+        profileImage: creator.profileImage,
+        tagline: creator.tagline ?? null,
+      },
+      viewerState: {
+        liked,
+        saved,
+        following,
+        blockedByMe,
+        reportedByMe: false, // computed on demand; cheap client-side after first report
+        notInterested: false,
+        pendingConnect: false, // surfaced via /api/live/connect/incoming
+      },
+    });
+  }
+
+  return NextResponse.json({ ok: true, tab, supported, items });
+}

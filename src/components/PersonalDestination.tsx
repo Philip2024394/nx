@@ -4872,6 +4872,55 @@ function BurgerMenu({
           </svg>
         )}
       />
+      {/*
+        Add a product — Stage-1 decision D11 (owner-sealed 2026-12-22).
+        Entry point for the ported product-create flow. Routes to the
+        in-chassis category picker; the composed editor lives at
+        `/me/shop/new/[dept]/[cat]`. This row is NOT an overlay — the
+        destination is a full Next page under the same shop workspace.
+      */}
+      <MenuRow
+        label="Add a product"
+        href="/me/shop/new/category"
+        onClick={() => {
+          if (typeof window !== 'undefined') {
+            window.location.assign('/me/shop/new/category');
+          }
+        }}
+        icon={(
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M21 8l-9 4-9-4" />
+            <path d="M21 8v8a2 2 0 0 1-1 1.73l-7 4a2 2 0 0 1-2 0l-7-4A2 2 0 0 1 3 16V8" />
+            <path d="M21 8L12 3 3 8" />
+            <path d="M12 12v9" />
+            <path d="M15 17h6" />
+          </svg>
+        )}
+      />
+      {/*
+        NEX Link Page — top-level entry (owner directive 2026-12-22).
+        A link-in-bio product with its own public URL at /link/[slug].
+        Deliberately NOT buried under Shop or Settings: the editor is a
+        distinct destination (`/me/link-page`) and must be reachable in
+        one tap from the hamburger. Uses full navigation rather than an
+        in-chassis overlay because the editor pane is dense enough to
+        benefit from its own route.
+      */}
+      <MenuRow
+        label="NEX Link Page"
+        href="/me/link-page"
+        onClick={() => {
+          if (typeof window !== 'undefined') {
+            window.location.assign('/me/link-page');
+          }
+        }}
+        icon={(
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M10 13a5 5 0 0 0 7.07 0l3-3a5 5 0 0 0-7.07-7.07l-1 1" />
+            <path d="M14 11a5 5 0 0 0-7.07 0l-3 3a5 5 0 0 0 7.07 7.07l1-1" />
+          </svg>
+        )}
+      />
       <MenuRow
         label="Auto translate"
         onClick={onOpenTranslator}

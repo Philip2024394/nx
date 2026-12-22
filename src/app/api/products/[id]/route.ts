@@ -14,7 +14,6 @@ import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { getOrCreateVisitor } from '@/lib/session/session';
 import {
-  deleteProduct,
   ensureFreeSubscription,
   getProduct,
   listProductsByShop,
@@ -25,10 +24,35 @@ import { checkSameOrigin } from '@/lib/security/same-origin';
 import { allow } from '@/lib/ratelimit';
 import { resolveEntitlementSnapshot, toShopView, hasWriteAccess } from '@/lib/server/entitlement-resolver';
 import { captureRouteError } from '@/lib/server/error-logger';
+import {
+  resolveCategorySpec,
+  isCategorySpecRegistered,
+} from '@/lib/products/catalogue/specs';
+import type { DepartmentId } from '@/lib/products/catalogue/departments';
+import type { StockStatus, VariantAttributeAxis } from '@/lib/types';
 
 const DATA_IMAGE = z.string().max(600_000).regex(
   /^data:image\/(webp|jpeg|png);base64,[A-Za-z0-9+/=]+$/,
 );
+
+const STOCK_STATUS = z.enum([
+  'in_stock', 'low_stock', 'made_to_order', 'sold_out',
+]);
+
+const VARIANT_AXIS = z.enum([
+  'size', 'colour', 'material', 'package', 'duration',
+  'style', 'finish', 'fit', 'pack_size', 'other',
+]);
+
+const Variant = z.object({
+  axis: VARIANT_AXIS,
+  label: z.string().min(1).max(80),
+  value: z.string().min(1).max(120),
+  priceMinorOverride: z.number().int().min(0).max(10_000_000).nullable().optional(),
+  stockOverride: z.number().int().min(0).max(1_000_000).nullable().optional(),
+  stockStatusOverride: STOCK_STATUS.nullable().optional(),
+  sortOrder: z.number().int().min(0).max(1000).optional(),
+});
 
 const Patch = z.object({
   name: z.string().min(1).max(200).optional(),
@@ -37,6 +61,20 @@ const Patch = z.object({
   currency: z.enum(['GBP', 'USD', 'IDR', 'EUR']).optional(),
   status: z.enum(['draft', 'published', 'paused']).optional(),
   images: z.array(DATA_IMAGE).max(6).optional(),
+  // Taxonomy + spec (Stage-1 decisions D4, D5). Changing dept/cat
+  // revalidates the spec against the destination schema.
+  departmentId: z.string().min(1).max(80).optional(),
+  categoryId: z.string().min(1).max(120).optional(),
+  spec: z.record(z.unknown()).optional(),
+  stockStatus: STOCK_STATUS.optional(),
+  dispatchTime: z.string().max(80).optional(),
+  sampleRequestTime: z.string().max(80).optional(),
+  tags: z.array(z.string().min(1).max(40)).max(20).optional(),
+  variants: z.array(Variant).max(50).optional(),
+  // Reversible-delete restore (Q5 · 2026-12-22). Pass `restore: true`
+  // to clear a `softDeletedAt` marker during the Undo window. No other
+  // field needs to change on restore; the previous state is intact.
+  restore: z.literal(true).optional(),
   // Promotional edit: send 0 (or null) to CLEAR the discount; any
   // whitelisted non-zero value to set/replace it. Expiry is an
   // independent optional field — sending it without a non-zero
@@ -79,10 +117,92 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
   const parsed = Patch.safeParse(json);
   if (!parsed.success) return bad('invalid_body');
 
+  // ─── Reversible-delete restore (Q5) ─────────────────────────────────
+  // A restore-only PATCH clears `softDeletedAt`. The record returns to
+  // the state it was in before the soft-delete — which is always a
+  // non-published state (soft-delete forces status='draft'), so no
+  // allowance check fires here.
+  if (parsed.data.restore === true) {
+    if (existing.purgedAt) return bad('product_purged', 410);
+    if (!existing.softDeletedAt) return bad('not_deleted', 409);
+    const restored = await updateProduct(id, { softDeletedAt: null });
+    if (!restored) return bad('update_failed');
+    return NextResponse.json({ product: restored });
+  }
+
+  // ─── Category + spec validation (D4 / D5) ──────────────────────────
+  // If the caller is changing dept/cat, both must be supplied together
+  // and the spec payload must revalidate against the destination schema.
+  let validatedSpec: Record<string, unknown> | null | undefined = undefined;
+  const changingTaxonomy =
+    parsed.data.departmentId !== undefined || parsed.data.categoryId !== undefined;
+  if (changingTaxonomy) {
+    if (!parsed.data.departmentId || !parsed.data.categoryId) {
+      return bad('dept_cat_both_required', 422);
+    }
+    const dept = parsed.data.departmentId as DepartmentId;
+    const cat = parsed.data.categoryId;
+    if (!isCategorySpecRegistered(dept, cat)) {
+      return bad('unknown_dept_cat', 422);
+    }
+    const categorySpec = resolveCategorySpec(dept, cat);
+    if (categorySpec) {
+      const specInput = parsed.data.spec ?? existing.spec ?? {};
+      const specResult = categorySpec.schema.safeParse(specInput);
+      if (!specResult.success) {
+        return NextResponse.json({
+          error: 'invalid_spec',
+          issues: specResult.error.issues.map((i) => ({
+            path: i.path.join('.'),
+            message: i.message,
+          })),
+        }, { status: 422 });
+      }
+      validatedSpec = specResult.data as Record<string, unknown>;
+    }
+  } else if (parsed.data.spec !== undefined && existing.departmentId && existing.categoryId) {
+    const categorySpec = resolveCategorySpec(
+      existing.departmentId as DepartmentId,
+      existing.categoryId,
+    );
+    if (categorySpec) {
+      const specResult = categorySpec.schema.safeParse(parsed.data.spec);
+      if (!specResult.success) {
+        return NextResponse.json({
+          error: 'invalid_spec',
+          issues: specResult.error.issues.map((i) => ({
+            path: i.path.join('.'),
+            message: i.message,
+          })),
+        }, { status: 422 });
+      }
+      validatedSpec = specResult.data as Record<string, unknown>;
+    }
+  }
+
   // Build the patch, maintaining the status<->published invariant.
-  const patch: Record<string, unknown> = { ...parsed.data };
+  // `restore` is a routing-only flag — strip it from the persisted patch.
+  const { restore: _restore, variants: variantsPayload, ...patchData } = parsed.data;
+  void _restore;
+  const patch: Record<string, unknown> = { ...patchData };
   if (parsed.data.status !== undefined) {
     patch.published = parsed.data.status === 'published';
+  }
+  if (validatedSpec !== undefined) {
+    patch.spec = validatedSpec;
+  }
+  if (variantsPayload !== undefined) {
+    patch.variants = variantsPayload.map((v, idx) => ({
+      id: `var_${Date.now().toString(36)}_${idx}`,
+      label: v.label,
+      attributes: [],
+      axis: v.axis as VariantAttributeAxis,
+      value: v.value,
+      priceMinorOverride: v.priceMinorOverride ?? null,
+      stockOverride: v.stockOverride ?? null,
+      stockStatusOverride: (v.stockStatusOverride ?? null) as StockStatus | null,
+      sortOrder: v.sortOrder ?? idx,
+    }));
   }
 
   // Gate: moving from non-published → published re-checks allowance.
@@ -202,10 +322,24 @@ export async function DELETE(req: Request, ctx: { params: Promise<{ id: string }
   if (!existing) return bad('not_found', 404);
   if (existing.shopUserId !== visitor.id) return bad('forbidden', 403);
 
-  const ok = await deleteProduct(id);
-  if (!ok) return bad('delete_failed');
-  // Return the deleted record so the client can POST it back on Undo.
-  return NextResponse.json({ deleted: existing });
+  // ─── Two-stage reversible delete (Stage-1 owner decision Q5) ─────
+  // DELETE marks `softDeletedAt` and unpublishes the record. The row
+  // remains in the store so PATCH { restore: true } can bring it back
+  // during the Undo window. Permanent purge is handled by a separate
+  // job that runs after the window expires.
+  if (existing.softDeletedAt) {
+    // Idempotent: already in the Undo window → return current state.
+    return NextResponse.json({ product: existing });
+  }
+  const softDeleted = await updateProduct(id, {
+    softDeletedAt: new Date().toISOString(),
+    published: false,
+    status: 'draft',
+  });
+  if (!softDeleted) return bad('delete_failed');
+  // Return the soft-deleted record. The client uses `product.id` + a
+  // PATCH { restore: true } call to undo during the Undo window.
+  return NextResponse.json({ product: softDeleted });
   } catch (err) {
     const cid = captureRouteError(err, {
       route: '/api/products/[id]',

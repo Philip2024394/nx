@@ -8,6 +8,30 @@ import { getOrCreateVisitor } from '@/lib/session/session';
 import { canViewProfile, isShopEnabled } from '@/lib/account/preferences';
 import ProductPageClient from './ProductPageClient';
 import { canonicalProductUrl } from '@/lib/share/urls';
+import {
+  stripWholesaleFromSpec,
+  scrubCompetitorResearchFromSpec,
+  scrubLandedCostFromSpec,
+  scrubXratedCategoryFromSpec,
+} from '@/lib/products/spec-scrubbers';
+import type { Product } from '@/lib/types';
+
+/**
+ * Apply the full public-page scrubber chain to a product. Load-bearing
+ * security code per Stage-1 decision D5 (owner-sealed 2026-12-22): the
+ * admin-only reserved substrates (__wholesale, __competitor_research,
+ * __landed_cost, __xrated_category) must never leave the server for a
+ * public surface. Chain order is deliberate — each scrubber takes the
+ * previous output.
+ */
+function scrubProductForPublicSurface(product: Product): Product {
+  const raw = (product.spec ?? null) as Record<string, unknown> | null;
+  const step1 = stripWholesaleFromSpec(raw);
+  const step2 = scrubCompetitorResearchFromSpec(step1);
+  const step3 = scrubLandedCostFromSpec(step2);
+  const step4 = scrubXratedCategoryFromSpec(step3);
+  return { ...product, spec: step4 };
+}
 
 /**
  * Individual public product page — introduced for the Universal Share
@@ -59,7 +83,8 @@ export default async function ProductPage({ params }: { params: Params }) {
   if (!product.published) notFound();
   if (product.status && product.status !== 'published') notFound();
 
-  return <ProductPageClient owner={owner} visitor={visitor} product={product} />;
+  const publicProduct = scrubProductForPublicSurface(product);
+  return <ProductPageClient owner={owner} visitor={visitor} product={publicProduct} />;
 }
 
 export async function generateMetadata({ params }: { params: Params }) {

@@ -1,0 +1,229 @@
+'use client';
+
+/**
+ * NEX Live — vertical scroll-snap feed viewer.
+ *
+ * Owner-sealed behaviour:
+ *   - Full-height items; smooth swipe up/down (CSS scroll-snap).
+ *   - Only one item is the "active" one (plays video, fires view ping).
+ *   - Loading more pages via infinite scroll when within 2 items of end.
+ *   - Tab switcher for For You / Subscribing / Matches sits above the feed.
+ *
+ * Principle #3: feed quality over gesture. We rely on native scroll-snap
+ * so touch, trackpad and keyboard all behave correctly without custom
+ * gesture code that fights the browser.
+ */
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { FeedPostView, FeedTab } from '@/lib/live/types';
+import { FeedTabs } from './FeedTabs';
+import { PostCard } from './PostCard';
+import { CommentsDrawer } from './CommentsDrawer';
+import { MoreMenu } from './MoreMenu';
+
+interface Props {
+  initialTab?: FeedTab;
+  isClaimed: boolean;
+  viewerUserId: string | null;
+}
+
+export function FeedViewer({ initialTab = 'for_you', isClaimed, viewerUserId }: Props) {
+  const [tab, setTab] = useState<FeedTab>(initialTab);
+  const [items, setItems] = useState<FeedPostView[]>([]);
+  const [matchesSupported, setMatchesSupported] = useState(true);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [end, setEnd] = useState(false);
+  const [activeIdx, setActiveIdx] = useState(0);
+  const [commentsFor, setCommentsFor] = useState<string | null>(null);
+  const [moreFor, setMoreFor] = useState<string | null>(null);
+  const [tipNotice, setTipNotice] = useState<{ message: string; remaining: string[] } | null>(null);
+
+  const scrollerRef = useRef<HTMLDivElement | null>(null);
+  const viewedSetRef = useRef<Set<string>>(new Set());
+
+  const loadPage = useCallback(async (targetTab: FeedTab, before: string | null) => {
+    setLoading(true); setError(null);
+    try {
+      const params = new URLSearchParams({ tab: targetTab, limit: '10' });
+      if (before) params.set('before', before);
+      const r = await fetch(`/api/live/feed?${params.toString()}`);
+      const j = await r.json();
+      if (!r.ok || !j.ok) throw new Error(j.error ?? 'feed_failed');
+      setMatchesSupported(j.supported !== false || targetTab !== 'matches');
+      setItems((prev) => before ? [...prev, ...j.items] : j.items);
+      if ((j.items as FeedPostView[]).length < 10) setEnd(true);
+    } catch (e) {
+      setError(String((e as Error).message));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  // Reset + fetch on tab switch.
+  useEffect(() => {
+    setItems([]); setEnd(false); setActiveIdx(0);
+    viewedSetRef.current.clear();
+    void loadPage(tab, null);
+  }, [tab, loadPage]);
+
+  // Track active item via IntersectionObserver.
+  useEffect(() => {
+    const scroller = scrollerRef.current;
+    if (!scroller) return;
+    const sections = Array.from(scroller.querySelectorAll('[data-live-card]')) as HTMLElement[];
+    if (sections.length === 0) return;
+    const io = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (entry.isIntersecting && entry.intersectionRatio > 0.7) {
+            const idx = Number((entry.target as HTMLElement).dataset.liveIdx);
+            if (Number.isFinite(idx)) setActiveIdx(idx);
+          }
+        }
+      },
+      { root: scroller, threshold: [0.7] },
+    );
+    sections.forEach((s) => io.observe(s));
+    return () => io.disconnect();
+  }, [items.length]);
+
+  // Fire view ping when active changes.
+  useEffect(() => {
+    const current = items[activeIdx];
+    if (!current) return;
+    const id = current.post.id;
+    if (viewedSetRef.current.has(id)) return;
+    viewedSetRef.current.add(id);
+    void fetch(`/api/live/posts/${id}/view`, { method: 'POST' }).catch(() => undefined);
+  }, [activeIdx, items]);
+
+  // Infinite load when within 2 items of end.
+  useEffect(() => {
+    if (loading || end) return;
+    if (activeIdx >= items.length - 2 && items.length > 0) {
+      const last = items[items.length - 1];
+      const cursor = last?.post.publishedAt ?? last?.post.createdAt ?? null;
+      void loadPage(tab, cursor);
+    }
+  }, [activeIdx, items, tab, loading, end, loadPage]);
+
+  function patchItem(postId: string, patch: Partial<FeedPostView['viewerState']>) {
+    setItems((prev) => prev.map((it) => it.post.id === postId ? { ...it, viewerState: { ...it.viewerState, ...patch } } : it));
+  }
+  function bumpCommentCount(postId: string, delta: number) {
+    setItems((prev) => prev.map((it) => it.post.id === postId ? { ...it, post: { ...it.post, commentCount: Math.max(0, it.post.commentCount + delta) } } : it));
+  }
+
+  return (
+    <div className="fixed inset-0 bg-black text-white">
+      <header className="absolute top-0 left-0 right-0 z-20 bg-gradient-to-b from-black/60 to-transparent">
+        <FeedTabs active={tab} onChange={setTab} matchesSupported={matchesSupported} />
+      </header>
+
+      <div
+        ref={scrollerRef}
+        className="h-[100dvh] w-full snap-y snap-mandatory overflow-y-scroll overscroll-y-contain"
+        aria-roledescription="carousel"
+        aria-label={`NEX Live ${tab.replace('_', ' ')} feed`}
+      >
+        {tab === 'matches' && !matchesSupported ? (
+          <div className="flex h-full flex-col items-center justify-center gap-3 px-6 text-center">
+            <h2 className="text-xl font-semibold">Matches coming later</h2>
+            <p className="max-w-sm text-sm text-white/70">
+              This tab lights up when a working matching system is in place. We won&apos;t fake it.
+            </p>
+          </div>
+        ) : (
+          items.map((it, i) => (
+            <div key={it.post.id} data-live-card data-live-idx={i}>
+              <PostCard
+                item={it}
+                active={i === activeIdx}
+                isClaimed={isClaimed}
+                onCommentClick={() => setCommentsFor(it.post.id)}
+                onMoreClick={() => setMoreFor(it.post.id)}
+                onTipDisclosure={setTipNotice}
+              />
+            </div>
+          ))
+        )}
+        {loading && (
+          <div className="flex h-24 items-center justify-center text-sm text-white/70" aria-live="polite">Loading…</div>
+        )}
+        {end && items.length > 0 && (
+          <div className="flex h-32 items-center justify-center text-sm text-white/60">You&apos;re all caught up.</div>
+        )}
+        {!loading && items.length === 0 && tab !== 'matches' && (
+          <div className="flex h-full flex-col items-center justify-center gap-2 px-6 text-center">
+            <h2 className="text-xl font-semibold">Nothing to show yet</h2>
+            <p className="max-w-sm text-sm text-white/70">
+              {tab === 'subscribing'
+                ? 'Follow some creators and their new posts will show up here.'
+                : 'When creators publish, their posts will appear here.'}
+            </p>
+          </div>
+        )}
+      </div>
+
+      {error && (
+        <div role="alert" className="absolute top-14 left-4 right-4 z-30 rounded-lg bg-red-500/90 px-4 py-2 text-sm">
+          {error}
+        </div>
+      )}
+
+      {/* Comments drawer */}
+      {commentsFor && (() => {
+        const target = items.find((it) => it.post.id === commentsFor);
+        if (!target) return null;
+        return (
+          <CommentsDrawer
+            postId={target.post.id}
+            creatorUserId={target.creator.userId}
+            isClaimed={isClaimed}
+            viewerUserId={viewerUserId}
+            open={true}
+            onClose={() => setCommentsFor(null)}
+            onCountChange={(delta) => bumpCommentCount(target.post.id, delta)}
+          />
+        );
+      })()}
+
+      {/* More menu */}
+      {moreFor && (() => {
+        const target = items.find((it) => it.post.id === moreFor);
+        if (!target) return null;
+        return (
+          <MoreMenu
+            item={target}
+            open={true}
+            isClaimed={isClaimed}
+            onClose={() => setMoreFor(null)}
+            onChange={(patch) => patchItem(target.post.id, patch)}
+          />
+        );
+      })()}
+
+      {/* Tipping disclosure */}
+      {tipNotice && (
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center sm:justify-center" role="dialog" aria-label="Tipping not configured">
+          <button type="button" aria-label="Dismiss" onClick={() => setTipNotice(null)} className="absolute inset-0 bg-black/50" />
+          <div className="relative z-10 w-full rounded-t-2xl bg-white p-5 text-gray-900 shadow-2xl sm:max-w-md sm:rounded-2xl">
+            <h3 className="text-base font-semibold">Tipping isn&apos;t available yet</h3>
+            <p className="mt-2 text-sm text-gray-700">{tipNotice.message}</p>
+            {tipNotice.remaining.length > 0 && (
+              <details className="mt-3">
+                <summary className="cursor-pointer text-xs font-semibold text-gray-500">What&apos;s needed</summary>
+                <ul className="mt-2 list-disc pl-5 text-xs text-gray-600">
+                  {tipNotice.remaining.map((r) => <li key={r}>{r}</li>)}
+                </ul>
+              </details>
+            )}
+            <div className="mt-4 flex justify-end">
+              <button type="button" onClick={() => setTipNotice(null)} className="rounded-full bg-gray-900 px-4 py-2 text-sm font-semibold text-white">Got it</button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

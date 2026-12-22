@@ -8,6 +8,12 @@ import { checkSameOrigin } from '@/lib/security/same-origin';
 import { allow } from '@/lib/ratelimit';
 import { resolveEntitlementSnapshot, toShopView, hasWriteAccess } from '@/lib/server/entitlement-resolver';
 import { captureRouteError } from '@/lib/server/error-logger';
+import {
+  resolveCategorySpec,
+  isCategorySpecRegistered,
+} from '@/lib/products/catalogue/specs';
+import type { DepartmentId } from '@/lib/products/catalogue/departments';
+import type { StockStatus, VariantAttributeAxis } from '@/lib/types';
 
 /**
  * Image data URL validator. Mirrors the avatar contract in /api/profile:
@@ -17,6 +23,25 @@ import { captureRouteError } from '@/lib/server/error-logger';
 const DATA_IMAGE = z.string().max(600_000).regex(
   /^data:image\/(webp|jpeg|png);base64,[A-Za-z0-9+/=]+$/,
 );
+
+const STOCK_STATUS = z.enum([
+  'in_stock', 'low_stock', 'made_to_order', 'sold_out',
+]);
+
+const VARIANT_AXIS = z.enum([
+  'size', 'colour', 'material', 'package', 'duration',
+  'style', 'finish', 'fit', 'pack_size', 'other',
+]);
+
+const Variant = z.object({
+  axis: VARIANT_AXIS,
+  label: z.string().min(1).max(80),
+  value: z.string().min(1).max(120),
+  priceMinorOverride: z.number().int().min(0).max(10_000_000).nullable().optional(),
+  stockOverride: z.number().int().min(0).max(1_000_000).nullable().optional(),
+  stockStatusOverride: STOCK_STATUS.nullable().optional(),
+  sortOrder: z.number().int().min(0).max(1000).optional(),
+});
 
 const New = z.object({
   name: z.string().min(1).max(200),
@@ -28,6 +53,19 @@ const New = z.object({
   status: z.enum(['draft', 'published', 'paused']).optional(),
   published: z.boolean().optional(),
   images: z.array(DATA_IMAGE).max(6).default([]),
+  // Taxonomy + spec (Stage-1 decisions D4, D5). dept+cat optional during
+  // the transition — a product persisted without them still loads. When
+  // present, the (dept, cat) pair MUST resolve to a registered spec and
+  // the `spec` object MUST pass the Zod schema that spec exposes.
+  departmentId: z.string().min(1).max(80).optional(),
+  categoryId: z.string().min(1).max(120).optional(),
+  spec: z.record(z.unknown()).optional(),
+  // Stock + fulfilment metadata (D6 adjacency).
+  stockStatus: STOCK_STATUS.optional(),
+  dispatchTime: z.string().max(80).optional(),
+  sampleRequestTime: z.string().max(80).optional(),
+  tags: z.array(z.string().min(1).max(40)).max(20).optional(),
+  variants: z.array(Variant).max(50).optional(),
   // Promotional fields. The client never sends a calculated promo
   // price — only the percentage from the whitelist and an optional
   // expiry. The server derives the promo price on read.
@@ -65,6 +103,38 @@ export async function POST(req: Request) {
   try { json = await req.json(); } catch { return bad('invalid_json'); }
   const parsed = New.safeParse(json);
   if (!parsed.success) return bad('invalid_body');
+
+  // ─── Category + spec validation (D4 / D5) ────────────────────────────
+  // Taxonomy enforcement is server-side only (no DB CHECK) per decision
+  // D4. When the caller supplies a (dept, cat) pair, both must resolve to
+  // a registered CategorySpec; the spec payload is then validated by the
+  // spec's own Zod schema. Submissions without dept/cat are permitted
+  // during the transitional interim JSON phase and persist unvalidated.
+  let validatedSpec: Record<string, unknown> | null = null;
+  if (parsed.data.departmentId || parsed.data.categoryId) {
+    if (!parsed.data.departmentId || !parsed.data.categoryId) {
+      return bad('dept_cat_both_required', 422);
+    }
+    const dept = parsed.data.departmentId as DepartmentId;
+    const cat = parsed.data.categoryId;
+    if (!isCategorySpecRegistered(dept, cat)) {
+      return bad('unknown_dept_cat', 422);
+    }
+    const categorySpec = resolveCategorySpec(dept, cat);
+    if (categorySpec) {
+      const specResult = categorySpec.schema.safeParse(parsed.data.spec ?? {});
+      if (!specResult.success) {
+        return NextResponse.json({
+          error: 'invalid_spec',
+          issues: specResult.error.issues.map((i) => ({
+            path: i.path.join('.'),
+            message: i.message,
+          })),
+        }, { status: 422 });
+      }
+      validatedSpec = specResult.data as Record<string, unknown>;
+    }
+  }
 
   // Resolve the lifecycle value. `status` wins when supplied; otherwise
   // the legacy `published` boolean maps onto published/draft.
@@ -160,6 +230,22 @@ export async function POST(req: Request) {
   const discountPct = wantsPromo ? parsed.data.discountPct! : 0;
   const discountEndsAt = wantsPromo ? (parsed.data.discountEndsAt ?? null) : null;
 
+  // Variants: assign stable IDs + default sortOrder. Variant-specific
+  // images are deferred per D6. Existing ProductVariant shape kept
+  // (attributes stays empty for new-flow records; legacy readers still
+  // find a `label`); the new typed fields live alongside.
+  const variants = (parsed.data.variants ?? []).map((v, idx) => ({
+    id: `var_${Date.now().toString(36)}_${idx}`,
+    label: v.label,
+    attributes: [],
+    axis: v.axis as VariantAttributeAxis,
+    value: v.value,
+    priceMinorOverride: v.priceMinorOverride ?? null,
+    stockOverride: v.stockOverride ?? null,
+    stockStatusOverride: (v.stockStatusOverride ?? null) as StockStatus | null,
+    sortOrder: v.sortOrder ?? idx,
+  }));
+
   const p = await createProduct({
     shopUserId: visitor.id,
     name: parsed.data.name,
@@ -171,6 +257,14 @@ export async function POST(req: Request) {
     status,
     discountPct,
     discountEndsAt,
+    departmentId: parsed.data.departmentId ?? null,
+    categoryId: parsed.data.categoryId ?? null,
+    spec: validatedSpec,
+    stockStatus: (parsed.data.stockStatus ?? null) as StockStatus | null,
+    dispatchTime: parsed.data.dispatchTime ?? null,
+    sampleRequestTime: parsed.data.sampleRequestTime ?? null,
+    tags: parsed.data.tags ?? null,
+    variants: variants.length > 0 ? variants : undefined,
   });
   return NextResponse.json({ product: p });
   } catch (err) {

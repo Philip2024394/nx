@@ -1,0 +1,77 @@
+/**
+ * Public NEX Link Page — /link/[slug].
+ *
+ * Deliberately NOT `/[slug]` — the root slug route is already owned by
+ * the personal destination. Putting the Link Page at `/link/[slug]`
+ * avoids collision while keeping the URL short enough to share.
+ *
+ * Rendering rules:
+ *   - Only `published === true` pages render; everything else 404s.
+ *   - Theme fallback to default if the stored id isn't allowed for
+ *     the owner's current tier (prevents a lapsed owner from leaking
+ *     premium themes).
+ *   - Disabled links are filtered out server-side.
+ *   - Analytics beacon is rendered as a tiny client script that POSTs
+ *     one pageview per mount + one click per outbound tap. No tracker
+ *     cookie beyond the existing visitor cookie.
+ */
+import type { Metadata } from 'next';
+import { notFound } from 'next/navigation';
+import {
+  ensureLoaded,
+  getPublishedLinkPageBySlug,
+} from '@/lib/link-page/store';
+import PhoneFrame from '@/components/PhoneFrame';
+import LinkPageView from '@/components/link-page/LinkPageView';
+import { getThemeDefinition, isThemeAllowed } from '@/lib/link-page/themes';
+import { linkPageTierForOwner } from '@/lib/link-page/entitlement';
+import { DEFAULT_LINK_PAGE_THEME_ID } from '@/lib/link-page/themes';
+
+export const dynamic = 'force-dynamic';
+
+type Params = Promise<{ slug: string }>;
+
+export default async function PublicLinkPage({ params }: { params: Params }) {
+  const { slug } = await params;
+  await ensureLoaded();
+  const page = getPublishedLinkPageBySlug(slug);
+  if (!page) notFound();
+
+  const ownerTier = linkPageTierForOwner(page.ownerUserId);
+  const safeThemeId = isThemeAllowed(page.theme.id, ownerTier)
+    ? page.theme.id
+    : DEFAULT_LINK_PAGE_THEME_ID;
+  const theme = getThemeDefinition(safeThemeId);
+  const visibleLinks = page.links
+    .filter((l) => l.enabled)
+    .sort((a, b) => a.order - b.order);
+
+  return (
+    <main>
+      <h1 className="sr-only">{page.displayName} · NEX Link Page</h1>
+      <PhoneFrame ariaLabel={`${page.displayName} · NEX Link Page`}>
+        <LinkPageView
+          slug={slug}
+          page={page}
+          theme={theme}
+          visibleLinks={visibleLinks}
+        />
+      </PhoneFrame>
+    </main>
+  );
+}
+
+export async function generateMetadata({ params }: { params: Params }): Promise<Metadata> {
+  const { slug } = await params;
+  await ensureLoaded();
+  const page = getPublishedLinkPageBySlug(slug);
+  if (!page) return { title: 'NEX Link Page' };
+  const title = `${page.displayName} · NEX`;
+  const description = page.intro ?? `${page.displayName} on NEX.`;
+  return {
+    title,
+    description,
+    openGraph: { type: 'website', title, description, siteName: 'NEX' },
+    twitter: { card: 'summary', title, description },
+  };
+}

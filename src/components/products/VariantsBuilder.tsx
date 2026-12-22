@@ -1,0 +1,233 @@
+"use client";
+
+// src/components/products/VariantsBuilder.tsx
+//
+// Ported from nexapp 2026-12-22 (owner-authorised scope-limited port).
+// Source: C:/Users/Victus/nexapp/src/components/nex-native/product-create/
+//         VariantsBuilder.tsx
+//
+// Pure value-in/value-out variant row editor. One row per variant.
+// Attribute axes cover the 30-department marketplace cases:
+//   size / colour / material / package / duration / style / finish /
+//   fit / pack_size / other.
+
+import * as React from "react";
+import { NEX_FONT_SANS } from "@/lib/products/design-tokens";
+
+const INK = "#102033";
+const INK_DIM = "#4A6080";
+const ACCENT = "#00AFFF";
+const RIM = "rgba(0, 175, 255, 0.18)";
+const BG = "#FFFFFF";
+const RED = "#C8102E";
+
+/** Client-side mirror of the server-authoritative variant-axis list.
+ *  Kept as a const literal so the client bundle doesn't import
+ *  server-only modules. The server action re-validates before writing. */
+export const VARIANT_AXES = [
+  { value: "size", label: "Size" },
+  { value: "colour", label: "Colour" },
+  { value: "material", label: "Material" },
+  { value: "package", label: "Package" },
+  { value: "duration", label: "Duration" },
+  { value: "style", label: "Style / Model" },
+  { value: "finish", label: "Finish" },
+  { value: "fit", label: "Fit" },
+  { value: "pack_size", label: "Pack size" },
+  { value: "other", label: "Other" },
+] as const;
+
+export type VariantAxis = (typeof VARIANT_AXES)[number]["value"];
+
+export const VARIANT_STOCK_OPTIONS = [
+  { value: "", label: "— inherit —" },
+  { value: "in_stock", label: "In stock" },
+  { value: "low_stock", label: "Low stock" },
+  { value: "sold_out", label: "Sold out" },
+  { value: "made_to_order", label: "Made to order" },
+] as const;
+
+export type VariantStock = "in_stock" | "low_stock" | "sold_out" | "made_to_order" | "";
+
+/** Variant row as held by the form. Price is major-currency string
+ *  (user-friendly input); the parent form converts to pence before
+ *  shipping to the server. `existingId` is set only for variants that
+ *  already exist in the DB (edit flow); new variants have no id. */
+export interface VariantDraft {
+  readonly existingId?: string;
+  readonly name: string;
+  readonly axis: VariantAxis | "";
+  readonly priceMajor: string;
+  readonly stock: VariantStock;
+}
+
+export const EMPTY_VARIANT: VariantDraft = {
+  name: "",
+  axis: "",
+  priceMajor: "",
+  stock: "",
+};
+
+export interface VariantsBuilderProps {
+  readonly value: readonly VariantDraft[];
+  readonly onChange: (next: readonly VariantDraft[]) => void;
+}
+
+export function VariantsBuilder({ value, onChange }: VariantsBuilderProps): React.JSX.Element {
+  const updateAt = (i: number, next: VariantDraft) => {
+    const copy = [...value];
+    copy[i] = next;
+    onChange(copy);
+  };
+  const removeAt = (i: number) => onChange(value.filter((_, idx) => idx !== i));
+  const addRow = () => onChange([...value, EMPTY_VARIANT]);
+
+  return (
+    <section aria-label="Variants" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+      <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+        {value.map((v, i) => (
+          <VariantRow
+            key={v.existingId ?? `new-${i}`}
+            value={v}
+            onChange={(next) => updateAt(i, next)}
+            onRemove={() => removeAt(i)}
+          />
+        ))}
+      </div>
+
+      {value.length > 0 ? (
+        <button
+          type="button"
+          onClick={addRow}
+          style={{
+            alignSelf: "flex-start",
+            padding: "6px 10px",
+            borderRadius: 999,
+            border: "none",
+            background: "transparent",
+            color: ACCENT,
+            fontWeight: 700,
+            fontSize: 12.5,
+            cursor: "pointer",
+            fontFamily: NEX_FONT_SANS,
+          }}
+        >
+          + Add another
+        </button>
+      ) : null}
+    </section>
+  );
+}
+
+interface RowProps {
+  readonly value: VariantDraft;
+  readonly onChange: (next: VariantDraft) => void;
+  readonly onRemove: () => void;
+}
+
+function VariantRow({ value, onChange, onRemove }: RowProps): React.JSX.Element {
+  const inputStyle: React.CSSProperties = {
+    padding: "8px 10px",
+    borderRadius: 8,
+    border: `1.5px solid ${RIM}`,
+    background: BG,
+    color: INK,
+    fontSize: 13,
+    outline: "none",
+    width: "100%",
+    boxSizing: "border-box",
+    fontFamily: NEX_FONT_SANS,
+  };
+  return (
+    <div
+      style={{
+        padding: 10,
+        borderRadius: 10,
+        border: `1.5px solid ${RIM}`,
+        background: BG,
+        display: "grid",
+        gridTemplateColumns: "1fr auto",
+        rowGap: 8,
+        columnGap: 10,
+        alignItems: "end",
+      }}
+    >
+      <div style={{ display: "grid", gridTemplateColumns: "1.5fr 1fr 1fr 1fr", gap: 8 }}>
+        <Field label="Name">
+          <input
+            type="text"
+            value={value.name}
+            onChange={(e) => onChange({ ...value, name: e.target.value })}
+            placeholder="e.g. Small, Red, Model A"
+            maxLength={200}
+            style={inputStyle}
+          />
+        </Field>
+        <Field label="Axis">
+          <select
+            value={value.axis}
+            onChange={(e) => onChange({ ...value, axis: e.target.value as VariantAxis | "" })}
+            style={inputStyle}
+          >
+            <option value="">—</option>
+            {VARIANT_AXES.map((a) => (
+              <option key={a.value} value={a.value}>{a.label}</option>
+            ))}
+          </select>
+        </Field>
+        <Field label="Price (optional)">
+          <input
+            type="number"
+            value={value.priceMajor}
+            onChange={(e) => onChange({ ...value, priceMajor: e.target.value })}
+            placeholder="override"
+            min={0}
+            step="0.01"
+            style={inputStyle}
+          />
+        </Field>
+        <Field label="Stock (optional)">
+          <select
+            value={value.stock}
+            onChange={(e) => onChange({ ...value, stock: e.target.value as VariantStock })}
+            style={inputStyle}
+          >
+            {VARIANT_STOCK_OPTIONS.map((o) => (
+              <option key={o.value} value={o.value}>{o.label}</option>
+            ))}
+          </select>
+        </Field>
+      </div>
+      <button
+        type="button"
+        onClick={onRemove}
+        aria-label="Remove variant"
+        style={{
+          padding: "8px 12px",
+          borderRadius: 999,
+          border: `1.5px solid rgba(200,16,46,0.35)`,
+          background: "transparent",
+          color: RED,
+          fontWeight: 800,
+          fontSize: 12,
+          cursor: "pointer",
+          fontFamily: NEX_FONT_SANS,
+          height: 34,
+        }}
+      >
+        Remove
+      </button>
+    </div>
+  );
+}
+
+function Field(props: { label: string; children: React.ReactNode }): React.JSX.Element {
+  return (
+    <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+      <span style={{ fontSize: 11, fontWeight: 700, color: INK_DIM, textTransform: "uppercase", letterSpacing: "0.04em" }}>
+        {props.label}
+      </span>
+      {props.children}
+    </label>
+  );
+}

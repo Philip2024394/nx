@@ -279,6 +279,33 @@ export interface ShopSubscription {
   billingActive: boolean;
 }
 
+/**
+ * Product specification substrate — typed JSONB shape.
+ *
+ * - Unprefixed keys are vertical-specific fields driven by the department's
+ *   CategorySpec (see `src/lib/products/catalogue/specs/*`).
+ * - Prefixed `__*` keys are reserved substrates with dedicated Zod schemas in
+ *   `src/lib/products/catalogue/*-spec.ts`:
+ *     __market, __delivery, __identity, __wholesale, __returns, __colors,
+ *     __cover_video.
+ *   Validation is applied at the API boundary. Public responses run the
+ *   four scrubbers in `src/lib/products/spec-scrubbers.ts` to strip
+ *   __wholesale and the three HQ-only admin keys before the payload
+ *   leaves the server.
+ */
+export interface ProductSpecJSON {
+  readonly [key: string]: unknown;
+}
+
+/** 10 typed variant attribute axes — matches nexapp's variant model. */
+export type VariantAttributeAxis =
+  | 'size' | 'colour' | 'material' | 'package' | 'duration'
+  | 'style' | 'finish' | 'fit' | 'pack_size' | 'other';
+
+/** Four-state product + variant stock status. */
+export type StockStatus =
+  | 'in_stock' | 'low_stock' | 'made_to_order' | 'sold_out';
+
 export interface Product {
   id: string;
   shopUserId: string;
@@ -301,7 +328,40 @@ export interface Product {
   sku?: string | null;
   /** Product condition. Only shown when supplied. */
   condition?: 'new' | 'used' | 'refurbished' | null;
-  /** Free-form spec rows — only displayed when the business configures them. */
+  /**
+   * Department id (e.g. `electronics_technology`). Required for new products
+   * after the product-system port; optional on historical records.
+   */
+  departmentId?: string | null;
+  /** Category id within the department (e.g. `headphones`). */
+  categoryId?: string | null;
+  /**
+   * Typed spec substrate. Supersedes `specifications` for all new products.
+   * Public responses run through the four scrubbers before serialisation.
+   */
+  spec?: ProductSpecJSON | null;
+  /** In-stock / low-stock / made-to-order / sold-out. */
+  stockStatus?: StockStatus | null;
+  /** Seller-set dispatch time copy (e.g. "1–2 business days"). */
+  dispatchTime?: string | null;
+  /** Seller-set sample request lead time (B2B context). */
+  sampleRequestTime?: string | null;
+  /** Up to 20 free-text tags for discovery. Cap enforced server-side. */
+  tags?: string[] | null;
+  /**
+   * Two-stage reversible delete (Stage-1 owner decision Q5 · 2026-12-22).
+   * `softDeletedAt` marks the record for recovery during the Undo window;
+   * the record remains in the store but is treated as unpublished and
+   * excluded from public surfaces. `purgedAt` records when the record was
+   * permanently removed; once set, the row is no longer restorable.
+   */
+  softDeletedAt?: string | null;
+  purgedAt?: string | null;
+  /**
+   * Free-form legacy spec rows. Preserved for backwards-compat with
+   * products written before the typed `spec` substrate. New products use
+   * `spec` instead. Public page renders whichever is present.
+   */
   specifications?: ProductSpec[];
   /** Variants (colour/size/material/model/style/etc). Empty/absent → no picker. */
   variants?: ProductVariant[];
@@ -337,10 +397,25 @@ export interface ProductSpec {
 export interface ProductVariant {
   id: string;
   label: string;
+  /**
+   * Legacy multi-attribute descriptor. Kept for back-compat with products
+   * written before the ported product system. New products emit an empty
+   * array and populate `axis` + `value` instead.
+   */
   attributes: VariantAttribute[];
   priceMinor?: number | null;
   sku?: string | null;
   image?: string | null;
+  // ─── Ported typed-variant fields (Stage-1 decision D6 · 2026-12-22) ───
+  // Adapt the existing ProductVariant rather than replace. These fields
+  // are optional so historical variants (which only used
+  // `attributes[]`) remain valid.
+  axis?: VariantAttributeAxis;
+  value?: string;
+  priceMinorOverride?: number | null;
+  stockOverride?: number | null;
+  stockStatusOverride?: StockStatus | null;
+  sortOrder?: number;
 }
 
 export interface VariantAttribute {

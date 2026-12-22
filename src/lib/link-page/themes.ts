@@ -1,0 +1,247 @@
+/**
+ * NEX Link Page — sealed theme catalogue.
+ *
+ * Themes are tokens, not stylesheets. The renderer converts a theme
+ * id into Tailwind classes at render time. Keeping the catalogue as
+ * data (not CSS) means a new theme ships without a stylesheet change,
+ * and preview + public render use the same source of truth.
+ *
+ * Tier gating:
+ *   - 'free'     — available to every signed-in owner.
+ *   - 'creator'  — requires the Creator+ Link Page capability.
+ *   - 'business' — requires the Business+ Link Page capability.
+ *   - 'pro'      — requires the Pro Link Page capability.
+ *
+ * The renderer MUST call `isThemeAllowed(themeId, tierOf(has))` and
+ * fall back to the default theme when a locked theme is rendered —
+ * we never leak a premium theme on a page whose owner has lapsed.
+ */
+import type { LinkPageTheme } from './types.ts';
+
+export type LinkPageTier = 'free' | 'creator' | 'business' | 'pro';
+
+export interface LinkPageThemeDefinition {
+  id: string;
+  label: string;
+  description: string;
+  tierRequired: LinkPageTier;
+  /** Tailwind palette classes used by the renderer. */
+  palette: {
+    /** Page background. */
+    background: string;
+    /** Header text. */
+    headerText: string;
+    /** Secondary text (intro, description, location). */
+    subtleText: string;
+    /** Default button filled style. */
+    buttonFilled: string;
+    /** Default button outlined style. */
+    buttonOutlined: string;
+    /** Soft button style. */
+    buttonSoft: string;
+    /** Glass button style. */
+    buttonGlass: string;
+    /** Avatar ring colour. */
+    avatarRing: string;
+  };
+}
+
+/** Sealed theme list. Order is the gallery render order. */
+export const LINK_PAGE_THEMES: readonly LinkPageThemeDefinition[] = [
+  {
+    id: 'minimal',
+    label: 'Minimal',
+    description: 'Clean, light, highly readable. The safe default.',
+    tierRequired: 'free',
+    palette: {
+      background: 'bg-white',
+      headerText: 'text-ink-900',
+      subtleText: 'text-ink-500',
+      buttonFilled: 'bg-ink-900 text-white hover:bg-ink-800',
+      buttonOutlined: 'border border-ink-300 text-ink-800 hover:bg-ink-50',
+      buttonSoft: 'bg-ink-100 text-ink-800 hover:bg-ink-200',
+      buttonGlass: 'bg-white/70 backdrop-blur text-ink-800 border border-white/50',
+      avatarRing: 'ring-ink-200',
+    },
+  },
+  {
+    id: 'modern',
+    label: 'Modern',
+    description: 'Neutral slate with a confident accent.',
+    tierRequired: 'free',
+    palette: {
+      background: 'bg-slate-50',
+      headerText: 'text-slate-900',
+      subtleText: 'text-slate-500',
+      buttonFilled: 'bg-slate-900 text-white hover:bg-slate-800',
+      buttonOutlined: 'border border-slate-300 text-slate-800 hover:bg-white',
+      buttonSoft: 'bg-slate-200 text-slate-900 hover:bg-slate-300',
+      buttonGlass: 'bg-white/60 backdrop-blur text-slate-800 border border-white/50',
+      avatarRing: 'ring-slate-300',
+    },
+  },
+  {
+    id: 'dark',
+    label: 'Dark',
+    description: 'High-contrast dark surface for after-hours brands.',
+    tierRequired: 'free',
+    palette: {
+      background: 'bg-neutral-950',
+      headerText: 'text-neutral-50',
+      subtleText: 'text-neutral-400',
+      buttonFilled: 'bg-neutral-50 text-neutral-900 hover:bg-neutral-200',
+      buttonOutlined: 'border border-neutral-700 text-neutral-100 hover:bg-neutral-900',
+      buttonSoft: 'bg-neutral-800 text-neutral-100 hover:bg-neutral-700',
+      buttonGlass: 'bg-neutral-50/10 backdrop-blur text-neutral-100 border border-neutral-50/20',
+      avatarRing: 'ring-neutral-800',
+    },
+  },
+  {
+    id: 'elegant',
+    label: 'Elegant',
+    description: 'Warm cream and gold accents — editorial feel.',
+    tierRequired: 'creator',
+    palette: {
+      background: 'bg-amber-50',
+      headerText: 'text-amber-950',
+      subtleText: 'text-amber-800/70',
+      buttonFilled: 'bg-amber-900 text-amber-50 hover:bg-amber-800',
+      buttonOutlined: 'border border-amber-300 text-amber-900 hover:bg-amber-100',
+      buttonSoft: 'bg-amber-100 text-amber-900 hover:bg-amber-200',
+      buttonGlass: 'bg-white/60 backdrop-blur text-amber-900 border border-white/50',
+      avatarRing: 'ring-amber-300',
+    },
+  },
+  {
+    id: 'colourful',
+    label: 'Colourful',
+    description: 'Vivid gradient background — a playful creator look.',
+    tierRequired: 'creator',
+    palette: {
+      background: 'bg-gradient-to-br from-fuchsia-500 via-pink-500 to-amber-400',
+      headerText: 'text-white',
+      subtleText: 'text-white/80',
+      buttonFilled: 'bg-white text-fuchsia-700 hover:bg-white/90',
+      buttonOutlined: 'border border-white/60 text-white hover:bg-white/10',
+      buttonSoft: 'bg-white/20 text-white hover:bg-white/30',
+      buttonGlass: 'bg-white/20 backdrop-blur text-white border border-white/40',
+      avatarRing: 'ring-white/60',
+    },
+  },
+  {
+    id: 'creator',
+    label: 'Creator',
+    description: 'Deep purple with neon accent — studio-grade feel.',
+    tierRequired: 'creator',
+    palette: {
+      background: 'bg-gradient-to-b from-indigo-950 to-purple-950',
+      headerText: 'text-indigo-50',
+      subtleText: 'text-indigo-200/70',
+      buttonFilled: 'bg-fuchsia-500 text-white hover:bg-fuchsia-400',
+      buttonOutlined: 'border border-indigo-300/50 text-indigo-100 hover:bg-indigo-900/40',
+      buttonSoft: 'bg-indigo-900/50 text-indigo-100 hover:bg-indigo-900/70',
+      buttonGlass: 'bg-indigo-50/10 backdrop-blur text-indigo-100 border border-indigo-50/20',
+      avatarRing: 'ring-fuchsia-500/60',
+    },
+  },
+  {
+    id: 'music',
+    label: 'Music / DJ',
+    description: 'Moody black with hot magenta pulses.',
+    tierRequired: 'creator',
+    palette: {
+      background: 'bg-black',
+      headerText: 'text-white',
+      subtleText: 'text-pink-200/70',
+      buttonFilled: 'bg-pink-500 text-white hover:bg-pink-400',
+      buttonOutlined: 'border border-pink-500/60 text-pink-100 hover:bg-pink-500/10',
+      buttonSoft: 'bg-pink-500/15 text-pink-100 hover:bg-pink-500/25',
+      buttonGlass: 'bg-white/10 backdrop-blur text-white border border-white/20',
+      avatarRing: 'ring-pink-500/70',
+    },
+  },
+  {
+    id: 'business',
+    label: 'Business',
+    description: 'Navy + ivory — trusted, polished, corporate-friendly.',
+    tierRequired: 'business',
+    palette: {
+      background: 'bg-stone-50',
+      headerText: 'text-blue-950',
+      subtleText: 'text-blue-900/60',
+      buttonFilled: 'bg-blue-900 text-white hover:bg-blue-800',
+      buttonOutlined: 'border border-blue-300 text-blue-900 hover:bg-blue-50',
+      buttonSoft: 'bg-blue-100 text-blue-900 hover:bg-blue-200',
+      buttonGlass: 'bg-white/70 backdrop-blur text-blue-900 border border-white/50',
+      avatarRing: 'ring-blue-200',
+    },
+  },
+  {
+    id: 'luxury',
+    label: 'Luxury',
+    description: 'Charcoal + gold leaf — flagship brands only.',
+    tierRequired: 'pro',
+    palette: {
+      background: 'bg-zinc-900',
+      headerText: 'text-amber-200',
+      subtleText: 'text-amber-200/60',
+      buttonFilled: 'bg-amber-300 text-zinc-900 hover:bg-amber-200',
+      buttonOutlined: 'border border-amber-300/60 text-amber-200 hover:bg-amber-300/10',
+      buttonSoft: 'bg-amber-300/10 text-amber-200 hover:bg-amber-300/20',
+      buttonGlass: 'bg-amber-200/10 backdrop-blur text-amber-100 border border-amber-200/30',
+      avatarRing: 'ring-amber-300/60',
+    },
+  },
+];
+
+/** The default theme id — used whenever a stored id is unknown or locked. */
+export const DEFAULT_LINK_PAGE_THEME_ID = 'minimal';
+
+const THEMES_BY_ID: Record<string, LinkPageThemeDefinition> = Object.fromEntries(
+  LINK_PAGE_THEMES.map((t) => [t.id, t]),
+);
+
+/** Return a theme definition, falling back to the default if unknown. */
+export function getThemeDefinition(id: string): LinkPageThemeDefinition {
+  return THEMES_BY_ID[id] ?? THEMES_BY_ID[DEFAULT_LINK_PAGE_THEME_ID]!;
+}
+
+/** Return the tierRequired stored on a theme, or 'free' when unknown. */
+export function themeTier(id: string): LinkPageTier {
+  return THEMES_BY_ID[id]?.tierRequired ?? 'free';
+}
+
+/**
+ * Should the renderer honour this theme id for a viewer whose owner
+ * is at the given tier? If false, the renderer falls back to the
+ * default theme — never leaks a premium theme on a lapsed page.
+ */
+export function isThemeAllowed(id: string, ownerTier: LinkPageTier): boolean {
+  const required = themeTier(id);
+  return tierRank(ownerTier) >= tierRank(required);
+}
+
+/** Derive a Link Page tier from a capability predicate.
+ *  Ordered highest → lowest; the first matching cap wins. */
+export function tierFromCapabilities(
+  has: (cap: 'link_page_pro' | 'link_page_business' | 'link_page_creator') => boolean,
+): LinkPageTier {
+  if (has('link_page_pro')) return 'pro';
+  if (has('link_page_business')) return 'business';
+  if (has('link_page_creator')) return 'creator';
+  return 'free';
+}
+
+function tierRank(t: LinkPageTier): number {
+  switch (t) {
+    case 'free': return 0;
+    case 'creator': return 1;
+    case 'business': return 2;
+    case 'pro': return 3;
+  }
+}
+
+export function toStoredTheme(id: string): LinkPageTheme {
+  const def = getThemeDefinition(id);
+  return { id: def.id, tierRequired: def.tierRequired };
+}

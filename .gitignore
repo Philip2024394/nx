@@ -17,6 +17,9 @@ coverage
 data/store.json
 # dev-mode support-request log — append-only JSON, contains submitter emails
 data/support-requests.json
+# NEX Link Page + Live runtime JSON stores — dev persistence only
+data/link-pages.json
+data/live.json
 # Playwright
 /test-results/
 /playwright-report/
