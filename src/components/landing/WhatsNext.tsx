@@ -247,7 +247,7 @@ function WhatsNextOverlay({ owner, visitor, products, onClose }: Props & { onClo
       <div className="absolute inset-0 pointer-events-none" aria-hidden="true">
         <div
           className="absolute inset-0 bg-cover bg-center bg-no-repeat"
-          style={{ backgroundImage: "url('/whatsnext-hero.png')" }}
+          style={{ backgroundImage: "image-set(url('/whatsnext-hero.webp') type('image/webp'), url('/whatsnext-hero.png') type('image/png'))" }}
         />
         <div className="absolute inset-0 bg-gradient-to-b from-ink-900/55 via-ink-900/35 to-ink-900/80" />
       </div>

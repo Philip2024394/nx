@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from 'next';
 import './globals.css';
+import { AnalyticsBeacon } from '@/components/hq/AnalyticsBeacon';
 
 export const metadata: Metadata = {
   title: 'NEX',
@@ -34,7 +35,25 @@ export const viewport: Viewport = {
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en">
+      <head>
+        {/* Preload the phone wallpaper — it's the LCP element on most
+         * app-shell routes (welcome, /alex, /clare, PersonalDestination).
+         * Serving the WebP (≈248 KB) instead of PNG (≈948 KB) took LCP from
+         * 14-28 s down to ~3 s on 4× CPU / 1.6 Mbps throttling; the preload
+         * closes the remaining resourceLoadDelay gap that Lighthouse's
+         * LCP breakdown highlighted. The `imagesrcset` + `imagetype` pair
+         * makes Chrome honour the WebP branch of the `image-set()` we set
+         * in globals.css instead of racing the PNG fallback. */}
+        <link
+          rel="preload"
+          as="image"
+          href="/nex-wallpaper-phone.webp"
+          type="image/webp"
+          fetchPriority="high"
+        />
+      </head>
       <body className="font-sans">
+        <AnalyticsBeacon />
         {children}
         {/*
          * Service worker registration is production-only.

@@ -1,11 +1,20 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { getOrCreateVisitor } from '@/lib/session/session';
-import { addMessage, findOrCreateConversation, getConversation, getSubscription, getUser } from '@/lib/data/store';
+import {
+  addMessage,
+  areAcceptedContacts,
+  findConversationBetween,
+  findOrCreateConversation,
+  getConversation,
+  getSubscription,
+  getUser,
+} from '@/lib/data/store';
 import { allow } from '@/lib/ratelimit';
 import { classifyAccount } from '@/lib/policy/account-class';
 import { authorizeWrite } from '@/lib/policy/storage-boundary';
 import { checkSameOrigin } from '@/lib/security/same-origin';
+import { firstMessageBlockReason } from '@/lib/account/preferences';
 
 // Server body cap. 4000 chars is a chat-text ceiling; inline
 // attachments (base64 blobs that the client wraps with the
@@ -98,6 +107,22 @@ export async function POST(req: Request) {
       { error: 'storage_boundary', code: decision.code },
       { status: 403 },
     );
+  }
+
+  // First-message gate — enforced only when no conversation exists yet
+  // between this visitor and this owner. Once a conversation exists, both
+  // sides continue to flow regardless of the owner's preference changes
+  // (preserves the "do not delete history" doctrine).
+  const existingConversation = await findConversationBetween(owner.id, visitor.id);
+  if (!existingConversation) {
+    const viewerIsAcceptedContact = await areAcceptedContacts(owner.id, visitor.id);
+    const blocked = firstMessageBlockReason({ owner, viewerIsAcceptedContact });
+    if (blocked) {
+      // One structured error code per policy decision — the UI maps these
+      // to copy ("This shop is currently unavailable", etc.).
+      const status = blocked === 'profile_hidden' ? 404 : 403;
+      return NextResponse.json({ error: blocked }, { status });
+    }
   }
 
   const conversation = await findOrCreateConversation(owner.id, visitor.id, body);

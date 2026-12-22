@@ -1,0 +1,30 @@
+// Route inventory for launch-quality sweep (owner directive 2026-12-21).
+// Each route records: path, name, flavour, require (needs auth? seeded data?)
+// Flavour: 'static' | 'dynamic' | 'app-shell' (chassis-wrapped destination)
+export const ROUTES = [
+  { path: '/', name: 'landing', flavour: 'app-shell' },
+  { path: '/welcome', name: 'welcome', flavour: 'app-shell' },
+  { path: '/claim', name: 'claim', flavour: 'app-shell' },
+  { path: '/alex', name: 'destination-alex', flavour: 'app-shell', seed: 'alex' },
+  { path: '/clare', name: 'destination-clare', flavour: 'app-shell', seed: 'clare' },
+  { path: '/me', name: 'me', flavour: 'app-shell' },
+  { path: '/me/shop', name: 'me-shop', flavour: 'app-shell' },
+  { path: '/packages', name: 'packages', flavour: 'app-shell' },
+  { path: '/offers', name: 'offers', flavour: 'app-shell' },
+  { path: '/plans', name: 'plans', flavour: 'static' },
+  { path: '/how-nex-works', name: 'how-nex-works', flavour: 'static' },
+  { path: '/inbox', name: 'inbox', flavour: 'app-shell' },
+  { path: '/door-knocker', name: 'door-knocker', flavour: 'app-shell' },
+  { path: '/door-knocker/review', name: 'door-knocker-review', flavour: 'app-shell' },
+  { path: '/checkout', name: 'checkout', flavour: 'app-shell' },
+  { path: '/billing', name: 'billing', flavour: 'app-shell' },
+  { path: '/support', name: 'support', flavour: 'static' },
+  { path: '/privacy', name: 'privacy', flavour: 'static' },
+  { path: '/terms', name: 'terms', flavour: 'static' },
+  { path: '/legal/cancellation', name: 'legal-cancellation', flavour: 'static' },
+  { path: '/legal/payment-billing', name: 'legal-payment-billing', flavour: 'static' },
+  { path: '/legal/refund', name: 'legal-refund', flavour: 'static' },
+  { path: '/legal/subscription-terms', name: 'legal-subscription-terms', flavour: 'static' },
+  { path: '/dev/status-playground', name: 'dev-status-playground', flavour: 'app-shell', devOnly: true },
+  { path: '/dev/frame-mask-test', name: 'dev-frame-mask-test', flavour: 'static', devOnly: true },
+];

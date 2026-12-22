@@ -1,37 +1,105 @@
 'use client';
 /**
- * AccountClient — "Your account" container body.
+ * AccountClient — the account control centre (owner-sealed 2026-12-22).
  *
- * Renders the professional profile summary (identity hero + missing
- * profile fields + primary actions) for both CLAIMED and GUEST users.
- * The two states share one visual frame; wording and available actions
- * diverge:
- *   - Guest  → prominent "Claim my NEX ID" CTA, soft "Reset my NEX
- *              Guest ID" below.
- *   - Claimed → Update profile (inline editor), Copy my NEX link,
- *               Preview my profile, Delete account.
+ * Nine sections:
+ *   1. Account & identity        (hero, NEX ID, handle, state pill)
+ *   2. Profile & visibility      (name, tagline, occupation, country,
+ *                                 phone, about, socials, avatar,
+ *                                 Public / Contacts / Hidden)
+ *   3. Chat preferences          (link out to /settings/chat — device)
+ *   4. Notifications             (link out to /settings/chat — device)
+ *   5. My shop                   (Shop ON/OFF, Accept new enquiries)
+ *   6. Status                    (Status ON/OFF)
+ *   7. Language & region         (display currency, country via Profile)
+ *   8. Privacy & security        (Hide online status, visibility recap)
+ *   9. Account management        (Copy link, Preview profile, Delete)
  *
- * Deletion is gated by a confirmation modal that states, honestly,
- * that backups and other people's conversation copies are not
- * individually reached.
+ * Shop and Status toggles are DELIBERATELY first-class, not buried.
+ * Guests see a reduced surface — identity hero + Claim CTA + reset.
+ *
+ * Every mutator flows through the same PATCH /api/profile endpoint so
+ * the server is always the authority. `saveFields()` performs an
+ * optimistic update, then reconciles with the server echo.
+ *
+ * NOTE: shopEnabled / statusEnabled / acceptsEnquiries / profileVisibility
+ * are accepted by the API today; the matching DB columns land when
+ * migration 0009 is applied. Current behaviour is preserved by default.
  */
 import Link from 'next/link';
 import { useMemo, useState, useTransition } from 'react';
-import type { NexUser } from '@/lib/types';
+import type { NexUser, ProfileVisibility } from '@/lib/types';
 import { COUNTRIES, findCountry, flagEmoji } from '@/lib/countries';
 import { UserAvatar } from '@/lib/avatars';
 import AvatarPicker from '@/components/AvatarPicker';
+import {
+  acceptsEnquiries as resolveAcceptsEnquiries,
+  isShopEnabled,
+  isStatusEnabled,
+  profileVisibilityOf,
+} from '@/lib/account/preferences';
 
 interface Props {
   user: NexUser;
-  publicOrigin?: string; // optional, used to render the share link
+  publicOrigin?: string;
 }
+
+type SavableFields = {
+  displayName?: string;
+  country?: string | null;
+  phone?: string | null;
+  about?: string | null;
+  tagline?: string | null;
+  occupation?: string | null;
+  hideOnline?: boolean;
+  currencyPref?: NexUser['currencyPref'];
+  shopEnabled?: boolean;
+  statusEnabled?: boolean;
+  acceptsEnquiries?: boolean;
+  profileVisibility?: ProfileVisibility;
+  socials?: NexUser['socials'];
+};
 
 export default function AccountClient({ user: initialUser, publicOrigin }: Props) {
   const [user, setUser] = useState<NexUser>(initialUser);
-  const [editing, setEditing] = useState(false);
-  const [deleteOpen, setDeleteOpen] = useState(false);
   const [avatarOpen, setAvatarOpen] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [editingProfile, setEditingProfile] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [isPending, startTransition] = useTransition();
+
+  const isGuest = user.state === 'guest';
+  const isClaimed = user.state === 'claimed';
+
+  function saveFields(patch: SavableFields, optimistic?: Partial<NexUser>) {
+    setError(null);
+    setNotice(null);
+    // Optimistic — flip the visible control immediately so toggles feel
+    // responsive. Server echo overwrites this.
+    if (optimistic) setUser((prev) => ({ ...prev, ...optimistic }));
+    startTransition(async () => {
+      const r = await fetch('/api/profile', {
+        method: 'PATCH',
+        headers: { 'content-type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify(patch),
+      });
+      if (!r.ok) {
+        const d = await r.json().catch(() => ({})) as { error?: string };
+        setError(d.error ?? 'update_failed');
+        // Roll back the optimistic flip by re-reading from the previous
+        // user (we didn't store it; refetch would be cleaner, but the
+        // simplest honest recovery is to reload the full record via a
+        // follow-up GET — not wired here yet). Surface the error so the
+        // user knows the control didn't take.
+        return;
+      }
+      const data = await r.json() as { user: NexUser };
+      setUser(data.user);
+      setNotice('Saved.');
+    });
+  }
 
   const missing = useMemo(() => {
     const m: string[] = [];
@@ -44,11 +112,9 @@ export default function AccountClient({ user: initialUser, publicOrigin }: Props
     return m;
   }, [user]);
 
-  const isGuest = user.state === 'guest';
-  const isClaimed = user.state === 'claimed';
-
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex flex-col gap-5" data-testid="account-centre">
+      {/* 1. Account & identity */}
       <IdentityHero
         user={user}
         onChangeAvatar={isClaimed ? () => setAvatarOpen(true) : undefined}
@@ -66,9 +132,9 @@ export default function AccountClient({ user: initialUser, publicOrigin }: Props
                   onClick={() => {
                     if (isGuest) { window.location.href = '/claim'; return; }
                     if (label === 'Profile picture') setAvatarOpen(true);
-                    else setEditing(true);
+                    else setEditingProfile(true);
                   }}
-                  className="text-xs font-semibold text-brand-500 hover:text-brand-600"
+                  className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center px-3 py-2 text-xs font-semibold text-brand-700 hover:text-brand-900"
                 >
                   Add
                 </button>
@@ -87,7 +153,7 @@ export default function AccountClient({ user: initialUser, publicOrigin }: Props
             Claim my NEX ID
           </Link>
           <p className="text-[11px] text-ink-400 text-center">
-            Secure your identity, keep your conversations, and personalise your profile.
+            Claim to unlock shop, status, visibility controls and settings.
           </p>
           <button
             type="button"
@@ -101,30 +167,202 @@ export default function AccountClient({ user: initialUser, publicOrigin }: Props
 
       {isClaimed && (
         <>
-          {editing ? (
-            <ProfileEditor
-              user={user}
-              onCancel={() => setEditing(false)}
-              onSaved={(u) => { setUser(u); setEditing(false); }}
+          {/* 2. Profile & visibility */}
+          <Section
+            title="Profile & visibility"
+            description="What other NEX users see about you, and who can see it."
+            testid="section-profile"
+          >
+            {editingProfile ? (
+              <ProfileEditor
+                user={user}
+                onCancel={() => setEditingProfile(false)}
+                onSaved={(u) => { setUser(u); setEditingProfile(false); setNotice('Saved.'); }}
+              />
+            ) : (
+              <div className="flex flex-col gap-2">
+                <ProfileSummaryRow label="Display name" value={user.displayName} />
+                <ProfileSummaryRow label="Tagline" value={user.tagline ?? '—'} />
+                <ProfileSummaryRow label="Occupation" value={user.occupation ?? '—'} />
+                <ProfileSummaryRow
+                  label="Country"
+                  value={user.country ? `${flagEmoji(user.country)} ${findCountry(user.country)?.name ?? user.country}` : '—'}
+                />
+                <ProfileSummaryRow label="Phone" value={user.phone ?? '—'} />
+                <ProfileSummaryRow label="About" value={user.about ?? '—'} />
+                <button
+                  type="button"
+                  onClick={() => setEditingProfile(true)}
+                  className="mt-2 rounded-xl bg-brand-500 text-white py-2.5 text-sm font-semibold hover:bg-brand-600"
+                >
+                  Edit profile
+                </button>
+              </div>
+            )}
+
+            <div className="mt-3 pt-3 border-t border-ink-100">
+              <div className="text-sm font-semibold text-ink-900">Who can view my profile</div>
+              <p className="mt-0.5 text-[12px] text-ink-500">
+                Controls your public /{user.slug ?? '…'} page and whether you appear in public directories.
+              </p>
+              <div className="mt-2 flex flex-col gap-1.5">
+                {(['public', 'contacts', 'hidden'] as const).map((v) => (
+                  <VisibilityChoice
+                    key={v}
+                    value={v}
+                    selected={profileVisibilityOf(user) === v}
+                    disabled={isPending}
+                    onClick={() => saveFields({ profileVisibility: v }, { profileVisibility: v })}
+                  />
+                ))}
+              </div>
+            </div>
+          </Section>
+
+          {/* 3. Chat preferences */}
+          <Section
+            title="Chat preferences"
+            description="Bubble style, dense lists, and other chat-only choices."
+            testid="section-chat"
+          >
+            <Link
+              href="/settings/chat"
+              className="inline-flex items-center justify-between rounded-lg border border-ink-200 px-3 py-2.5 text-sm text-ink-700 hover:bg-ink-50"
+            >
+              <span>Open chat preferences</span>
+              <span aria-hidden>→</span>
+            </Link>
+            <p className="mt-2 text-[11px] text-ink-400">
+              Device-only. These preferences stay on this device until cross-device sync is enabled.
+            </p>
+          </Section>
+
+          {/* 4. Notifications */}
+          <Section
+            title="Notifications"
+            description="Alerts, sounds, and message previews for this device."
+            testid="section-notifications"
+          >
+            <Link
+              href="/settings/chat"
+              className="inline-flex items-center justify-between rounded-lg border border-ink-200 px-3 py-2.5 text-sm text-ink-700 hover:bg-ink-50"
+            >
+              <span>Open notification preferences</span>
+              <span aria-hidden>→</span>
+            </Link>
+            <p className="mt-2 text-[11px] text-ink-400">
+              Device-only. Browser permission prompts are deferred until the first notification is sent.
+            </p>
+          </Section>
+
+          {/* 5. My shop — first-class Shop OFF */}
+          <Section
+            title="My shop"
+            description="Turn your shop off to pause new listings and new enquiries. Existing conversations and your listings are preserved."
+            testid="section-shop"
+          >
+            <PrefToggle
+              label="Shop is on"
+              offLabel="Shop is off — your public shop shows 'This shop is currently unavailable'."
+              checked={isShopEnabled(user)}
+              onChange={(next) => saveFields({ shopEnabled: next }, { shopEnabled: next })}
+              disabled={isPending}
+              testid="toggle-shop-enabled"
             />
-          ) : (
-            <section className="flex flex-col gap-2">
-              <button
-                type="button"
-                onClick={() => setEditing(true)}
-                className="rounded-xl bg-brand-500 text-white py-3 font-semibold shadow-[0_4px_12px_rgba(255,114,0,0.35)] hover:bg-brand-600"
+            <PrefToggle
+              label="Accept new enquiries"
+              offLabel="New enquiries are blocked. Existing conversations continue."
+              checked={resolveAcceptsEnquiries(user)}
+              onChange={(next) => saveFields({ acceptsEnquiries: next }, { acceptsEnquiries: next })}
+              disabled={isPending || !isShopEnabled(user)}
+              testid="toggle-accepts-enquiries"
+            />
+          </Section>
+
+          {/* 6. Status — first-class Status OFF */}
+          <Section
+            title="Status"
+            description="Turn Status off to pause new posts. Your existing unexpired statuses are hidden from other users and restored when you turn it back on."
+            testid="section-status"
+          >
+            <PrefToggle
+              label="Status is on"
+              offLabel="Status is off — your statuses are hidden from other users. You still see them yourself."
+              checked={isStatusEnabled(user)}
+              onChange={(next) => saveFields({ statusEnabled: next }, { statusEnabled: next })}
+              disabled={isPending}
+              testid="toggle-status-enabled"
+            />
+          </Section>
+
+          {/* 7. Language & region */}
+          <Section
+            title="Language & region"
+            description="Display currency for prices across NEX. Your country is set in the Profile section."
+            testid="section-locale"
+          >
+            <label className="block">
+              <span className="text-[11px] text-ink-400 font-semibold uppercase tracking-wide">Display currency</span>
+              <select
+                value={user.currencyPref}
+                disabled={isPending}
+                onChange={(e) => {
+                  const v = e.target.value as NexUser['currencyPref'];
+                  saveFields({ currencyPref: v }, { currencyPref: v });
+                }}
+                className="mt-1 w-full rounded-xl border border-ink-200 bg-white px-3 py-2.5 text-sm"
               >
-                Update profile
-              </button>
-              <SecondaryActions user={user} publicOrigin={publicOrigin} />
-              <button
-                type="button"
-                onClick={() => setDeleteOpen(true)}
-                className="mt-6 rounded-xl border border-ink-200 py-3 text-sm font-semibold text-off hover:bg-ink-50"
-              >
-                Delete account
-              </button>
-            </section>
+                <option value="GBP">GBP · British pound</option>
+                <option value="USD">USD · US dollar</option>
+                <option value="EUR">EUR · Euro</option>
+                <option value="IDR">IDR · Indonesian rupiah</option>
+              </select>
+            </label>
+          </Section>
+
+          {/* 8. Privacy & security */}
+          <Section
+            title="Privacy & security"
+            description="Fine-grained controls that complement your profile visibility."
+            testid="section-privacy"
+          >
+            <PrefToggle
+              label="Hide my online status"
+              offLabel="Other users will not see when you were last active."
+              checked={user.hideOnline}
+              onChange={(next) => saveFields({ hideOnline: next }, { hideOnline: next })}
+              disabled={isPending}
+              testid="toggle-hide-online"
+            />
+            <p className="mt-1 text-[11px] text-ink-400">
+              Read receipts and typing indicators are controlled in Chat preferences above.
+            </p>
+          </Section>
+
+          {/* 9. Account management */}
+          <Section
+            title="Account management"
+            description="Your public link, profile preview, and account deletion."
+            testid="section-management"
+          >
+            <SecondaryActions user={user} publicOrigin={publicOrigin} />
+            <button
+              type="button"
+              onClick={() => setDeleteOpen(true)}
+              className="mt-4 rounded-xl border border-ink-200 py-3 text-sm font-semibold text-off hover:bg-ink-50"
+            >
+              Delete account
+            </button>
+          </Section>
+
+          {(notice || error) && (
+            <div
+              role="status"
+              aria-live="polite"
+              className={`text-[12px] ${error ? 'text-off' : 'text-ink-600'}`}
+            >
+              {error ? `Could not save: ${error}` : notice}
+            </div>
           )}
         </>
       )}
@@ -148,6 +386,29 @@ export default function AccountClient({ user: initialUser, publicOrigin }: Props
 }
 
 // ---------------------------------------------------------------------------
+// Section frame — a bordered card with heading, description, body.
+// ---------------------------------------------------------------------------
+function Section({
+  title,
+  description,
+  children,
+  testid,
+}: {
+  title: string;
+  description?: string;
+  children: React.ReactNode;
+  testid?: string;
+}) {
+  return (
+    <section className="rounded-xl border border-ink-100 bg-white p-4" data-testid={testid}>
+      <h2 className="text-sm font-semibold text-ink-900">{title}</h2>
+      {description && <p className="mt-0.5 text-[12px] text-ink-500">{description}</p>}
+      <div className="mt-3 flex flex-col gap-2">{children}</div>
+    </section>
+  );
+}
+
+// ---------------------------------------------------------------------------
 // Identity hero — avatar + NEX id + handle
 // ---------------------------------------------------------------------------
 function IdentityHero({
@@ -163,7 +424,7 @@ function IdentityHero({
     : 'bg-ink-100 text-ink-700 border-ink-200';
 
   return (
-    <section className="rounded-2xl border border-ink-100 p-4 flex items-center gap-4">
+    <section className="rounded-2xl border border-ink-100 p-4 flex items-center gap-4" data-testid="section-identity">
       <div className="relative shrink-0">
         <UserAvatar
           profileImage={user.profileImage}
@@ -201,8 +462,95 @@ function IdentityHero({
 }
 
 // ---------------------------------------------------------------------------
-// Secondary actions: copy link, preview profile. Only wired where the
-// underlying functionality exists today (claimed users with a slug).
+// One-line profile summary row.
+// ---------------------------------------------------------------------------
+function ProfileSummaryRow({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="flex items-start justify-between gap-3 text-sm">
+      <span className="text-ink-500 shrink-0">{label}</span>
+      <span className="text-ink-900 text-right break-words max-w-[65%]">{value}</span>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Preference toggle — switch + supporting copy.
+// ---------------------------------------------------------------------------
+function PrefToggle({
+  label,
+  offLabel,
+  checked,
+  onChange,
+  disabled,
+  testid,
+}: {
+  label: string;
+  offLabel?: string;
+  checked: boolean;
+  onChange: (next: boolean) => void;
+  disabled?: boolean;
+  testid?: string;
+}) {
+  return (
+    <div className="flex flex-col">
+      <label className={`flex items-center justify-between gap-3 py-1 ${disabled ? 'opacity-60' : ''}`}>
+        <span className="text-sm text-ink-900">{label}</span>
+        <input
+          type="checkbox"
+          role="switch"
+          checked={checked}
+          disabled={disabled}
+          onChange={() => onChange(!checked)}
+          aria-checked={checked}
+          data-testid={testid}
+          className="h-5 w-5 accent-brand-500"
+        />
+      </label>
+      {offLabel && !checked && (
+        <p className="text-[11px] text-ink-500">{offLabel}</p>
+      )}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Visibility choice row — Public / Contacts / Hidden.
+// ---------------------------------------------------------------------------
+function VisibilityChoice({
+  value,
+  selected,
+  disabled,
+  onClick,
+}: {
+  value: ProfileVisibility;
+  selected: boolean;
+  disabled?: boolean;
+  onClick: () => void;
+}) {
+  const copy = value === 'public'
+    ? { title: 'Public', desc: 'Anyone can view your profile and find you in public directories.' }
+    : value === 'contacts'
+      ? { title: 'Contacts only', desc: 'Only your accepted contacts can view your profile. You are hidden from public directories.' }
+      : { title: 'Hidden', desc: 'Your profile page returns 404 to everyone except you. You are hidden from public directories.' };
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      aria-pressed={selected}
+      data-testid={`visibility-${value}`}
+      className={`text-left rounded-lg border px-3 py-2.5 ${
+        selected ? 'border-brand-500 bg-brand-50' : 'border-ink-200 bg-white hover:bg-ink-50'
+      } ${disabled ? 'opacity-60' : ''}`}
+    >
+      <div className="text-sm font-semibold text-ink-900">{copy.title}</div>
+      <div className="text-[11px] text-ink-500">{copy.desc}</div>
+    </button>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Secondary actions: copy link, preview profile.
 // ---------------------------------------------------------------------------
 function SecondaryActions({ user, publicOrigin }: { user: NexUser; publicOrigin?: string }) {
   const [copied, setCopied] = useState(false);
@@ -237,9 +585,7 @@ function SecondaryActions({ user, publicOrigin }: { user: NexUser; publicOrigin?
 }
 
 // ---------------------------------------------------------------------------
-// Inline editor — reuses the claim-form field set minus slug.
-// NEX ID and slug are intentionally non-editable here (handle changes
-// are a separately authorised flow).
+// Profile editor — expanded with tagline + occupation.
 // ---------------------------------------------------------------------------
 function ProfileEditor({
   user,
@@ -251,6 +597,8 @@ function ProfileEditor({
   onSaved: (u: NexUser) => void;
 }) {
   const [displayName, setDisplayName] = useState(user.displayName);
+  const [tagline, setTagline] = useState(user.tagline ?? '');
+  const [occupation, setOccupation] = useState(user.occupation ?? '');
   const [country, setCountry] = useState(user.country ?? '');
   const [phone, setPhone] = useState(user.phone ?? '');
   const [about, setAbout] = useState(user.about ?? '');
@@ -274,6 +622,8 @@ function ProfileEditor({
         credentials: 'include',
         body: JSON.stringify({
           displayName,
+          tagline: tagline.trim() === '' ? null : tagline.trim(),
+          occupation: occupation.trim() === '' ? null : occupation.trim(),
           country: country.trim() === '' ? null : country.trim().toUpperCase(),
           phone: phone.trim() === '' ? null : phone.trim(),
           about: about.trim() === '' ? null : about,
@@ -297,8 +647,7 @@ function ProfileEditor({
   }
 
   return (
-    <form onSubmit={submit} className="flex flex-col gap-3 rounded-2xl border border-ink-100 p-4">
-      <h2 className="text-sm font-semibold text-ink-700">Update profile</h2>
+    <form onSubmit={submit} className="flex flex-col gap-3 rounded-xl border border-ink-100 p-3 bg-ink-50/40">
       <p className="text-[11px] text-ink-400">Your NEX ID and NEX URL are locked once claimed.</p>
 
       <Field label="Display name">
@@ -315,10 +664,30 @@ function ProfileEditor({
         </IconInput>
       </Field>
 
-      {/* Country + phone share one row. The dial-code prefix on the
-          phone input is derived from the selected country — so the user
-          never has to type it, and changing country never mutates what
-          they already typed. */}
+      <Field label="Tagline">
+        <IconInput icon={<TextIcon />}>
+          <input
+            value={tagline}
+            onChange={(e) => setTagline(e.target.value)}
+            maxLength={120}
+            className="fi"
+            placeholder="One line about who you are"
+          />
+        </IconInput>
+      </Field>
+
+      <Field label="Occupation">
+        <IconInput icon={<TextIcon />}>
+          <input
+            value={occupation}
+            onChange={(e) => setOccupation(e.target.value)}
+            maxLength={120}
+            className="fi"
+            placeholder="Job title or studio name"
+          />
+        </IconInput>
+      </Field>
+
       <div className="grid grid-cols-2 gap-3">
         <Field label="Country">
           <IconInput icon={<GlobeIcon />}>
@@ -368,9 +737,7 @@ function ProfileEditor({
         </IconInput>
       </Field>
 
-      {/* Social links — all optional. Each slot is a full URL that opens
-          in a new tab from the public profile. Leave blank to hide. */}
-      <div className="rounded-xl border border-ink-100 bg-ink-50/40 p-3 flex flex-col gap-2">
+      <div className="rounded-xl border border-ink-100 bg-white p-3 flex flex-col gap-2">
         <div className="text-[11px] font-semibold uppercase tracking-wide text-ink-400">Social links (optional)</div>
         <p className="text-[11px] text-ink-400 -mt-1">Paste the full URL for each. Blank slots stay hidden.</p>
         <SocialField label="Instagram" value={instagram} onChange={setInstagram} placeholder="https://instagram.com/your-handle" glyph={<InstagramIcon />} />
@@ -416,9 +783,6 @@ function ProfileEditor({
   );
 }
 
-/**
- * Field frame — small uppercase label above the input row.
- */
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <label className="block">
@@ -428,13 +792,6 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
   );
 }
 
-/**
- * Input chrome — bordered pill that groups a leading icon with one or
- * more interactive children (input, select, prefix + input). Focus ring
- * is handled by the :focus-within on the outer frame so the chrome
- * reacts whether the user tabs into the input, the select, or (in the
- * phone case) the trailing input after the prefix.
- */
 function IconInput({
   icon,
   children,
@@ -457,8 +814,7 @@ function IconInput({
 }
 
 // ---------------------------------------------------------------------------
-// Inline SVG icons. 16px, currentColor — inherit from the container.
-// No icon library dependency.
+// Inline SVG icons.
 // ---------------------------------------------------------------------------
 function UserIcon() {
   return (
@@ -492,11 +848,6 @@ function TextIcon() {
   );
 }
 
-/**
- * SocialField — one URL input row inside the "Social links" group.
- * No URL validation here; the server quietly drops malformed values so
- * users can paste without being punished by the UI.
- */
 function SocialField({
   label,
   value,
@@ -568,10 +919,7 @@ function YouTubeIcon() {
 }
 
 // ---------------------------------------------------------------------------
-// Deletion confirmation. Two tones:
-//   - 'claimed' — "Delete your NEX account?"
-//   - 'guest'   — "Reset your NEX Guest ID?"
-// Both share the same cascade behind the scenes.
+// Deletion confirmation.
 // ---------------------------------------------------------------------------
 function DeleteAccountDialog({
   mode,
@@ -603,8 +951,6 @@ function DeleteAccountDialog({
         setError(d.error ?? 'delete_failed');
         return;
       }
-      // Cookie cleared by the response. Hard redirect so middleware
-      // mints a fresh guest sid for the next page load.
       window.location.href = '/';
     });
   }

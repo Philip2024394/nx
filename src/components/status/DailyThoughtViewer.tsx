@@ -48,24 +48,9 @@ import {
   markDailyThoughtOpened,
   toggleDailyThoughtReaction,
 } from '@/lib/daily-thought/client';
-import type { StatusFeedGroup } from '@/lib/status/client';
-import Avatar from '@/components/Avatar';
 
 type Props = {
   initial: DailyThoughtPayload;
-  /**
-   * Stage 1 inline profile strip (owner-approved 2026-12-21). When
-   * provided, a compact horizontal avatar row renders at the top of
-   * the viewer so the user can still see and switch to other profiles
-   * without closing Daily Thought. Tapping an avatar calls
-   * `onOpenGroup` (parent decides whether to close this overlay before
-   * opening the group viewer).
-   *
-   * Optional so existing demo/dev mounts that don't have a feed in
-   * scope keep working unchanged.
-   */
-  profileStripGroups?: StatusFeedGroup[];
-  onOpenGroup?: (g: StatusFeedGroup) => void;
   onClose: () => void;
   /**
    * When true, the viewer positions itself with `absolute inset-0` so
@@ -100,8 +85,6 @@ const SHARE_URL = 'https://asknexapp.com';
 
 export default function DailyThoughtViewer({
   initial,
-  profileStripGroups,
-  onOpenGroup,
   onClose,
   preview = true,
   onOpenedChanged,
@@ -275,6 +258,14 @@ export default function DailyThoughtViewer({
         // Warm NEX-identity background — deep navy base with a soft
         // orange glow in the upper third, evoking dawn. Pure CSS; no
         // image asset dependency.
+        //
+        // Owner-reported 2026-12-22: the Daily Thought card was still
+        // showing the StatusStrip avatars behind it because the radial
+        // gradient has transparent alpha at the top (0.35 / 0.15), which
+        // let the underlying strip bleed through. Add a solid navy
+        // backgroundColor so the overlay is fully opaque at every point;
+        // the gradient composites on top for the dawn glow.
+        backgroundColor: '#0A1526',
         backgroundImage:
           'radial-gradient(ellipse at 50% 20%, rgba(255,138,46,0.35) 0%, rgba(255,114,0,0.15) 30%, rgba(10,21,38,0.98) 70%, #0A1526 100%)',
       }}
@@ -308,105 +299,6 @@ export default function DailyThoughtViewer({
           running={entered && autoAdvanceMs > 0}
         />
       </div>
-
-      {/* Inline profile strip — Stage 1 (owner-approved 2026-12-21).
-          Keeps the other profiles visible so the viewer can switch
-          without closing the Daily Thought. Only renders when the
-          parent supplies the feed; demo/dev mounts without a feed
-          simply skip it. Horizontal scroll, compact 44px avatars,
-          brand-ring on unread groups. Tap routes through
-          `onOpenGroup` which the parent handles (typically closes
-          the viewer and opens the status group). */}
-      {profileStripGroups && profileStripGroups.length > 0 && (
-        <div
-          className="px-3 pb-2"
-          role="group"
-          aria-label="Other statuses"
-        >
-          <div
-            className="flex items-center gap-2 overflow-x-auto no-scrollbar"
-            style={{ scrollbarWidth: 'none' }}
-          >
-            {profileStripGroups.map((g) => (
-              <div
-                key={g.owner.id}
-                className="flex flex-col items-center gap-1 shrink-0"
-              >
-                <span className="relative">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      markInteracted();
-                      onOpenGroup?.(g);
-                    }}
-                    className="focus:outline-none"
-                    aria-label={
-                      g.isSelf && g.statuses.length === 0
-                        ? 'Add your status'
-                        : `Open ${g.owner.displayName || g.owner.nexId}'s status`
-                    }
-                  >
-                    <span
-                      className={
-                        'block rounded-full p-[2px] ' +
-                        (g.unread
-                          ? 'bg-gradient-to-br from-brand-500 to-brand-400'
-                          : 'bg-white/20')
-                      }
-                    >
-                      <span className="block rounded-full bg-black/40 p-[2px]">
-                        <Avatar
-                          src={g.owner.profileImage ?? null}
-                          name={g.owner.displayName || g.owner.nexId}
-                          size={40}
-                        />
-                      </span>
-                    </span>
-                  </button>
-                  {/* Owner-reported 2026-12-21: with the daily card open,
-                      the main StatusActionFooter + button is hidden so
-                      the user had no visible way to enter the editor.
-                      The self tile is the editor menu entry — mirror
-                      StatusStrip.SelfTile and overlay a + badge so the
-                      affordance is present on this strip too. The badge
-                      shares the self tile's onOpenGroup path; for the
-                      self group with no statuses, the parent already
-                      routes that to opening the creator. */}
-                  {g.isSelf && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        markInteracted();
-                        onOpenGroup?.(g);
-                      }}
-                      aria-label="Add status"
-                      style={{ touchAction: 'manipulation' }}
-                      className="absolute -bottom-1 -right-1 w-[18px] h-[18px] grid place-items-center rounded-full bg-brand-500 text-white ring-2 ring-white hover:bg-brand-600 transition before:absolute before:-inset-3 before:content-[''] before:rounded-full"
-                    >
-                      <svg
-                        width="10"
-                        height="10"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="3"
-                        strokeLinecap="round"
-                        aria-hidden="true"
-                      >
-                        <line x1="12" y1="5" x2="12" y2="19" />
-                        <line x1="5" y1="12" x2="19" y2="12" />
-                      </svg>
-                    </button>
-                  )}
-                </span>
-                <span className="max-w-[56px] truncate text-[10px] text-white/80">
-                  {g.isSelf ? 'You' : (g.owner.displayName || g.owner.nexId)}
-                </span>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
 
       {/* Thought card — Vintage NEX Wisdom Compass Card as the visual
           anchor, with the day's thought composited on top. 9:16 aspect

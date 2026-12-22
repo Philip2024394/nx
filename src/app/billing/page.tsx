@@ -14,7 +14,7 @@ export default function BillingPage() {
       <div className="mx-auto max-w-2xl">
         <div className="flex items-baseline justify-between">
           <h1 className="text-2xl font-bold text-ink-900">Billing</h1>
-          <Link href="/checkout" className="text-sm text-brand-600 hover:underline">
+          <Link href="/checkout" className="text-sm text-brand-700 hover:underline">
             Browse packages →
           </Link>
         </div>

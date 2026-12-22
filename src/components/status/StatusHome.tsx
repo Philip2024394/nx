@@ -341,28 +341,11 @@ export default function StatusHome({ onOpenContact, onPlayGroup, onInnerOverlayC
             <StatusActionFooter selfGroup={null} onAddClick={() => setCreatorOpen(true)} />
           )}
           {dailyThoughtOpen && dailyThought && (
-            // Owner-reported 2026-12-21: with the card open, the other
-            // profiles were hidden. The error branch and the live-feed
-            // branch already pass `profileStripGroups`; the loading
-            // branch was missing it, so a viewer opened during the
-            // initial-fetch window rendered the thought card without
-            // the inline strip. Mirror the error branch's wiring so
-            // the same demo rows stay visible — including the
-            // `onOpenGroup` tap path that closes the daily thought
-            // and opens the tapped group.
+            // Owner directive 2026-12-22: no inline profile avatars
+            // while the daily card is open — the viewer stands alone.
             <DailyThoughtViewer
               initial={dailyThought}
               preview={preview}
-              profileStripGroups={[selfPlaceholder, ...DEMO_FEED_GROUPS]}
-              onOpenGroup={(g) => {
-                setDailyThoughtOpen(false);
-                if (g.statuses.length > 0) {
-                  if (onPlayGroup) onPlayGroup(g);
-                  else setOpenGroup(g);
-                } else if (g.isSelf) {
-                  setCreatorOpen(true);
-                }
-              }}
               onClose={() => setDailyThoughtOpen(false)}
               onOpenedChanged={handleDailyThoughtOpenedChanged}
             />
@@ -435,16 +418,6 @@ export default function StatusHome({ onOpenContact, onPlayGroup, onInnerOverlayC
           <DailyThoughtViewer
             initial={dailyThought}
             preview={preview}
-            profileStripGroups={[selfPlaceholder, ...DEMO_FEED_GROUPS]}
-            onOpenGroup={(g) => {
-              setDailyThoughtOpen(false);
-              if (g.statuses.length > 0) {
-                if (onPlayGroup) onPlayGroup(g);
-                else setOpenGroup(g);
-              } else if (g.isSelf) {
-                setCreatorOpen(true);
-              }
-            }}
             onClose={() => setDailyThoughtOpen(false)}
             onOpenedChanged={handleDailyThoughtOpenedChanged}
           />
@@ -533,18 +506,6 @@ export default function StatusHome({ onOpenContact, onPlayGroup, onInnerOverlayC
         <DailyThoughtViewer
           initial={dailyThought}
           preview={preview}
-          profileStripGroups={stripGroups}
-          onOpenGroup={(g) => {
-            // Close the daily thought first so the status viewer isn't
-            // obscured, then route through the existing open path.
-            setDailyThoughtOpen(false);
-            if (g.statuses.length > 0) {
-              if (onPlayGroup) onPlayGroup(g);
-              else setOpenGroup(g);
-            } else if (g.isSelf) {
-              setCreatorOpen(true);
-            }
-          }}
           onClose={() => setDailyThoughtOpen(false)}
           onOpenedChanged={handleDailyThoughtOpenedChanged}
         />

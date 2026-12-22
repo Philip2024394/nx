@@ -8,7 +8,66 @@
  */
 import { createHash } from 'node:crypto';
 
-export type Severity = 'info' | 'warn' | 'error' | 'fatal';
+export type Severity = 'info' | 'warn' | 'error' | 'fatal' | 'critical' | 'security';
+
+/** Severities that trigger the alert webhook. Owner 2026-12-22. */
+export const ALERT_SEVERITIES: ReadonlySet<Severity> = new Set([
+  'fatal',
+  'critical',
+  'security',
+]);
+
+/** Allowed error-code namespaces that may bypass severity gating and
+ *  always alert. Example: a 'security_*' coded 'error' should still
+ *  reach the on-call channel. */
+export const ALWAYS_ALERT_CODE_PREFIXES: readonly string[] = [
+  'security_',
+  'auth_breach_',
+  'payment_entitlement_mismatch_',
+  'data_loss_',
+];
+
+export function shouldAlert(
+  severity: Severity,
+  errorCode: string | null | undefined,
+): boolean {
+  if (ALERT_SEVERITIES.has(severity)) return true;
+  if (!errorCode) return false;
+  return ALWAYS_ALERT_CODE_PREFIXES.some((p) => errorCode.startsWith(p));
+}
+
+/** Build the exact payload sent to the webhook. Redacted + capped. */
+export interface AlertPayload {
+  source: 'nex-hq-error-log';
+  correlation_id: string;
+  route: string | null;
+  error_code: string | null;
+  message: string;
+  severity: Severity;
+  occurred_at: string;
+}
+
+export function buildAlertPayload(row: {
+  correlation_id: string;
+  route?: string | null;
+  error_code?: string | null;
+  error_message?: string | null;
+  severity: Severity;
+}): AlertPayload {
+  // The message has already been redacted by logError; re-run the
+  // string-level redactor to catch anything that slipped past (defence
+  // in depth), and cap at 200 chars for alert channels.
+  const msg = redactString((row.error_message ?? '').toString()).slice(0, 200);
+  return {
+    source: 'nex-hq-error-log',
+    correlation_id: row.correlation_id,
+    route: row.route ?? null,
+    error_code: row.error_code ?? null,
+    message: msg || 'unknown_error',
+    severity: row.severity,
+    occurred_at: new Date().toISOString(),
+  };
+}
 
 // ---------------------------------------------------------------------
 // Correlation id

@@ -21,17 +21,27 @@
  */
 import type { ReactNode } from 'react';
 
+// `ariaLabel` is still accepted for backwards compatibility — callers
+// already pass it — but it is no longer rendered on the DOM. Reason:
+// painting `role="group" aria-label=…` on the chassis div made axe's
+// `region` rule flag the PhoneFrame as a labelled container whose
+// non-landmark descendants (NexWelcome / HowNexWorks wrapper divs
+// between the chassis and their inner <main>) are not contained by a
+// landmark — even though all textual content IS inside the inner
+// landmarks. Switching to role="region" (a landmark) made the
+// embedded <main>/<header>/<footer> non-top-level, so that path fails
+// too. Dropping the ARIA entirely makes the chassis a purely
+// decorative visual device, which is correct — the device chrome is
+// not an announceable region, the content inside IS the page.
 export default function PhoneFrame({
   children,
-  ariaLabel,
+  ariaLabel: _ariaLabel,
 }: {
   children: ReactNode;
   ariaLabel?: string;
 }) {
   return (
     <div
-      role={ariaLabel ? 'group' : undefined}
-      aria-label={ariaLabel}
       className="relative mx-auto w-full sm:w-[380px] sm:my-10 sm:rounded-[2.4rem] sm:bg-ink-900 sm:p-[7px] sm:shadow-[0_30px_80px_-20px_rgba(10,11,16,0.45),0_12px_32px_-12px_rgba(255,114,0,0.15)]"
     >
       {/* iPhone side buttons — device chrome, not NEX chrome. Hidden

@@ -175,6 +175,7 @@ function StarRow({ rating }: { rating: 1 | 2 | 3 | 4 | 5 }) {
   return (
     <div
       className="mt-2 flex items-center gap-0.5"
+      role="img"
       aria-label={`${rating} out of 5 stars`}
     >
       {[1, 2, 3, 4, 5].map((n) => {

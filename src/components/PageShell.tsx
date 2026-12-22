@@ -33,13 +33,16 @@ export default function PageShell({ title, subtitle, rightSlot, children, hideHo
       <div className="max-w-md mx-auto bg-white/60 backdrop-blur-sm">
         <header className="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-ink-100 px-5 py-3">
           <div className="flex items-center justify-between gap-3">
-            <Link href="/" className="flex items-center gap-3 group" aria-label="NEX home">
+            <Link href="/" className="flex items-center gap-3 group">
               <span className="w-9 h-9 rounded-xl bg-brand-500 text-white grid place-items-center text-lg font-black shadow-[0_4px_12px_rgba(255,114,0,0.35)] transition group-hover:bg-brand-600">
                 N
               </span>
               <span className="flex flex-col leading-tight">
                 <span className="text-sm font-black tracking-wide text-ink-700">NEX</span>
-                <span className="text-[11px] font-semibold uppercase tracking-wide text-ink-400">{title}</span>
+                {/* Promote the page-title span to h1 so the sticky header
+                    doubles as the document's primary heading. Visual
+                    styling unchanged. */}
+                <h1 className="text-[11px] font-semibold uppercase tracking-wide text-ink-400 m-0">{title}</h1>
               </span>
             </Link>
             <div className="flex items-center gap-3">

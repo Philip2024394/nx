@@ -24,6 +24,7 @@ import { classifyAccount } from '@/lib/policy/account-class';
 import { calculatePromoPrice, isDiscountPct, isPromoActive } from '@/lib/promo/pricing';
 import { interleaveByShop, softCategory } from '@/lib/promo/carousel-ordering';
 import { formatPrice } from '@/lib/plans';
+import { isShopEnabled, profileVisibilityOf } from '@/lib/account/preferences';
 import type { Product } from '@/lib/types';
 
 export const dynamic = 'force-dynamic';
@@ -48,6 +49,7 @@ async function loadOffers(): Promise<OfferEntry[]> {
 
   const paidByShop = new Map<string, boolean>();
   const shopNames = new Map<string, string>();
+  const discoverableByShop = new Map<string, boolean>();
 
   async function isPaidShop(shopUserId: string): Promise<boolean> {
     const cached = paidByShop.get(shopUserId);
@@ -65,6 +67,20 @@ async function loadOffers(): Promise<OfferEntry[]> {
     shopNames.set(shopUserId, name);
     return name;
   }
+  // Public-directory discoverability (owner-sealed 2026-12-22):
+  //   Shop OFF           → not discoverable
+  //   profileVisibility  → 'public' required (contacts/hidden hidden)
+  // Offers is an anonymous directory surface, so "contacts-only"
+  // profiles cannot appear here — we have no visitor identity to
+  // check against.
+  async function isDiscoverable(shopUserId: string): Promise<boolean> {
+    const cached = discoverableByShop.get(shopUserId);
+    if (cached !== undefined) return cached;
+    const u = await getUser(shopUserId);
+    const ok = !!u && isShopEnabled(u) && profileVisibilityOf(u) === 'public';
+    discoverableByShop.set(shopUserId, ok);
+    return ok;
+  }
 
   const eligible: OfferEntry[] = [];
   for (const p of candidates) {
@@ -74,6 +90,7 @@ async function loadOffers(): Promise<OfferEntry[]> {
     if (!isDiscountPct(pct) || pct === 0) continue;
     if (!isPromoActive(p, now)) continue;
     if (!(await isPaidShop(p.shopUserId))) continue;
+    if (!(await isDiscoverable(p.shopUserId))) continue;
 
     const breakdown = calculatePromoPrice(p.priceMinor, pct);
     eligible.push({

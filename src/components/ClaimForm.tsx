@@ -173,7 +173,7 @@ export default function ClaimForm({ termsVersion, privacyVersion, returnTo, onCl
         We keep your existing NEX Guest ID as your lineage. All your conversations remain yours.
         If you clear your browser data before claiming, we may not be able to recover your identity.
       </p>
-      <style>{`.input{border:1px solid #C7CAD3;border-radius:.75rem;padding:.5rem .75rem;font-size:.95rem;outline:none;background:#fff}
+      <style>{`.input{border:1px solid #C7CAD3;border-radius:.75rem;padding:.75rem;font-size:.95rem;outline:none;background:#fff;min-height:44px}
       .input:focus{border-color:#4F46E5}`}</style>
     </form>
   );

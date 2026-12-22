@@ -24,11 +24,7 @@
  * cleanly separated.
  */
 import Link from 'next/link';
-import {
-  DOOR_KNOCKER_IS_AVAILABLE_FOR_PURCHASE,
-  formatDoorKnockerPrice,
-  listDoorKnockerPackages,
-} from '@/lib/door-knocker/pricing';
+import { listDoorKnockerPackages } from '@/lib/door-knocker/pricing';
 import ReviewCarousel from '@/components/door-knocker/ReviewCarousel';
 import LandingNav from '@/components/landing/LandingNav';
 import LandingFooter from '@/components/landing/LandingFooter';
@@ -111,104 +107,41 @@ export default async function DoorKnockerPackagesPage() {
           </p>
         </header>
 
-        {/* ── Three tall tinted-black containers ─────────────── */}
-        <section className="mt-10 flex flex-col gap-5">
+        {/* ── Image-only poster cards (owner direction 2026-12-22) ─
+            Three uniform poster tiles replace the old text-heavy
+            tinted-black containers. Each poster links to the package
+            details + purchase flow at /checkout/door-knocker. The
+            per-tier review carousel is preserved below each poster. */}
+        <section className="mt-10 grid grid-cols-1 sm:grid-cols-3 gap-5">
           {packages.map((pkg) => {
-            const highlight = pkg.id === 'professional';
+            const posterSrc = `/door-knocker/${pkg.id}-poster.png`;
+            const detailsHref = `/checkout/door-knocker?package=${pkg.id}`;
             return (
               <article
                 key={pkg.id}
-                className={
-                  'relative flex flex-col sm:flex-row gap-6 rounded-2xl p-6 sm:p-8 shadow-[0_24px_60px_-24px_rgba(0,0,0,0.55)] text-ink-50 overflow-hidden transition ' +
-                  (highlight
-                    ? 'bg-gradient-to-br from-ink-900 via-ink-900 to-[rgba(255,114,0,0.18)] ring-1 ring-brand-500/60'
-                    : 'bg-gradient-to-br from-ink-900 via-ink-900 to-[rgba(255,114,0,0.08)] ring-1 ring-white/10')
-                }
+                className="group relative flex flex-col overflow-hidden rounded-2xl border border-ink-100 bg-white shadow-soft transition hover:-translate-y-0.5 hover:shadow-[0_18px_50px_-18px_rgba(10,11,16,0.25)]"
               >
-                {/* Decorative orange glow in the corner for the mixed feel */}
-                <div
-                  aria-hidden="true"
-                  className="pointer-events-none absolute -top-16 -right-16 w-56 h-56 rounded-full bg-brand-500/25 blur-3xl"
-                />
-
-                {highlight && (
-                  <div className="absolute top-4 right-4 z-10 px-2.5 py-1 rounded-full bg-brand-500 text-white text-[10px] font-bold uppercase tracking-wider shadow">
-                    Most popular
-                  </div>
-                )}
-
-                <div className="relative shrink-0">
+                <Link
+                  href={detailsHref}
+                  aria-label={`View ${pkg.name} Door Knocker package details and purchase`}
+                  className="relative block aspect-[3/4] w-full overflow-hidden bg-ink-100"
+                >
                   <img
-                    src={pkg.imageSrc}
+                    src={posterSrc}
                     alt={pkg.imageAlt}
-                    className="w-full sm:w-56 h-56 sm:h-auto rounded-xl object-cover border border-white/10 ring-1 ring-brand-500/30"
+                    className="absolute inset-0 w-full h-full object-cover select-none"
                     loading="lazy"
                     decoding="async"
                   />
-                  <div className="absolute -bottom-3 -left-3 rounded-full bg-brand-500 text-white text-[11px] font-black uppercase tracking-wider px-3 py-1 shadow-[0_8px_24px_-8px_rgba(255,114,0,0.9)]">
-                    {pkg.knocks} knocks
-                  </div>
-                </div>
-
-                <div className="relative flex-1 min-w-0 flex flex-col">
-                  <div className="flex items-baseline justify-between gap-3">
-                    <h2 className="text-2xl sm:text-3xl font-black tracking-tight text-white">
-                      {pkg.name}
-                    </h2>
-                    <div className="text-right shrink-0">
-                      <div className="text-2xl sm:text-3xl font-black text-brand-500">
-                        {formatDoorKnockerPrice(pkg)}
-                      </div>
-                      <div className="text-[10px] uppercase tracking-wider text-ink-50/60 font-semibold">
-                        Indicative · non-binding
-                      </div>
-                    </div>
-                  </div>
-
-                  <p className="mt-2 text-[14px] text-ink-50/85 leading-relaxed">
-                    {pkg.tagline}
-                  </p>
-
-                  <ul className="mt-4 space-y-2 text-[13px] text-ink-50/85">
-                    {pkg.inclusions.map((item) => (
-                      <li key={item} className="flex items-start gap-2">
-                        <span
-                          aria-hidden="true"
-                          className="mt-1.5 w-1.5 h-1.5 rounded-full bg-brand-500 shrink-0"
-                        />
-                        <span className="leading-relaxed">{item}</span>
-                      </li>
-                    ))}
-                  </ul>
-
-                  <p className="mt-4 text-[11px] text-ink-50/55 leading-relaxed italic">
-                    {pkg.envelope}
-                  </p>
-
-                  <div className="mt-5 flex flex-col sm:flex-row gap-2 sm:items-center">
-                    <button
-                      type="button"
-                      disabled
-                      aria-disabled="true"
-                      title="Stripe integration awaiting owner authorisation"
-                      className="inline-flex items-center justify-center gap-2 rounded-md bg-brand-500/90 text-white py-2.5 px-5 text-sm font-bold cursor-not-allowed opacity-70"
-                    >
-                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                        <rect x="2" y="5" width="20" height="14" rx="2"/>
-                        <path d="M2 10h20"/>
-                      </svg>
-                      {DOOR_KNOCKER_IS_AVAILABLE_FOR_PURCHASE
-                        ? 'Pay with Stripe'
-                        : 'Pay with Stripe — integration pending'}
-                    </button>
-                    <Link
-                      href={`/checkout/door-knocker?package=${pkg.id}`}
-                      className="inline-flex items-center justify-center rounded-md border border-white/25 bg-white/5 text-white hover:bg-white/10 py-2.5 px-5 text-sm font-semibold transition"
-                    >
-                      Configure this package →
-                    </Link>
-                  </div>
-
+                </Link>
+                <div className="p-4 flex flex-col gap-3">
+                  <Link
+                    href={detailsHref}
+                    className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-brand-500 hover:bg-brand-600 text-white py-3 text-sm font-semibold shadow-[0_10px_30px_-12px_rgba(255,114,0,0.6)] transition"
+                  >
+                    View details &amp; purchase
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
+                  </Link>
                   {/* Reviews carousel — moves left, pauses on hover. Seed
                       cards wear an "Illustrative example" pill until a
                       real order-ref-gated submission flow is authorised. */}
@@ -223,7 +156,7 @@ export default async function DoorKnockerPackagesPage() {
         <section className="mt-12 grid sm:grid-cols-2 gap-4">
           <div
             className="relative overflow-hidden rounded-2xl border border-brand-500/40 p-6 shadow-soft min-h-[220px] bg-cover bg-center"
-            style={{ backgroundImage: "url('/door-knocker/global-doors.png')" }}
+            style={{ backgroundImage: "image-set(url('/door-knocker/global-doors.webp') type('image/webp'), url('/door-knocker/global-doors.png') type('image/png'))" }}
           >
             {/* Dark gradient scrim so the headline + body copy stay
                 readable regardless of what the backing image shows. */}
@@ -247,7 +180,7 @@ export default async function DoorKnockerPackagesPage() {
           </div>
           <div
             className="relative overflow-hidden rounded-2xl border border-ink-900/40 p-6 shadow-soft min-h-[220px] bg-cover bg-center"
-            style={{ backgroundImage: "url('/door-knocker/connected-city.png')" }}
+            style={{ backgroundImage: "image-set(url('/door-knocker/connected-city.webp') type('image/webp'), url('/door-knocker/connected-city.png') type('image/png'))" }}
           >
             {/* Dark gradient scrim so the headline + body copy stay
                 readable regardless of what the backing image shows. */}

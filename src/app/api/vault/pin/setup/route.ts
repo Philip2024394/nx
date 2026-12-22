@@ -1,7 +1,7 @@
 /**
  * POST /api/vault/pin/setup — first-time PIN registration.
  *
- * Body: { pin: "123456" } — exactly 6 digits.
+ * Body: { pin: "1234" } — exactly 4 digits (owner directive 2026-12-21).
  *
  * Side effects:
  *   - Generates a per-record salt and PBKDF2 hashes the PIN.

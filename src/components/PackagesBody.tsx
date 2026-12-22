@@ -62,21 +62,26 @@ export default function PackagesBody({
   hideTitle = false,
 }: Props) {
   // Guest surface: the standalone /packages route redirects guests to
-  // /claim. In-container callers can't redirect without leaving the
-  // chassis, so we render a Claim CTA in place instead.
+  // /claim (so this path is reached only from in-container callers —
+  // landing preview chassis, in-app burger-menu Packages entry). We
+  // render the real catalogue + a Claim banner at the top so a guest
+  // can review what's on offer before deciding to claim. Door Knocker
+  // tiers, Shop upgrade and Translator add-on are public catalogue
+  // data; current-package status and billing-market pricing require a
+  // claimed identity and are deliberately gated below.
   if (isGuest) {
     return (
       <div className="px-5 py-8 sm:pt-10">
         {!hideTitle && (
           <h1 className="text-2xl font-bold sm:hidden">Packages</h1>
         )}
-        <section className="mt-6 rounded-xl border border-ink-100 p-4 text-sm">
-          <h2 className="font-semibold text-ink-900">Claim your NEX ID to see packages</h2>
+        <section className="mt-4 rounded-xl border border-ink-100 p-4 text-sm bg-brand-500/5">
+          <h2 className="font-semibold text-ink-900">Claim your NEX ID to activate packages</h2>
           <p className="mt-2 text-ink-700">
             Signed in as <span className="font-mono">{me.nexId}</span>.
-            Packages are scoped to a claimed NEX identity. Claim your
-            NEX ID to review your current package and the optional
-            add-ons available on this account.
+            Packages are scoped to a claimed NEX identity. Review the
+            catalogue below, then claim your NEX ID to activate a
+            package on this account.
           </p>
           {onRequestClaim ? (
             <button
@@ -95,6 +100,61 @@ export default function PackagesBody({
             </Link>
           )}
         </section>
+
+        {/* Auto-translate add-on — catalogue view (price from the
+            central catalogue; activation disabled for guests). */}
+        <section className="mt-8">
+          <h2 className="text-sm font-semibold uppercase tracking-[0.14em] text-ink-700">
+            Auto-translate add-on
+          </h2>
+          <p className="mt-1 text-xs text-ink-400">
+            Two-way auto-translation on every chat. Activation requires
+            a claimed NEX ID.
+          </p>
+          <div className="mt-3 rounded-xl border border-ink-100 p-4">
+            <div className="flex items-baseline justify-between">
+              <h3 className="font-semibold">Auto-translate</h3>
+              <div>
+                <span className="text-2xl font-bold">£2.99</span>
+                <span className="text-xs text-ink-400"> / month</span>
+              </div>
+            </div>
+            <p className="mt-1 text-sm text-ink-400">
+              One flat rate. Secure payment via the NEX universal Stripe checkout.
+            </p>
+            <button
+              type="button"
+              disabled
+              aria-disabled="true"
+              className="mt-3 inline-flex w-full items-center justify-center rounded-md bg-ink-100 text-ink-400 py-2 text-sm font-medium cursor-not-allowed"
+            >
+              Claim your NEX ID to subscribe
+            </button>
+          </div>
+        </section>
+
+        {/* Door Knocker — catalogue view (same tiers the claimed
+            surface shows; purchase remains disabled per the Door
+            Knocker owner-directive availability flag). */}
+        <section className="mt-10">
+          <h2 className="text-sm font-semibold uppercase tracking-[0.14em] text-ink-700">
+            Door Knocker — NEX-run introductions
+          </h2>
+          <p className="mt-1 text-xs text-ink-400">
+            Have NEX knock 100, 200 or 300 doors for your shop. Every
+            door that opens is a direct chat line into your NEX
+            destination. Prices are development placeholders — no
+            live charges are taken.
+          </p>
+          <DoorKnockerPackagesSection packages={packages} />
+        </section>
+
+        <p className="mt-8 text-[11px] text-ink-400 leading-relaxed">
+          <strong>Dev-build notice:</strong> billing is <strong>not live</strong>.
+          No charges are taken. The approved billing-country list and
+          regional prices are tracked as open owner decisions, not
+          settled by this page.
+        </p>
       </div>
     );
   }

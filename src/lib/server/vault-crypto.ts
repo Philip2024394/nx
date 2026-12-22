@@ -82,9 +82,14 @@ export function generateRecoveryCode(): string {
   return `${out.slice(0, 4)}-${out.slice(4, 8)}-${out.slice(8, 12)}`;
 }
 
-/** Validate PIN shape — exactly 6 digits. */
+/** Validate PIN shape — exactly 4 digits.
+ *  Owner directive 2026-12-21: reduced from 6 → 4 digits. The lower
+ *  entropy is compensated for by the harder cooldown policy in
+ *  /api/vault/pin/verify — the 5th wrong attempt triggers a 24-hour
+ *  lockout, keeping the brute-force budget well below the 10,000-PIN
+ *  space over any realistic attacker window. */
 export function isValidPin(pin: unknown): pin is string {
-  return typeof pin === 'string' && /^[0-9]{6}$/.test(pin);
+  return typeof pin === 'string' && /^[0-9]{4}$/.test(pin);
 }
 
 /** Normalise a user-entered recovery code for comparison. */

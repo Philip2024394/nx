@@ -46,6 +46,8 @@ import {
   stackFingerprint as stackFingerprintPure,
   fingerprintUa,
   fingerprintIp,
+  shouldAlert,
+  buildAlertPayload,
   type Severity,
 } from './error-logger-pure';
 
@@ -113,27 +115,26 @@ function takeToken(key: string): boolean {
 }
 
 // ---------------------------------------------------------------------
-// Alert webhook (optional, fatal-only)
+// Alert webhook (fatal + critical + security, plus always-alert codes)
 // ---------------------------------------------------------------------
-async function fireAlert(row: Record<string, unknown>): Promise<void> {
+// Owner 2026-12-22 D3 — reuse NEX_ERROR_ALERT_WEBHOOK, no paid providers.
+// The payload is built by `buildAlertPayload` so the identical,
+// re-redacted shape is unit-testable and cannot drift from the DB row.
+//
+// Delivery is best-effort with a short timeout. A failing webhook must
+// never impact the request path.
+import { dispatchAlert } from './error-logger-alert-dispatch';
+
+async function fireAlert(row: {
+  correlation_id: string;
+  route?: string | null;
+  error_code?: string | null;
+  error_message?: string | null;
+  severity: Severity;
+}): Promise<void> {
   const url = process.env.NEX_ERROR_ALERT_WEBHOOK ?? '';
   if (!url) return;
-  try {
-    await fetch(url, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({
-        source: 'nex-hq-error-log',
-        correlation_id: row.correlation_id,
-        route: row.route,
-        error_code: row.error_code,
-        message: row.error_message,
-        severity: row.severity,
-      }),
-    });
-  } catch {
-    // never let an alert failure impact anything
-  }
+  await dispatchAlert(url, buildAlertPayload(row), 3000);
 }
 
 // ---------------------------------------------------------------------
@@ -179,17 +180,30 @@ export function logError(input: LogErrorInput): string {
   const allowed = takeToken(rateKey);
 
   // Fire-and-forget. Never let a logger problem reach the user.
+  // The alert must fire INDEPENDENTLY of DB availability — losing the
+  // database is exactly when the on-call most needs to know.
   void (async () => {
     if (!allowed) return;
+
+    // Best-effort DB insert. Failure is swallowed.
     const client = adminOrNull();
-    if (!client) return;
-    try {
-      await client.from('error_log').insert(row);
-    } catch {
-      // swallow
+    if (client) {
+      try {
+        await client.from('error_log').insert(row);
+      } catch {
+        // swallow
+      }
     }
-    if (severity === 'fatal') {
-      await fireAlert(row);
+
+    // Alert dispatch is independent of DB outcome.
+    if (shouldAlert(severity, (row.error_code as string | null) ?? null)) {
+      await fireAlert({
+        correlation_id: correlation_id,
+        route: (row.route as string | null) ?? null,
+        error_code: (row.error_code as string | null) ?? null,
+        error_message: message,
+        severity,
+      });
     }
   })();
 

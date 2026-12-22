@@ -39,7 +39,7 @@ export default function MobileSplash() {
   return (
     <div
       className="min-h-screen flex flex-col px-6 py-10 bg-cover bg-center bg-no-repeat"
-      style={{ backgroundImage: "url('/nex-wallpaper-phone.png')" }}
+      style={{ backgroundImage: "image-set(url('/nex-wallpaper-phone.webp') type('image/webp'), url('/nex-wallpaper-phone.png') type('image/png'))" }}
     >
       {/* Brand mark. Owner directive 2026-12-21: the black "NEX"
           wordmark is removed and the "N" logo tile is centred. Owner

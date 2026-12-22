@@ -3,16 +3,18 @@
  *
  * Body: { pin: "123456" }
  *
- * Failure handling (owner-sealed policy):
+ * Failure handling (owner directive 2026-12-21):
  *   - 1st–2nd wrong PIN  → increment counter, 401 invalid_pin.
  *   - 3rd–4th wrong PIN  → progressive cooldown (30s / 2min).
- *   - 5th+ wrong PIN     → 15-min cooldown, still never auto-deletes.
+ *   - 5th+ wrong PIN     → 24-HOUR cooldown, still never auto-deletes.
  *   - Correct PIN        → reset counter, issue unlock cookie.
  *
- * The cooldown windows are intentionally short enough for a legitimate
- * user to recover ("I was holding the phone upside down") but long
- * enough that a stolen-device attacker cannot realistically brute-force
- * a 6-digit space (~16 min per 100 attempts at the 5+ level).
+ * Why 24h on the 5th: PIN is only 4 digits (10,000-space) so the
+ * cooldown is the primary brute-force barrier. A sustained attacker
+ * only gets 5 attempts per day, capping the expected crack time to
+ * ~5 years for a random PIN — well past the attacker's attention span
+ * on a stolen device. A legitimate user who typo'd 5 times still has
+ * the recovery code as an immediate fallback.
  *
  * Constant-time comparison is handled inside `verifySecret`; this route
  * only decides branch policy.
@@ -33,7 +35,7 @@ function cooldownMsFor(attempts: number): number {
   if (attempts < 3) return 0;
   if (attempts === 3) return 30_000;          // 30 seconds
   if (attempts === 4) return 2 * 60_000;      // 2 minutes
-  return 15 * 60_000;                         // 15 minutes
+  return 24 * 60 * 60_000;                    // 24 hours (owner directive 2026-12-21)
 }
 
 export async function POST(req: Request): Promise<NextResponse> {

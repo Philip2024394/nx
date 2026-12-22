@@ -189,7 +189,7 @@ export default function HowNexWorks() {
   return (
     <div
       className="min-h-[760px] flex flex-col bg-cover bg-center bg-no-repeat"
-      style={{ backgroundImage: "url('/nex-wallpaper-phone.png')" }}
+      style={{ backgroundImage: "image-set(url('/nex-wallpaper-phone.webp') type('image/webp'), url('/nex-wallpaper-phone.png') type('image/png'))" }}
       data-nex-how="root"
     >
       {/* Identity bar + back pill. The identity half matches the

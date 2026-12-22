@@ -545,6 +545,11 @@ export default function ContactsDrawer({ open, onClose, onOpenChat, demoContact,
         role="dialog"
         aria-label="Saved contacts"
         aria-hidden={!open}
+        // `inert` keeps the drawer's focusable children out of the tab
+        // order while it's closed. Without this, aria-hidden alone fails
+        // axe's aria-hidden-focus rule (a hidden container must not
+        // contain reachable focusable descendants).
+        inert={!open}
         className={`absolute inset-3 z-40 rounded-xl2 overflow-hidden ring-1 ring-ink-200/60 bg-ink-50 text-ink-900 flex flex-col transition-opacity duration-150 ease-out ${open ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'}`}
       >
         {/* Chat-container background layer — mirrors ChatView's
@@ -558,7 +563,7 @@ export default function ContactsDrawer({ open, onClose, onOpenChat, demoContact,
             top: 0, right: 0, bottom: 0, left: 0,
             pointerEvents: 'none',
             zIndex: 0,
-            backgroundImage: "url('/chat-container-bg.png')",
+            backgroundImage: "image-set(url('/chat-container-bg.webp') type('image/webp'), url('/chat-container-bg.png') type('image/png'))",
             backgroundSize: 'cover',
             backgroundPosition: 'center',
             backgroundRepeat: 'no-repeat',

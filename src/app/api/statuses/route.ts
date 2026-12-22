@@ -18,6 +18,7 @@ import { statusAccess } from '@/lib/policy/status-access';
 import { canContribute } from '@/lib/policy/status-contribute';
 import { validateCreateMedia } from '@/lib/status/media-validation';
 import type { Status } from '@/lib/types';
+import { isStatusEnabled } from '@/lib/account/preferences';
 
 // -----------------------------------------------------------------------------
 // Request schema for POST /api/statuses.
@@ -141,6 +142,15 @@ export async function POST(req: Request) {
   const verifiedMedia = mediaCheck.media;
 
   const visitor = await getOrCreateVisitor();
+
+  // Status OFF — the author has disabled new status publishing on their
+  // account. Reject BEFORE rate-limit and storage-boundary accounting
+  // so the rejection is cheap and does not consume a slot. Existing
+  // unexpired statuses are hidden by the GET filter but not deleted.
+  const author = await getUser(visitor.id);
+  if (author && !isStatusEnabled(author)) {
+    return bad('status_disabled', 403);
+  }
 
   // -----------------------------------------------------------------
   // Selected-audience recipient eligibility (owner directive
@@ -310,6 +320,11 @@ export async function GET(_req: Request) {
     const u = await getUser(ownerUserId);
     if (!u) continue;
     const isSelf = ownerUserId === visitor.id;
+    // Status OFF — hide this user's statuses from everyone except the
+    // owner themselves. Records are preserved; the owner continues to
+    // see their own hidden statuses (so they can turn Status back ON
+    // and restore visibility).
+    if (!isSelf && !isStatusEnabled(u)) continue;
     const unread = !isSelf && statuses.some((s) => !seenByViewer.has(s.id));
     const actorIsContactOfOwner = contactIds.has(ownerUserId);
 

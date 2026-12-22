@@ -39,7 +39,7 @@ export default function LandingNav() {
       }
     >
       <nav className="max-w-6xl mx-auto px-5 sm:px-8 h-16 flex items-center justify-between">
-        <Link href="/" className="flex items-center gap-2.5" aria-label="NEX home">
+        <Link href="/" className="flex items-center gap-2.5">
           <span className="w-8 h-8 rounded-lg bg-brand-500 text-white grid place-items-center text-base font-black shadow-[0_4px_12px_rgba(255,114,0,0.35)]">
             N
           </span>

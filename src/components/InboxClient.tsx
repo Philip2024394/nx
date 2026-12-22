@@ -188,7 +188,7 @@ export default function InboxClient({
               </svg>
               <ContactsUnreadDot refreshKey={contactsRefreshKey} />
             </button>
-            <Link href="/" className="text-xs text-brand-500">Home</Link>
+            <Link href="/" className="text-xs text-brand-700">Home</Link>
             <HeaderMenu returnTo="/inbox" />
           </div>
         </div>

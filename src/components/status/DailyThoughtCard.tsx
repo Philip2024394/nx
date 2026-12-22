@@ -52,9 +52,13 @@ export function DailyThoughtCard({ opened, onOpen }: Props) {
   const labelId = useId();
 
   return (
+    // Wrap in a div with role="listitem" because axe's
+    // aria-allowed-role forbids `role="listitem"` on a <button>. The
+    // parent `role="list"` (in StatusStrip) still sees a valid listitem
+    // child this way.
+    <div role="listitem" className="flex-none">
     <button
       type="button"
-      role="listitem"
       onClick={onOpen}
       disabled={isLoading}
       aria-labelledby={labelId}
@@ -109,6 +113,7 @@ export function DailyThoughtCard({ opened, onOpen }: Props) {
         Daily
       </span>
     </button>
+    </div>
   );
 }
 

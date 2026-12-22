@@ -26,6 +26,8 @@ import PrivacyContent from './legal/PrivacyContent';
 import VaultOverlay from './vault/VaultOverlay';
 import { useLongPress } from '@/lib/vault/use-long-press';
 import { dispatchVaultSaveRequest } from '@/lib/vault/long-press';
+import ShareButton from './share/ShareButton';
+import { canonicalShopUrl, canonicalProductUrl } from '@/lib/share/urls';
 // NEX Status integration adapter — mounts the real Status strip +
 // creator + viewer + owner viewers list INSIDE the existing Status
 // overlay (reached by tapping the header status badge), directly under
@@ -242,6 +244,35 @@ interface Props {
    * surface). Never shown on a direct share link to `/alex`.
    */
   isSample?: boolean;
+  /**
+   * When true, the shop surface renders the "This shop is currently
+   * unavailable" notice instead of the listings grid, and listings are
+   * also expected to be an empty array (the `/[slug]` route enforces
+   * this by filtering products at the server before this component
+   * renders). Identity, chat, profile, about and location surfaces are
+   * unaffected — Shop OFF is scoped to listings and new enquiries.
+   * Default: false. Owner-sealed 2026-12-22.
+   */
+  shopDisabled?: boolean;
+  /**
+   * Pre-resolved Packages menu-page snapshot (owner directive
+   * 2026-12-22). When the host is a server component (e.g. the
+   * landing's `PhoneMock`) and the chassis is running in preview
+   * mode, the host resolves this snapshot via `loadMenuPackages()` and
+   * passes it in. The preview MenuPage then renders the real
+   * `PackagesBody` with this data — no runtime network call, honouring
+   * the preview-mode doctrine. Omitted on the live `/[slug]` route;
+   * the server-action path runs unchanged there.
+   */
+  packagesSnapshot?: Awaited<ReturnType<typeof loadMenuPackages>>;
+  /**
+   * Pre-resolved Inbox menu-page snapshot (same rationale as
+   * `packagesSnapshot`). Scope: the host resolves it via
+   * `loadMenuInbox()` server-side against the visitor's own cookie,
+   * so the data is the visitor's OWN conversations — never another
+   * user's. Omitted on the live `/[slug]` route.
+   */
+  inboxSnapshot?: Awaited<ReturnType<typeof loadMenuInbox>>;
 }
 
 /**
@@ -260,6 +291,9 @@ export default function PersonalDestination({
   contactsOpenInitially = false,
   chassisWrapped = false,
   isSample = false,
+  shopDisabled = false,
+  packagesSnapshot,
+  inboxSnapshot,
 }: Props) {
   // Mirror the server-fetched owner into local state so inline edits
   // (profile/about/location pencil) can refresh the visible destination
@@ -501,22 +535,34 @@ export default function PersonalDestination({
             // rule that avatars are rounded-rectangles, never circles.
             // The gradient ring and white backdrop use the same
             // rounded-xl / rounded-lg pair as the inner Avatar's default.
-            <button
-              type="button"
-              onClick={() => setStatusViewerOpen(true)}
-              aria-label={`View ${owner.displayName}'s status`}
-              className="relative rounded-xl p-[2px] bg-gradient-to-tr from-brand-500 via-brand-600 to-pink-500 hover:brightness-110 active:scale-[0.97] transition"
-            >
-              <span className="block rounded-lg p-[2px] bg-white">
-                <Avatar name={owner.displayName} src={owner.profileImage} size={40} />
-              </span>
+            //
+            // Structure: the frame-count badge sits OUTSIDE the button
+            // (as a positioned sibling inside the relative wrapper) so
+            // the button itself has zero visible text content. The
+            // Avatar inside is `decorative`, so its alt/preset label
+            // doesn't contribute either. Net result: the button's only
+            // accessible name is its aria-label — no chance for axe's
+            // `label-content-name-mismatch` rule to see conflicting
+            // visible text (previously the "3" count was enough to
+            // trip it).
+            <span className="relative inline-block">
+              <button
+                type="button"
+                onClick={() => setStatusViewerOpen(true)}
+                aria-label={`View ${owner.displayName}'s status`}
+                className="relative rounded-xl p-[2px] bg-gradient-to-tr from-brand-500 via-brand-600 to-pink-500 hover:brightness-110 active:scale-[0.97] transition"
+              >
+                <span className="block rounded-lg p-[2px] bg-white" aria-hidden="true">
+                  <Avatar name={owner.displayName} src={owner.profileImage} size={40} decorative />
+                </span>
+              </button>
               <span
                 aria-hidden="true"
-                className="absolute -bottom-0.5 -right-0.5 min-w-[18px] h-[18px] grid place-items-center px-1 rounded-full bg-brand-500 text-white text-[10px] font-semibold ring-2 ring-white"
+                className="pointer-events-none absolute -bottom-0.5 -right-0.5 min-w-[18px] h-[18px] grid place-items-center px-1 rounded-full bg-brand-500 text-white text-[10px] font-semibold ring-2 ring-white"
               >
                 {statusFrames.length}
               </span>
-            </button>
+            </span>
           ) : (
             // Online rim — replaces the previous container rim (owner
             // directive 2026-12-19). When the owner is reachable right
@@ -559,10 +605,28 @@ export default function PersonalDestination({
             )}
           </div>
           <CurrencyFlagButton value={currency} onChange={setCurrency} />
+          {/* Share this shop — universal share icon per owner directive
+              2026-12-22 (§3). Shares the canonical shop URL built from
+              the owner's slug. Non-owner-identifying — anyone can
+              open this panel, regardless of visitor state. On guest
+              owner records (slug === null) the button is omitted
+              rather than shown with a broken URL. */}
+          {owner.slug && (
+            <ShareButton
+              target={{
+                kind: 'shop',
+                url: canonicalShopUrl(owner.slug),
+                shopName: owner.displayName,
+                imageUrl: owner.profileImage,
+              }}
+              variant="icon"
+              ariaLabel={`Share ${owner.displayName}'s NEX destination`}
+            />
+          )}
           <button
             onClick={() => setMenuPage('menu')}
             aria-label="Menu"
-            className="p-2 rounded-md bg-black text-white hover:bg-ink-800"
+            className="w-11 h-11 grid place-items-center rounded-md bg-black text-white hover:bg-ink-800"
           >
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
               <line x1="3" y1="6" x2="21" y2="6" /><line x1="3" y1="12" x2="21" y2="12" /><line x1="3" y1="18" x2="21" y2="18" />
@@ -627,13 +691,24 @@ export default function PersonalDestination({
             if (el) (el as HTMLButtonElement).focus();
           }}
         >
+          {/*
+           * Owner directive 2026-12-21: the four primary nav icons must
+           * divert the container away from any open menuPage overlay
+           * (vault, account, inbox, claim, packages, settings/menu, terms,
+           * privacy) and land on their own tab. Closing the overlay first
+           * via `setMenuPage(null)` matches the existing pattern used by
+           * `onOpenConversation` (inbox → chat) above. The nav row itself
+           * sits in the header ABOVE the overlay, so these buttons stay
+           * clickable even while a menuPage is open.
+           */}
           <NavIcon
             label="SHOP"
             tabId={`${tabBaseId}-tab-shop`}
             controlsPanelId={`${tabBaseId}-panel`}
-            active={tab === 'shop'}
+            active={tab === 'shop' && !menuPage}
             focusable={tab === 'shop' || (tab !== 'profile' && tab !== 'about' && tab !== 'location')}
             onClick={() => {
+              if (menuPage) setMenuPage(null);
               setTab('shop');
               setShopResetKey((k) => k + 1);
             }}
@@ -643,27 +718,36 @@ export default function PersonalDestination({
             label="PROFILE"
             tabId={`${tabBaseId}-tab-profile`}
             controlsPanelId={`${tabBaseId}-panel`}
-            active={tab === 'profile'}
+            active={tab === 'profile' && !menuPage}
             focusable={tab === 'profile'}
-            onClick={() => setTab('profile')}
+            onClick={() => {
+              if (menuPage) setMenuPage(null);
+              setTab('profile');
+            }}
             icon="profile"
           />
           <NavIcon
             label="ABOUT"
             tabId={`${tabBaseId}-tab-about`}
             controlsPanelId={`${tabBaseId}-panel`}
-            active={tab === 'about'}
+            active={tab === 'about' && !menuPage}
             focusable={tab === 'about'}
-            onClick={() => setTab('about')}
+            onClick={() => {
+              if (menuPage) setMenuPage(null);
+              setTab('about');
+            }}
             icon="about"
           />
           <NavIcon
             label="LOCATION"
             tabId={`${tabBaseId}-tab-location`}
             controlsPanelId={`${tabBaseId}-panel`}
-            active={tab === 'location'}
+            active={tab === 'location' && !menuPage}
             focusable={tab === 'location'}
-            onClick={() => setTab('location')}
+            onClick={() => {
+              if (menuPage) setMenuPage(null);
+              setTab('location');
+            }}
             icon="location"
           />
         </nav>
@@ -702,7 +786,10 @@ export default function PersonalDestination({
         className="relative overflow-hidden flex-1 min-h-0 flex flex-col"
       >
         {tab === 'chat' && <ChatView owner={owner} visitor={visitor} onOpenContacts={() => setContactsOpen(true)} ownerPresence={ownerPresence} setOwnerPresence={setOwnerPresence} isSample={isSample} />}
-        {tab === 'shop' && <ShopView products={products} currency={currency} owner={owner} visitor={visitor} resetKey={shopResetKey} />}
+        {tab === 'shop' && (shopDisabled
+          ? <ShopUnavailableNotice />
+          : <ShopView products={products} currency={currency} owner={owner} visitor={visitor} resetKey={shopResetKey} />
+        )}
         {tab === 'profile' && <ProfileView owner={owner} isOwner={isOwner} onUpdate={setOwner} ownerPresence={ownerPresence} />}
         {tab === 'about' && <AboutView owner={owner} isOwner={isOwner} onUpdate={setOwner} />}
         {tab === 'location' && <LocationView owner={owner} isOwner={isOwner} onUpdate={setOwner} preview={preview} />}
@@ -724,6 +811,8 @@ export default function PersonalDestination({
             owner={owner}
             visitor={visitor}
             preview={preview}
+            packagesSnapshot={packagesSnapshot}
+            inboxSnapshot={inboxSnapshot}
             onClose={() => {
               // Progressive back: on a destination subpage, the shell's
               // top-left button reads "Back" (not "Close menu") and
@@ -1027,7 +1116,7 @@ function StatusViewer({
           top: 0, right: 0, bottom: 0, left: 0,
           pointerEvents: 'none',
           zIndex: 0,
-          backgroundImage: "url('/nex-wallpaper-phone.png')",
+          backgroundImage: "image-set(url('/nex-wallpaper-phone.webp') type('image/webp'), url('/nex-wallpaper-phone.png') type('image/png'))",
           backgroundSize: 'cover',
           backgroundPosition: 'center',
           backgroundRepeat: 'no-repeat',
@@ -1694,7 +1783,7 @@ function ChatView({
             top: 0, right: 0, bottom: 0, left: 0,
             pointerEvents: 'none',
             zIndex: 0,
-            backgroundImage: "url('/chat-container-bg.png')",
+            backgroundImage: "image-set(url('/chat-container-bg.webp') type('image/webp'), url('/chat-container-bg.png') type('image/png'))",
             backgroundSize: 'cover',
             backgroundPosition: 'center',
             backgroundRepeat: 'no-repeat',
@@ -1851,7 +1940,7 @@ function ChatView({
             onClick={() => fileInputRef.current?.click()}
             aria-label="Attach file"
             title="Attach file"
-            className="shrink-0 w-10 h-10 grid place-items-center rounded-full bg-white border border-ink-200 hover:bg-ink-50 text-ink-700 transition"
+            className="shrink-0 w-11 h-11 grid place-items-center rounded-full bg-white border border-ink-200 hover:bg-ink-50 text-ink-700 transition"
           >
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <path d="M21.44 11.05l-9.19 9.19a5.5 5.5 0 01-7.78-7.78l9.19-9.19a3.5 3.5 0 014.95 4.95L9.5 17.33a1.5 1.5 0 01-2.12-2.12L15.07 7.5" />
@@ -1889,7 +1978,7 @@ function ChatView({
           aria-label="Open contacts"
           title="Contacts"
           style={{ position: 'absolute', right: '0.75rem', bottom: '3.5rem', zIndex: 2 }}
-          className="relative p-1.5 bg-transparent border-0 outline-none focus:outline-none flex flex-col items-center gap-[3px] cursor-pointer"
+          className="relative min-w-[44px] min-h-[44px] p-2 bg-transparent border-0 outline-none focus:outline-none flex flex-col items-center justify-center gap-[3px] cursor-pointer"
         >
           <span className="w-1.5 h-1.5 rounded-full bg-ink-900 dot-dance" style={{ animationDelay: '0s' }} />
           <span className="w-1.5 h-1.5 rounded-full bg-ink-900 dot-dance" style={{ animationDelay: '0.2s' }} />
@@ -2534,6 +2623,34 @@ interface QuoteDraft {
   customerMessage: string;
 }
 
+/**
+ * Shop OFF surface. Owner-sealed 2026-12-22: the public shop renders
+ * "This shop is currently unavailable" in place of listings. Identity,
+ * chat, profile, about and location surfaces are unaffected. Existing
+ * conversations between this owner and other visitors continue to flow
+ * (the gate is only on first-enquiry POST at /api/messages).
+ */
+function ShopUnavailableNotice() {
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      className="flex-1 flex items-center justify-center p-6 text-center"
+      data-testid="shop-unavailable"
+    >
+      <div className="max-w-xs">
+        <div className="text-base font-semibold text-ink-900">
+          This shop is currently unavailable
+        </div>
+        <p className="mt-2 text-sm text-ink-600">
+          The owner has paused new listings and enquiries. You can still view
+          their profile and any conversation you already have with them.
+        </p>
+      </div>
+    </div>
+  );
+}
+
 function ShopView({ products, currency, owner, visitor, resetKey }: { products: Product[]; currency: string; owner: NexUser; visitor: NexUser; resetKey: number }) {
   // Preview mode — suppress basket GETs and all write handlers
   // (POST add, PATCH qty, DELETE line, POST /api/quotes). The visual
@@ -2641,6 +2758,8 @@ function ShopView({ products, currency, owner, visitor, resetKey }: { products: 
       <ProductDetail
         product={selected}
         ownerUserId={owner.id}
+        ownerSlug={owner.slug}
+        ownerDisplayName={owner.displayName}
         onBack={() => setScreen('list')}
         onAdded={async () => { await refreshBasket(); setScreen('basket'); }}
       />
@@ -2777,7 +2896,7 @@ function ProductCard({ product, currency, onOpen }: { product: Product; currency
   const sym = currencySymbol(product.currency);
   const variants = product.variants ?? [];
   return (
-    <button onClick={onOpen} className="text-left rounded-xl2 bg-white border border-ink-100 overflow-hidden flex flex-col hover:border-brand-500/60 active:scale-[0.99] transition">
+    <button onClick={onOpen} data-testid="product-card" className="text-left rounded-xl2 bg-white border border-ink-100 overflow-hidden flex flex-col hover:border-brand-500/60 active:scale-[0.99] transition">
       <div className="aspect-square bg-ink-50 grid place-items-center text-ink-200 text-xs">
         {product.images[0] ? (
           // eslint-disable-next-line @next/next/no-img-element
@@ -2804,11 +2923,16 @@ function ProductCard({ product, currency, onOpen }: { product: Product; currency
 function ProductDetail({
   product,
   ownerUserId,
+  ownerSlug,
+  ownerDisplayName,
   onBack,
   onAdded,
 }: {
   product: Product;
   ownerUserId: string;
+  /** Owner slug for share-URL construction. Null on guest owners (share omitted). */
+  ownerSlug: string | null;
+  ownerDisplayName: string;
   onBack: () => void;
   onAdded: () => void | Promise<void>;
 }) {
@@ -2863,8 +2987,26 @@ function ProductDetail({
 
   return (
     <div className="flex flex-col">
-      <div className="px-3 pt-3">
+      <div className="px-3 pt-3 flex items-center justify-between">
         <button onClick={onBack} className="text-xs text-ink-400 hover:text-ink-700">← Back to shop</button>
+        {/* Per-product share icon (owner directive 2026-12-22 §4). Builds the
+            canonical /{slug}/p/{productId} URL. Omitted on guest owners
+            whose slug is null, rather than shown with a broken URL. */}
+        {ownerSlug && (
+          <ShareButton
+            target={{
+              kind: 'product',
+              url: canonicalProductUrl(ownerSlug, product.id),
+              shopName: ownerDisplayName,
+              productName: product.name,
+              imageUrl: image,
+              priceDisplay: fmtPriceMinor(unitMinor, product.currency),
+            }}
+            variant="ghost"
+            ariaLabel={`Share ${product.name}`}
+            className="text-ink-500"
+          />
+        )}
       </div>
       <div className="p-3 flex flex-col gap-3">
         <div className="aspect-square bg-ink-50 rounded-xl overflow-hidden grid place-items-center text-ink-200 text-xs">
@@ -3495,7 +3637,7 @@ function ProfileView({
             top: 0, right: 0, bottom: 0, left: 0,
             pointerEvents: 'none',
             zIndex: 0,
-            backgroundImage: "url('/chat-container-bg.png')",
+            backgroundImage: "image-set(url('/chat-container-bg.webp') type('image/webp'), url('/chat-container-bg.png') type('image/png'))",
             backgroundSize: 'cover',
             backgroundPosition: 'center',
             backgroundRepeat: 'no-repeat',
@@ -3548,13 +3690,25 @@ function ProfileView({
               </div>
             )}
             {/*
+             * NEX ID row — owner directive 2026-12-22 ("profile page
+             * should also display the NEX ID"). Supersedes the prior
+             * 2026-12-20 restriction that reserved `nexId` for /me.
+             * Rendered immediately beneath the name in the monospace
+             * token style used elsewhere (AccountClient, ContactsDrawer)
+             * so visitors see the same identifier the owner can share
+             * through Contacts lookup.
+             */}
+            {owner.nexId && (
+              <div className="mt-1 font-mono text-xs text-ink-400 tracking-wide">
+                {owner.nexId}
+              </div>
+            )}
+            {/*
              * Owner directive 2026-12-20 (supersedes the 2026-12-19
              * full trim): restore the address line on the Profile tab —
              * name and address sit together above the social icons, as
              * they did in the earlier design. The `about` paragraph
-             * stays OWNED by the About tab (never duplicated here) and
-             * the NEX ID stays reserved for /me — only the city+region
-             * line is re-introduced here.
+             * stays OWNED by the About tab (never duplicated here).
              */}
             {owner.location?.enabled && (owner.location.city || owner.location.region) && (
               <div className="mt-1 text-sm text-ink-500">
@@ -3734,7 +3888,7 @@ function AboutView({
             top: 0, right: 0, bottom: 0, left: 0,
             pointerEvents: 'none',
             zIndex: 0,
-            backgroundImage: "url('/chat-container-bg.png')",
+            backgroundImage: "image-set(url('/chat-container-bg.webp') type('image/webp'), url('/chat-container-bg.png') type('image/png'))",
             backgroundSize: 'cover',
             backgroundPosition: 'center',
             backgroundRepeat: 'no-repeat',
@@ -3874,7 +4028,7 @@ function LocationView({
             top: 0, right: 0, bottom: 0, left: 0,
             pointerEvents: 'none',
             zIndex: 0,
-            backgroundImage: "url('/chat-container-bg.png')",
+            backgroundImage: "image-set(url('/chat-container-bg.webp') type('image/webp'), url('/chat-container-bg.png') type('image/png'))",
             backgroundSize: 'cover',
             backgroundPosition: 'center',
             backgroundRepeat: 'no-repeat',
@@ -4124,11 +4278,23 @@ function MenuPage({
   onAddToHomeScreen,
   onPreviewAlert,
   onOpenConversation,
+  packagesSnapshot,
+  inboxSnapshot,
 }: {
   which: MenuPageWhich;
   owner: NexUser;
   visitor: NexUser;
   preview: boolean;
+  /**
+   * Pre-resolved Packages / Inbox snapshots, forwarded from
+   * `PersonalDestination` so the preview chassis (which bans runtime
+   * network calls) can still render the real Packages/Inbox body.
+   * When set, the preview-body placeholder is bypassed for that
+   * sub-page and `MenuPageLiveBody` is rendered with the snapshot
+   * pre-seeded as its initial state.
+   */
+  packagesSnapshot?: Awaited<ReturnType<typeof loadMenuPackages>>;
+  inboxSnapshot?: Awaited<ReturnType<typeof loadMenuInbox>>;
   onClose: () => void;
   /**
    * Fired when a guest taps the Claim CTA inside the Packages menu-page
@@ -4190,33 +4356,39 @@ function MenuPage({
           top: 0, right: 0, bottom: 0, left: 0,
           pointerEvents: 'none',
           zIndex: 0,
-          backgroundImage: "url('/chat-container-bg.png')",
+          backgroundImage: "image-set(url('/chat-container-bg.webp') type('image/webp'), url('/chat-container-bg.png') type('image/png'))",
           backgroundSize: 'cover',
           backgroundPosition: 'center',
           backgroundRepeat: 'no-repeat',
         }}
       />
-      <div className="relative z-10 flex items-center gap-2 px-3 py-2">
-        <button
-          onClick={onClose}
-          aria-label={which === 'menu' ? 'Close menu' : 'Back'}
-          className="p-2 rounded-md text-ink-700 hover:bg-ink-50"
-        >
-          {which === 'menu' ? (
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M18 6L6 18M6 6l12 12" />
-            </svg>
-          ) : (
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M19 12H5M12 19l-7-7 7-7" />
-            </svg>
-          )}
-        </button>
-        <div className="flex-1 text-center text-sm font-semibold text-ink-900 truncate">
-          {title}
+      {/* Vault renders with no chrome strip — owner directive
+          2026-12-21 "remove this text and back arrow". The vault
+          overlay handles its own close affordance (small ✕ top-right)
+          so navigation is preserved without the title bar. */}
+      {which !== 'vault' && (
+        <div className="relative z-10 flex items-center gap-2 px-3 py-2">
+          <button
+            onClick={onClose}
+            aria-label={which === 'menu' ? 'Close menu' : 'Back'}
+            className="p-2 rounded-md text-ink-700 hover:bg-ink-50"
+          >
+            {which === 'menu' ? (
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M18 6L6 18M6 6l12 12" />
+              </svg>
+            ) : (
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M19 12H5M12 19l-7-7 7-7" />
+              </svg>
+            )}
+          </button>
+          <div className="flex-1 text-center text-sm font-semibold text-ink-900 truncate">
+            {title}
+          </div>
+          <span className="w-9" aria-hidden="true" />
         </div>
-        <span className="w-9" aria-hidden="true" />
-      </div>
+      )}
       <div className="relative z-10 flex-1 min-h-0 overflow-y-auto chat-scroll">
         {which === 'menu' ? (
           <BurgerMenu
@@ -4248,7 +4420,15 @@ function MenuPage({
           // surfaces; server-side session check inside the routes
           // decides what data (if any) is returned.
           <VaultOverlay />
-        ) : preview ? (
+        ) : // Preview chassis: if a pre-resolved snapshot is available for
+        // this sub-page, render the real live body with the snapshot
+        // pre-seeded (no runtime network call). Otherwise fall back to
+        // the chassis-contained placeholder for account/claim, where no
+        // snapshot can be safely pre-resolved without identity edits.
+        preview && !(
+          (which === 'packages' && packagesSnapshot) ||
+          (which === 'inbox' && inboxSnapshot)
+        ) ? (
           <MenuPagePreviewBody which={which} />
         ) : (
           <MenuPageLiveBody
@@ -4256,6 +4436,8 @@ function MenuPage({
             onClose={onClose}
             onRequestClaim={onRequestClaim}
             onOpenConversation={onOpenConversation}
+            initialPackages={packagesSnapshot}
+            initialInbox={inboxSnapshot}
           />
         )}
       </div>
@@ -4344,15 +4526,29 @@ function MenuPageLiveBody({
   onClose,
   onRequestClaim,
   onOpenConversation,
+  initialPackages,
+  initialInbox,
 }: {
   which: MenuSubPageWhich;
   onClose: () => void;
   onRequestClaim: () => void;
   onOpenConversation: () => void;
+  /**
+   * Pre-resolved Packages/Inbox snapshots (owner directive 2026-12-22).
+   * When the hosting component (landing's PhoneMock preview chassis)
+   * has already resolved the snapshot server-side, it passes it here so
+   * the useEffect below SKIPS the server-action round-trip. This keeps
+   * the preview chassis's "no runtime network calls" doctrine intact
+   * while still rendering the real Packages/Inbox experience inside
+   * the container. On the live `/[slug]` route both props are omitted
+   * and the server-action path runs exactly as before.
+   */
+  initialPackages?: Awaited<ReturnType<typeof loadMenuPackages>>;
+  initialInbox?: Awaited<ReturnType<typeof loadMenuInbox>>;
 }) {
   const [account, setAccount] = useState<Awaited<ReturnType<typeof loadMenuAccount>> | null>(null);
-  const [inbox, setInbox] = useState<Awaited<ReturnType<typeof loadMenuInbox>> | null>(null);
-  const [packages, setPackages] = useState<Awaited<ReturnType<typeof loadMenuPackages>> | null>(null);
+  const [inbox, setInbox] = useState<Awaited<ReturnType<typeof loadMenuInbox>> | null>(initialInbox ?? null);
+  const [packages, setPackages] = useState<Awaited<ReturnType<typeof loadMenuPackages>> | null>(initialPackages ?? null);
   const [claimVisitor, setClaimVisitor] = useState<{ nexId: string; slug: string | null; state: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();

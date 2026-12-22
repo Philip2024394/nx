@@ -75,9 +75,19 @@ html, body {
 }
 
 body {
+  /* PNG fallback for browsers without image-set() support. Modern browsers
+   * override via the image-set() declaration below and fetch the WebP. */
   background:
     url('/nex-wallpaper-phone.png') center / cover fixed no-repeat,
     #F7F8FA;
+  background-image:
+    image-set(url('/nex-wallpaper-phone.webp') type('image/webp'),
+              url('/nex-wallpaper-phone.png') type('image/png'));
+  background-position: center;
+  background-size: cover;
+  background-attachment: fixed;
+  background-repeat: no-repeat;
+  background-color: #F7F8FA;
   color: #0A0B10;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
@@ -100,6 +110,14 @@ body {
     background:
       url('/nex-wallpaper.png') center / cover fixed no-repeat,
       #F7F8FA;
+    background-image:
+      image-set(url('/nex-wallpaper.webp') type('image/webp'),
+                url('/nex-wallpaper.png') type('image/png'));
+    background-position: center;
+    background-size: cover;
+    background-attachment: fixed;
+    background-repeat: no-repeat;
+    background-color: #F7F8FA;
   }
 }
 
@@ -114,6 +132,9 @@ body {
   /* Image shows at full contrast; bubble legibility is handled by the
    * bubbles' own opaque backgrounds (bg-white / bg-brand-500). */
   background-image: url('/chat-container-bg.png');
+  background-image:
+    image-set(url('/chat-container-bg.webp') type('image/webp'),
+              url('/chat-container-bg.png') type('image/png'));
   background-size: cover;
   background-position: center;
   background-repeat: no-repeat;

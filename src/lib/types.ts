@@ -79,6 +79,37 @@ export interface NexUser {
   occupation?: string | null;
   /** Hidden online status. */
   hideOnline: boolean;
+  /**
+   * Account preferences — owner-controlled toggles surfaced in the
+   * Account Settings control centre. All four are optional on the
+   * TypeScript type so legacy records keep working; absent is treated
+   * as the safe default by every call-site. The matching DB columns
+   * land in migration 0009 (REVIEW ONLY until applied).
+   *
+   *   shopEnabled          Default true. When false, the public shop
+   *                        page renders "This shop is currently
+   *                        unavailable", listings are not discoverable
+   *                        on directory surfaces, and new enquiries
+   *                        are rejected. Existing conversations,
+   *                        listings, and messages are preserved.
+   *   statusEnabled        Default true. When false, new status
+   *                        publishing is blocked and this user's
+   *                        unexpired statuses are hidden from other
+   *                        viewers immediately. Records are preserved;
+   *                        the owner still sees their own hidden
+   *                        statuses. Turning ON restores unexpired
+   *                        statuses.
+   *   acceptsEnquiries     Default true. When false, new enquiries
+   *                        are rejected while the shop remains visible.
+   *                        Existing conversations are preserved.
+   *   profileVisibility    Default 'public'. Controls who can view the
+   *                        profile page: 'public' (anyone), 'contacts'
+   *                        (accepted contacts only), 'hidden' (404).
+   */
+  shopEnabled?: boolean;
+  statusEnabled?: boolean;
+  acceptsEnquiries?: boolean;
+  profileVisibility?: ProfileVisibility;
   createdAt: string;
   lastSeenAt: string;
   /** Present only when the guest claims — remembers original NG-id. */
@@ -211,6 +242,18 @@ export interface QuoteAddress {
 }
 
 export type Currency = 'GBP' | 'USD' | 'IDR' | 'EUR';
+
+/**
+ * Profile visibility ladder — governs who can view the public profile
+ * page at /[slug] and who can see the owner on directory surfaces.
+ *   'public'    anyone can view the profile
+ *   'contacts'  only accepted contacts can view; others get 404
+ *   'hidden'    no one but the owner can view; others get 404
+ * Absent on a user record is treated as 'public' by every call-site.
+ */
+export type ProfileVisibility = 'public' | 'contacts' | 'hidden';
+
+export const PROFILE_VISIBILITY_VALUES = ['public', 'contacts', 'hidden'] as const;
 
 /** Billing market — determines shop plan pricing. */
 export type BillingMarket = 'UK' | 'ASIA';
@@ -404,6 +447,56 @@ export interface Message {
    * absent on every message written before Status shipped.
    */
   replyToStatusId?: string | null;
+  /**
+   * In-conversation reply pointer. When present this message is a reply
+   * to another Message in the SAME conversation. The reply preview is
+   * denormalized (first ~140 chars of the referenced body, author, time)
+   * so the viewer can still render the quote strip when the referenced
+   * message has been soft-deleted for everyone. Both fields are optional
+   * so pre-2026-12-22 messages load unchanged.
+   */
+  replyToMessageId?: string | null;
+  replyToPreview?: {
+    senderUserId: string;
+    bodyPreview: string;
+    createdAt: string;
+  } | null;
+  /**
+   * Message reactions. Shape: `{ "👍": [userIdA, userIdB], "❤️": [userIdC] }`.
+   * Toggle semantics on `/api/messages/[id]/react` — adding the same emoji
+   * twice from the same user removes it. Omitted entirely when no one has
+   * reacted (keeps the in-memory JSON dump tidy).
+   */
+  reactions?: Record<string, string[]>;
+  /**
+   * Sender-only soft delete. When `deletedForEveryoneAt` is set, the
+   * viewer renders a tombstone row ("Message deleted") in place of the
+   * body. The sender is recorded in `deletedBy` so the authorization
+   * check can be re-verified by audit. Device-local "delete for me"
+   * lives in the device/messages layer and does not touch the server
+   * record — see src/lib/device/messages.ts.
+   */
+  deletedForEveryoneAt?: string | null;
+  deletedBy?: string | null;
+}
+
+/**
+ * Abuse report — persisted in-memory on the existing JSON store today.
+ * A future schema (blocked by Supabase migration freeze) will promote
+ * this to a queryable moderation surface. Context is captured as a
+ * free-form string with a bounded length so it is safe to log.
+ */
+export interface AbuseReport {
+  id: string;
+  reporterUserId: string;
+  subjectUserId: string;
+  /** Short category tag — e.g. 'spam' | 'harassment' | 'other'. */
+  reason: string;
+  /** Up-to-500-char description. */
+  context: string;
+  /** Optional conversationId for traceability. */
+  conversationId?: string | null;
+  createdAt: string;
 }
 
 /** A device/session binding — never trust a public id. */

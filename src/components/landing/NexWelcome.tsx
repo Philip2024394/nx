@@ -157,7 +157,7 @@ export default function NexWelcome() {
   return (
     <div
       className="min-h-[760px] flex flex-col bg-cover bg-center bg-no-repeat"
-      style={{ backgroundImage: "url('/nex-wallpaper-phone.png')" }}
+      style={{ backgroundImage: "image-set(url('/nex-wallpaper-phone.webp') type('image/webp'), url('/nex-wallpaper-phone.png') type('image/png'))" }}
       data-nex-welcome="root"
     >
       {/* NEX identity bar — §1 of the directive. The N tile and

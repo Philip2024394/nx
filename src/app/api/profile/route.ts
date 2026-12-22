@@ -19,6 +19,7 @@ import { normaliseSocialUrl } from '@/lib/socials';
 import { classifyAccount } from '@/lib/policy/account-class';
 import { authorizeWrite } from '@/lib/policy/storage-boundary';
 import { checkSameOrigin } from '@/lib/security/same-origin';
+import { PROFILE_VISIBILITY_VALUES } from '@/lib/types';
 
 const Body = z.object({
   displayName: z.string().min(1).max(80).optional(),
@@ -84,6 +85,22 @@ const Body = z.object({
     }),
     z.null(),
   ]).optional(),
+  // Tier A — editable fields already on NexUser.
+  //   currencyPref      display currency used by this user's session.
+  //   tagline           one-line profile tagline (null clears).
+  //   occupation        short occupation / role line (null clears).
+  hideOnline: z.boolean().optional(),
+  currencyPref: z.enum(['GBP', 'USD', 'IDR', 'EUR']).optional(),
+  tagline: z.union([z.string().max(120), z.null()]).optional(),
+  occupation: z.union([z.string().max(120), z.null()]).optional(),
+  // Tier B — Account preferences backed by migration 0009 (REVIEW ONLY).
+  //   These fields are accepted by the API and persisted in the in-process
+  //   store today. The matching Supabase columns land when migration 0009
+  //   is applied. Defaults preserve current behaviour (true / 'public').
+  shopEnabled: z.boolean().optional(),
+  statusEnabled: z.boolean().optional(),
+  acceptsEnquiries: z.boolean().optional(),
+  profileVisibility: z.enum(PROFILE_VISIBILITY_VALUES).optional(),
 });
 
 // URL validation + per-platform host allow-lists live in @/lib/socials
@@ -190,6 +207,15 @@ export async function PATCH(req: Request) {
               : patch.location.coords,
         };
 
+  // Normalise optional trimmed strings — treat empty as null so clearing
+  // the input persists as "absent" rather than "".
+  const normaliseOptionalTrim = (v: string | null | undefined): string | null | undefined => {
+    if (v === undefined) return undefined;
+    if (v === null) return null;
+    const t = v.trim();
+    return t === '' ? null : t;
+  };
+
   const next = await updateProfile(me.id, {
     displayName: patch.displayName,
     country: normalisedCountry,
@@ -198,6 +224,14 @@ export async function PATCH(req: Request) {
     profileImage: patch.profileImage,
     socials: normalisedSocials,
     location: normalisedLocation,
+    hideOnline: patch.hideOnline,
+    currencyPref: patch.currencyPref,
+    tagline: normaliseOptionalTrim(patch.tagline),
+    occupation: normaliseOptionalTrim(patch.occupation),
+    shopEnabled: patch.shopEnabled,
+    statusEnabled: patch.statusEnabled,
+    acceptsEnquiries: patch.acceptsEnquiries,
+    profileVisibility: patch.profileVisibility,
   });
   if (!next) return NextResponse.json({ error: 'update_failed' }, { status: 400 });
   return NextResponse.json({ user: next });

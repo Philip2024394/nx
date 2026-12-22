@@ -79,14 +79,25 @@ export default function StatusPlaygroundPage() {
               matching the shape the real container will take. */}
           <header className="sticky top-0 z-10 bg-white border-b border-ink-100 flex items-center justify-between px-4 py-3">
             <div>
-              <div className="text-sm font-semibold text-ink-900">Status playground</div>
+              {/* Promoted to <h1> (same classes, m-0) so the page has a
+                  heading-one for axe without adding a duplicate sr-only
+                  heading — the earlier M8 sr-only h1 caused strict-mode
+                  conflicts in the e2e smoke test which locates this
+                  element by its visible "Status playground" text. */}
+              <h1 className="text-sm font-semibold text-ink-900 m-0">Status playground</h1>
               <div className="text-[11px] text-ink-500">Batch 2 — isolated harness</div>
             </div>
             <div className="flex items-center gap-2">
               <button
                 type="button"
                 onClick={() => setCreatorOpen(true)}
-                aria-label="Open status creator"
+                // aria-label contains the visible text "New status" so
+                // axe's label-content-name-mismatch rule is satisfied
+                // (visible text must be included in accessible name);
+                // the full "open status creator" clause keeps the test
+                // harness and screen-reader context the button had
+                // before M8 dropped the aria-label.
+                aria-label="New status — open status creator"
                 className="text-xs px-2.5 py-1 rounded-md bg-brand-500 hover:bg-brand-600 text-white"
               >
                 New status
@@ -171,27 +182,11 @@ export default function StatusPlaygroundPage() {
             />
           )}
           {dailyThoughtOpen && dailyThought && (
+            // Owner directive 2026-12-22: no inline profile avatars while
+            // the daily card is open — the viewer stands alone.
             <DailyThoughtViewer
               initial={dailyThought}
               preview
-              // Owner-reported 2026-12-21: with the card open no other
-              // avatars were visible. The viewer renders an inline
-              // profile strip when given `profileStripGroups`; the
-              // playground previously omitted it, so the strip had
-              // nothing to render. Wire the live feed groups through —
-              // if the feed is still loading or empty, the viewer's
-              // internal `length > 0` guard hides the strip, so passing
-              // `feed?.groups ?? []` is safe.
-              profileStripGroups={feed?.groups ?? []}
-              onOpenGroup={(g) => {
-                // Mirror StatusHome's open path: close the daily card
-                // first so the status viewer isn't obscured, then open
-                // the tapped group (or the creator for an empty self
-                // tile).
-                setDailyThoughtOpen(false);
-                if (g.statuses.length > 0) setOpenGroup(g);
-                else if (g.isSelf) setCreatorOpen(true);
-              }}
               onClose={() => setDailyThoughtOpen(false)}
               onOpenedChanged={handleDailyThoughtOpenedChanged}
             />

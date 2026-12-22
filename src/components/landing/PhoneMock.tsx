@@ -32,6 +32,7 @@
 import type { NexUser, Product } from '@/lib/types';
 import type { ScriptedMessage } from '@/lib/preview-mode';
 import type { ContactRow } from '@/components/ContactsDrawer';
+import type { loadMenuPackages, loadMenuInbox } from '@/lib/menu/actions';
 import PersonalDestination from '@/components/PersonalDestination';
 
 type Variant = 'chat' | 'shop' | 'destination' | 'about';
@@ -46,6 +47,8 @@ export default function PhoneMock({
   scriptedMessages,
   demoContacts,
   contactsOpenInitially,
+  packagesSnapshot,
+  inboxSnapshot,
   linkToDemo: _linkToDemo = true,
 }: {
   variant: Variant;
@@ -72,6 +75,20 @@ export default function PhoneMock({
   demoContacts?: ContactRow[];
   /** Boots the ContactsDrawer open on first render in preview mode. */
   contactsOpenInitially?: boolean;
+  /**
+   * Pre-resolved Packages payload (loadMenuPackages). Passed through from
+   * the server-component landing page so the preview chassis renders the
+   * real PackagesBody with seeded data and makes no runtime network call.
+   * Honours the owner-sealed 2026-12-18 preview-mode doctrine.
+   */
+  packagesSnapshot?: Awaited<ReturnType<typeof loadMenuPackages>>;
+  /**
+   * Pre-resolved Inbox payload (loadMenuInbox). Same pattern as
+   * packagesSnapshot — pre-resolved on the server so the preview chassis's
+   * MenuPageLiveBody can show real conversations for the current visitor
+   * cookie without hitting the server-action over the network.
+   */
+  inboxSnapshot?: Awaited<ReturnType<typeof loadMenuInbox>>;
   /** Preserved for API compatibility. Currently unused — the caller renders its own "Open live demo" affordance beside the mock. */
   linkToDemo?: boolean;
 }) {
@@ -113,7 +130,7 @@ export default function PhoneMock({
           continue to attach to this element. */}
       <div
         className="relative overflow-hidden rounded-xl sm:rounded-[2rem] aspect-[9/19.5] flex flex-col bg-cover bg-center bg-no-repeat"
-        style={{ backgroundImage: "url('/nex-wallpaper-phone.png')" }}
+        style={{ backgroundImage: "image-set(url('/nex-wallpaper-phone.webp') type('image/webp'), url('/nex-wallpaper-phone.png') type('image/png'))" }}
       >
         {/* iPhone dynamic island (device chrome, not NEX chrome).
             Sits on top of the destination so it reads like a device
@@ -136,6 +153,8 @@ export default function PhoneMock({
           scriptedMessages={scriptedMessages}
           demoContacts={demoContacts}
           contactsOpenInitially={contactsOpenInitially}
+          packagesSnapshot={packagesSnapshot}
+          inboxSnapshot={inboxSnapshot}
         />
       </div>
     </div>

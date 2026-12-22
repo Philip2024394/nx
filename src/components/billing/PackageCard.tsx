@@ -13,7 +13,10 @@ export function PackageCard({ pkg }: { pkg: Package }) {
   return (
     <div className="rounded-xl border border-ink-100 p-4 bg-white">
       <div className="flex items-baseline justify-between gap-2">
-        <h3 className="font-semibold text-ink-900">{pkg.name}</h3>
+        {/* h2 — this card sits directly under a page-level h1 on
+            /checkout (index). Was previously h3, which tripped the
+            heading-order rule by skipping h2. */}
+        <h2 className="font-semibold text-ink-900">{pkg.name}</h2>
         <div className="text-right">
           <div className="text-xl font-bold">{formatPackagePrice(pkg)}</div>
           <div className="text-[11px] text-ink-400">

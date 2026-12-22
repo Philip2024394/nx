@@ -62,6 +62,10 @@ export default async function PackagesPage() {
 
   return (
     <main className="min-h-screen bg-ink-50/50 sm:bg-ink-100/40">
+      {/* sr-only h1 for mobile — the visible h1 below sits inside
+          `hidden sm:block` and so is unavailable on mobile viewports.
+          This gives page-has-heading-one a target on every width. */}
+      <h1 className="sr-only sm:hidden">Choose your package</h1>
       {/*
        * Desktop-only header card above the iPhone frame. Owner
        * directive 2026-12-19: desktop should carry a header text +

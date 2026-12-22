@@ -1,9 +1,11 @@
 import { notFound } from 'next/navigation';
-import { getUserBySlug, listProductsByShop } from '@/lib/data/store';
+import { areAcceptedContacts, getUserBySlug, listProductsByShop } from '@/lib/data/store';
 import { getOrCreateVisitor } from '@/lib/session/session';
 import PersonalDestination from '@/components/PersonalDestination';
 import PhoneFrame from '@/components/PhoneFrame';
 import SampleProfileRibbon from '@/components/landing/SampleProfileRibbon';
+import { canViewProfile, isShopEnabled } from '@/lib/account/preferences';
+import { canonicalShopUrl } from '@/lib/share/urls';
 
 type Params = Promise<{ slug: string }>;
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
@@ -38,19 +40,48 @@ export default async function SlugPage({
   const owner = await getUserBySlug(slug);
   if (!owner) notFound();
   const visitor = await getOrCreateVisitor();
-  const products = await listProductsByShop(owner.id, { onlyPublished: true });
+
+  // Profile-visibility gate (owner-sealed 2026-12-22):
+  //   hidden    → always 404 to non-owners
+  //   contacts  → 404 unless visitor is the owner or an accepted contact
+  //   public    → anyone can view
+  // We return notFound() rather than a 403 page because the visibility
+  // mode is itself a privacy choice — leaking "exists but hidden" would
+  // defeat its purpose.
+  const viewerIsOwner = visitor.id === owner.id;
+  const isAcceptedContact = viewerIsOwner
+    ? false
+    : await areAcceptedContacts(owner.id, visitor.id);
+  if (!canViewProfile({ owner, viewerIsOwner, isAcceptedContact })) {
+    notFound();
+  }
+
+  // Shop OFF: identity + chat surfaces still render; the shop tab shows
+  // "This shop is currently unavailable" and listings are not passed in,
+  // so no product is discoverable through this page.
+  const shopDisabled = !isShopEnabled(owner);
+  const products = shopDisabled
+    ? []
+    : await listProductsByShop(owner.id, { onlyPublished: true });
   const isSample = sp.sample === '1';
   return (
-    <PhoneFrame ariaLabel={`${owner.displayName}'s NEX destination`}>
-      {isSample && <SampleProfileRibbon />}
-      <PersonalDestination
-        owner={owner}
-        visitor={visitor}
-        products={products}
-        chassisWrapped
-        isSample={isSample}
-      />
-    </PhoneFrame>
+    <main>
+      {/* sr-only h1 — PersonalDestination's visible header is a <div>, so
+          we add an invisible h1 here to satisfy page-has-heading-one
+          without changing the visual design. */}
+      <h1 className="sr-only">{owner.displayName}&apos;s NEX destination</h1>
+      <PhoneFrame ariaLabel={`${owner.displayName}'s NEX destination`}>
+        {isSample && <SampleProfileRibbon />}
+        <PersonalDestination
+          owner={owner}
+          visitor={visitor}
+          products={products}
+          chassisWrapped
+          isSample={isSample}
+          shopDisabled={shopDisabled}
+        />
+      </PhoneFrame>
+    </main>
   );
 }
 
@@ -62,9 +93,34 @@ export async function generateMetadata({ params }: { params: Params }) {
   // Add-to-Home-Screen action from this page, the resulting shortcut
   // carries THIS contact's name and avatar — not the generic NEX one —
   // because the browser reads whichever manifest is linked on the page.
+  //
+  // OG / Twitter card metadata (owner directive 2026-12-22, §6):
+  // enrich the social-preview surface so a shared NEX destination
+  // renders a proper card on WhatsApp, Slack, iMessage, Twitter/X,
+  // Facebook, LinkedIn etc. The crawler reads these from the
+  // server-rendered HTML — client-only updates would be invisible.
+  const url = canonicalShopUrl(slug);
+  const title = `${owner.displayName} · NEX`;
+  const description = owner.about ?? `Chat with ${owner.displayName} on NEX.`;
+  const image = owner.profileImage ?? undefined;
   return {
-    title: `${owner.displayName} · NEX`,
-    description: owner.about ?? `Chat with ${owner.displayName} on NEX.`,
+    title,
+    description,
     manifest: `/api/manifest/${encodeURIComponent(slug)}`,
+    alternates: { canonical: url },
+    openGraph: {
+      type: 'website',
+      url,
+      title,
+      description,
+      siteName: 'NEX',
+      images: image ? [{ url: image, alt: owner.displayName }] : [],
+    },
+    twitter: {
+      card: image ? 'summary_large_image' : 'summary',
+      title,
+      description,
+      images: image ? [image] : [],
+    },
   };
 }

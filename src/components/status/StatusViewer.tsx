@@ -231,7 +231,7 @@ export default function StatusViewer({
           top: 0, right: 0, bottom: 0, left: 0,
           pointerEvents: 'none',
           zIndex: 0,
-          backgroundImage: "url('/nex-wallpaper-phone.png')",
+          backgroundImage: "image-set(url('/nex-wallpaper-phone.webp') type('image/webp'), url('/nex-wallpaper-phone.png') type('image/png'))",
           backgroundSize: 'cover',
           backgroundPosition: 'center',
           backgroundRepeat: 'no-repeat',

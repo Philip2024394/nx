@@ -9,7 +9,7 @@
     "start": "next start -p 3000",
     "typecheck": "tsc --noEmit",
     "lint": "next lint",
-    "test": "node --test src/lib/server/error-logger.test.ts scripts/rls-inventory.test.ts scripts/preflight-env.test.ts",
+    "test": "node --experimental-strip-types --test src/lib/server/error-logger.test.ts src/lib/server/error-logger-alert.test.ts src/lib/server/error-logger-alert-dispatch.test.ts scripts/rls-inventory.test.ts scripts/preflight-env.test.ts scripts/hq-mint-bootstrap.test.ts src/lib/hq/auth/roles.test.ts src/lib/hq/auth/elevation.test.ts src/lib/hq/bootstrap/token.test.ts src/lib/hq/bootstrap/redeem.test.ts src/lib/hq/audit/events.test.ts src/lib/hq/db/memory-adapter.test.ts src/lib/hq/mfa/crypto.test.ts src/lib/hq/session/hmac.test.ts src/lib/hq/analytics/events.test.ts src/lib/hq/server/require-admin.test.ts src/components/chat/ProductCardMessage.test.ts src/lib/chat/stickers.test.ts src/lib/account/preferences.test.ts src/lib/share/urls.test.ts src/lib/share/messages.test.ts src/lib/share/destinations.test.ts src/lib/share/qr.test.ts",
     "preflight": "node --experimental-strip-types scripts/preflight-env.ts",
     "e2e": "playwright test",
     "e2e:ui": "playwright test --ui"
@@ -24,19 +24,28 @@
     "zod": "3.24.1"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
     "@playwright/test": "^1.66.1",
     "@types/node": "22.10.5",
     "@types/react": "19.0.4",
     "@types/react-dom": "19.0.2",
     "autoprefixer": "10.4.20",
+    "chrome-launcher": "^1.2.3",
     "eslint": "9.17.0",
     "eslint-config-next": "15.1.3",
+    "lighthouse": "^13.9.1",
     "postcss": "8.4.49",
+    "sharp": "^0.35.6",
     "tailwindcss": "3.4.17",
     "typescript": "5.7.2"
   },
   "packageManager": "pnpm@10.22.0",
   "engines": {
     "node": ">=20"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "sharp"
+    ]
   }
 }

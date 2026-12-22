@@ -9,10 +9,8 @@ import PhoneMock from '@/components/landing/PhoneMock';
 import type { ScriptedMessage } from '@/lib/preview-mode';
 import type { ContactRow } from '@/components/ContactsDrawer';
 import WhatsNext from '@/components/landing/WhatsNext';
-import {
-  listDoorKnockerPackages,
-  formatDoorKnockerPrice,
-} from '@/lib/door-knocker/pricing';
+import { listDoorKnockerPackages } from '@/lib/door-knocker/pricing';
+import { loadMenuPackages, loadMenuInbox } from '@/lib/menu/actions';
 
 /**
  * Public NEX landing page.
@@ -64,6 +62,24 @@ export default async function Home() {
   // leaves the landing page already holding a guest cookie — share
   // links then "just work" without a second redirect.
   const visitor = await getOrCreateVisitor();
+
+  // Pre-resolve Packages + Inbox server-side for the preview chassis.
+  //
+  // Owner directive 2026-12-22 turns the preview-chassis Packages and
+  // Inbox placeholders into the real NEX windows, while the owner-sealed
+  // 2026-12-18 preview-mode doctrine forbids runtime network calls from
+  // the preview chassis. Resolving the server actions here on the server
+  // component and threading the results through <PhoneMock> →
+  // <PersonalDestination> → <MenuPage> → <MenuPageLiveBody> as seed props
+  // satisfies both: the data lands in the server-rendered HTML and the
+  // live-body skips its useEffect fetch when seeded.
+  //
+  // Both actions are visitor-scoped via `getOrCreateVisitor()`, so the
+  // Inbox always shows the arriving guest's OWN conversations (typically
+  // empty on first touch — honest, not invented) and Packages always
+  // shows the guest's own entitlement/market snapshot.
+  const packagesSnapshot = await loadMenuPackages();
+  const inboxSnapshot = await loadMenuInbox();
 
   // Load Alex — the seed personal destination — with the SAME queries
   // the live `/[slug]` route uses. The landing's `<PhoneMock>` renders
@@ -399,6 +415,8 @@ export default async function Home() {
                   visitor={visitor}
                   products={clareProducts}
                   scriptedMessages={heroChatScript}
+                  packagesSnapshot={packagesSnapshot}
+                  inboxSnapshot={inboxSnapshot}
                 />
               )}
               {/*
@@ -559,6 +577,8 @@ export default async function Home() {
                    * surface that works with any owner.
                    */
                   scriptedMessages={heroChatScript}
+                  packagesSnapshot={packagesSnapshot}
+                  inboxSnapshot={inboxSnapshot}
                 />
               )}
             </div>
@@ -646,6 +666,8 @@ export default async function Home() {
                   owner={alex}
                   visitor={visitor}
                   products={alexProducts}
+                  packagesSnapshot={packagesSnapshot}
+                  inboxSnapshot={inboxSnapshot}
                 />
               )}
             </div>
@@ -662,52 +684,65 @@ export default async function Home() {
             the same disabled-purchase posture). */}
         <section className="relative py-20 sm:py-28 px-5 sm:px-8">
           <div className="max-w-6xl mx-auto">
-            <SectionHeading
-              eyebrow="Door Knocker"
-              title={<>Open doors for your shop. <span className="text-brand-500">NEX does the knocking.</span></>}
-              lede="Door Knocker is a NEX-run introduction service. Pick a package — Starter 100 doors, Professional 200, Elite 300 — and we knock. Every door that opens is a direct chat line into your NEX destination. We promise the door opens; we don't promise every person wants to chat. The ones who do get your full shop."
-            />
+            {/* Tinted container (owner direction 2026-12-22): the Door
+                Knocker lede + 3 image tiles sit inside a single dark
+                tinted-black container tinged with brand orange, matching
+                the rest of the NEX section cards. Posters inside render
+                at natural full height/width — no aspect-ratio crop, no
+                letterboxing — so the supplied artwork fills each tile. */}
+            <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-ink-900 via-ink-900 to-[rgba(255,114,0,0.18)] p-6 sm:p-10 shadow-[0_30px_80px_-40px_rgba(10,11,16,0.55)]">
+              <div className="max-w-2xl">
+                <div className="text-[11px] uppercase tracking-[0.18em] font-bold text-brand-500">
+                  Door Knocker
+                </div>
+                <h2 className="mt-3 text-4xl sm:text-5xl font-black tracking-tight text-white leading-[1.05]">
+                  Open doors for your shop.{' '}
+                  <span className="text-brand-500">NEX does the knocking.</span>
+                </h2>
+                <p className="mt-5 text-[15px] text-white/80 leading-relaxed">
+                  Door Knocker is a NEX-run introduction service. Pick a
+                  package — Starter 100 doors, Professional 200, Elite
+                  300 — and we knock. Every door that opens is a direct
+                  chat line into your NEX destination. We promise the
+                  door opens; we don&apos;t promise every person wants
+                  to chat. The ones who do get your full shop.
+                </p>
+              </div>
 
-            <div className="mt-10 grid md:grid-cols-3 gap-5">
-              {listDoorKnockerPackages().map((pkg) => (
-                <article
-                  key={pkg.id}
-                  className={
-                    'relative flex flex-col overflow-hidden rounded-2xl border bg-white shadow-soft transition hover:-translate-y-0.5 ' +
-                    (pkg.id === 'professional'
-                      ? 'border-brand-500/60 shadow-[0_18px_50px_-18px_rgba(255,114,0,0.35)]'
-                      : 'border-ink-100 hover:shadow-[0_18px_50px_-18px_rgba(10,11,16,0.25)]')
-                  }
-                >
-                  {pkg.id === 'professional' && (
-                    <div className="absolute top-3 right-3 z-10 px-2.5 py-1 rounded-full bg-brand-500 text-white text-[10px] font-bold uppercase tracking-wider shadow">
-                      Most popular
-                    </div>
-                  )}
-                  <div className="relative aspect-[4/3] w-full overflow-hidden bg-ink-100">
-                    <img
-                      src={pkg.imageSrc}
-                      alt={pkg.imageAlt}
-                      className="absolute inset-0 w-full h-full object-cover select-none"
-                      loading="lazy"
-                      decoding="async"
-                    />
-                  </div>
-                  <div className="flex flex-1 flex-col p-5">
-                    <div className="flex items-baseline justify-between gap-3">
-                      <h3 className="text-xl font-black tracking-tight text-ink-900">{pkg.name}</h3>
-                      <div className="text-right">
-                        <div className="text-2xl font-black text-ink-900">{formatDoorKnockerPrice(pkg)}</div>
-                        <div className="text-[10px] uppercase tracking-wider text-ink-400 font-semibold">
-                          Indicative · non-binding
-                        </div>
+              <div className="mt-10 grid md:grid-cols-3 gap-5">
+                {listDoorKnockerPackages().map((pkg) => {
+                  const posterSrc = `/door-knocker/${pkg.id}-poster.png`;
+                  return (
+                    <article
+                      key={pkg.id}
+                      className="group flex flex-col overflow-hidden rounded-2xl bg-white/5 ring-1 ring-white/10 shadow-soft transition hover:-translate-y-0.5 hover:shadow-[0_18px_50px_-18px_rgba(0,0,0,0.45)]"
+                    >
+                      <Link
+                        href={`/checkout/door-knocker?package=${pkg.id}`}
+                        aria-label={`View ${pkg.name} Door Knocker package details and purchase`}
+                        className="block w-full"
+                      >
+                        <img
+                          src={posterSrc}
+                          alt={pkg.imageAlt}
+                          className="block w-full h-auto select-none"
+                          loading="lazy"
+                          decoding="async"
+                        />
+                      </Link>
+                      <div className="p-4">
+                        <Link
+                          href={`/checkout/door-knocker?package=${pkg.id}`}
+                          className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-brand-500 hover:bg-brand-600 text-white py-3 text-sm font-semibold shadow-[0_10px_30px_-12px_rgba(255,114,0,0.6)] transition"
+                        >
+                          View details &amp; purchase
+                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
+                        </Link>
                       </div>
-                    </div>
-                    <p className="mt-2 text-[13px] text-ink-700 leading-relaxed">{pkg.tagline}</p>
-                    <p className="mt-3 text-[11px] text-ink-400 leading-relaxed italic">{pkg.envelope}</p>
-                  </div>
-                </article>
-              ))}
+                    </article>
+                  );
+                })}
+              </div>
             </div>
 
             <div className="mt-8 rounded-2xl bg-ink-900 text-white p-6 sm:p-7 shadow-[0_30px_80px_-40px_rgba(10,11,16,0.55)]">
@@ -842,6 +877,8 @@ export default async function Home() {
                       products={alexProducts}
                       contactsOpenInitially
                       demoContacts={personalDestinationDemoContacts}
+                      packagesSnapshot={packagesSnapshot}
+                      inboxSnapshot={inboxSnapshot}
                     />
                   )}
                 </div>
@@ -980,7 +1017,7 @@ export default async function Home() {
              */}
             <div
               className="relative overflow-hidden rounded-3xl border border-ink-100 shadow-[0_40px_120px_-40px_rgba(10,11,16,0.35)] bg-cover bg-center bg-no-repeat aspect-[1672/941]"
-              style={{ backgroundImage: "url('/final-cta-bg.png')" }}
+              style={{ backgroundImage: "image-set(url('/final-cta-bg.webp') type('image/webp'), url('/final-cta-bg.png') type('image/png'))" }}
             >
               <div className="absolute bottom-6 right-6 sm:bottom-8 sm:right-8 flex flex-col items-end gap-3">
                 <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">

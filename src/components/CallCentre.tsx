@@ -445,7 +445,7 @@ export function CallCentreTriggerButton({ onClick, ariaLabel = 'Open Call Centre
       type="button"
       onClick={onClick}
       aria-label={ariaLabel}
-      className="shrink-0 w-10 h-10 grid place-items-center rounded-full bg-ink-900 hover:bg-ink-800 text-white shadow-[0_4px_12px_rgba(10,11,16,0.25)] transition"
+      className="shrink-0 w-11 h-11 grid place-items-center rounded-full bg-ink-900 hover:bg-ink-800 text-white shadow-[0_4px_12px_rgba(10,11,16,0.25)] transition"
       title="Call Centre"
     >
       <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">

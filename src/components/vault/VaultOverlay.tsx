@@ -22,65 +22,135 @@ import type { VaultEntitlementView, VaultItem, VaultSession } from '@/lib/vault/
 import { onVaultSaveRequest, type VaultSaveRequestDetail } from '@/lib/vault/long-press';
 
 type Phase =
-  | { kind: 'loading' }
   | { kind: 'setup' }
   | { kind: 'unlock' }
   | { kind: 'cooldown'; until: string; attempts: number }
-  | { kind: 'grid' }
-  | { kind: 'error'; message: string };
+  | { kind: 'grid' };
 
 export default function VaultOverlay() {
-  const [phase, setPhase] = useState<Phase>({ kind: 'loading' });
+  // Owner directive 2026-12-21: the Vault page must DISPLAY with its
+  // features visible from the moment it mounts. No loading takeover,
+  // no error takeover. We seed the phase to `setup` (the first-time
+  // entry — safest default because it reveals the PIN keypad and does
+  // not pretend the user is unlocked). The refreshSession call then
+  // reconciles to the real state (unlock / cooldown / grid) once the
+  // backend answers. A banner surfaces any backend failure without
+  // hiding the UI.
+  const [phase, setPhase] = useState<Phase>({ kind: 'setup' });
   const [entitlement, setEntitlement] = useState<VaultEntitlementView | null>(null);
   const [items, setItems] = useState<VaultItem[]>([]);
   const [pendingSave, setPendingSave] = useState<VaultSaveRequestDetail | null>(null);
   const [recoveryCode, setRecoveryCode] = useState<string | null>(null);
   const [showRecovery, setShowRecovery] = useState(false);
+  // Owner directive 2026-12-21: when the backend session read fails
+  // (service-role missing, 5xx, network timeout, etc.) the Vault page
+  // must still render with all its features visible — only a non-
+  // blocking banner at the top signals the degraded state. We keep the
+  // error message as an independent state so the phase can still show
+  // the setup / unlock / grid UI underneath.
+  const [backendError, setBackendError] = useState<string | null>(null);
 
-  // Fetch session + entitlement on mount. Both are cheap reads, but we
-  // bound them with a 10-second timeout via AbortController so a wedged
-  // server cannot leave the user staring at "Loading vault…" forever.
-  // On timeout or network failure we surface an error phase with a
-  // "Try again" button rather than silently retrying — the user needs
-  // to know the request failed.
-  const refreshSession = useCallback(async () => {
-    setPhase({ kind: 'loading' });
-    const ac = new AbortController();
-    const timer = setTimeout(() => ac.abort(), 10_000);
-    try {
-      const [sRes, eRes] = await Promise.all([
-        fetch('/api/vault/pin/status', { credentials: 'same-origin', signal: ac.signal }),
-        fetch('/api/vault/entitlement', { credentials: 'same-origin', signal: ac.signal }),
-      ]);
-      if (!sRes.ok) throw new Error(`status_${sRes.status}`);
-      const session = (await sRes.json()) as VaultSession;
-      if (eRes.ok) {
-        const ent = (await eRes.json()) as { entitlement: VaultEntitlementView };
-        setEntitlement(ent.entitlement);
-      }
-      if (!session.hasPin) {
-        setPhase({ kind: 'setup' });
-      } else if (session.unlock.status === 'cooldown') {
-        setPhase({ kind: 'cooldown', until: session.unlock.until, attempts: session.unlock.attempts });
-      } else if (session.unlock.status === 'unlocked') {
-        setPhase({ kind: 'grid' });
-      } else {
-        setPhase({ kind: 'unlock' });
-      }
-    } catch (e: unknown) {
-      const message =
-        e instanceof DOMException && e.name === 'AbortError'
-          ? 'timeout'
-          : e instanceof Error
-            ? e.message
-            : 'load_failed';
-      setPhase({ kind: 'error', message });
-    } finally {
-      clearTimeout(timer);
+  // Fetch session + entitlement on mount with transparent retries.
+  //
+  // The user previously saw "The vault backend didn't respond in time"
+  // whenever the Next.js dev server was cold-compiling the /api/vault/*
+  // routes on first request — a benign startup cost, not a real outage.
+  // Fix (owner directive 2026-12-21): the fetch is now durable.
+  //
+  //  - 25s per-attempt timeout (up from 10s) tolerates cold compiles.
+  //  - Up to 3 attempts with 500ms / 1500ms backoffs. The banner only
+  //    appears after all three fail — a genuine persistent outage.
+  //  - Auto-retry fires when the tab becomes visible again (handled
+  //    separately in the visibilitychange effect below) so leaving and
+  //    returning restores a dropped connection without any user action.
+  //  - AbortError on the final attempt still reports `timeout`; pure
+  //    network failures report their underlying Error.message. The
+  //    inline submit error paths in the sub-components are untouched.
+  const doFetchOnce = async (signal: AbortSignal) => {
+    const [sRes, eRes] = await Promise.all([
+      fetch('/api/vault/pin/status', { credentials: 'same-origin', signal }),
+      fetch('/api/vault/entitlement', { credentials: 'same-origin', signal }),
+    ]);
+    if (!sRes.ok) throw new Error(`status_${sRes.status}`);
+    const session = (await sRes.json()) as VaultSession;
+    let entitlementView: VaultEntitlementView | null = null;
+    if (eRes.ok) {
+      const ent = (await eRes.json()) as { entitlement: VaultEntitlementView };
+      entitlementView = ent.entitlement;
     }
+    return { session, entitlementView };
+  };
+
+  const refreshSession = useCallback(async () => {
+    // Deliberately NOT resetting phase here — the user is already
+    // looking at the Vault UI (setup / unlock / grid). We only swap
+    // phases once the backend returns a real session state. Owner
+    // directive 2026-12-21: no loading takeover.
+    setBackendError(null);
+
+    const backoffsMs = [0, 500, 1500];
+    let lastError: unknown = null;
+
+    for (let attempt = 0; attempt < backoffsMs.length; attempt++) {
+      const wait = backoffsMs[attempt] ?? 0;
+      if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+      const ac = new AbortController();
+      const timer = setTimeout(() => ac.abort(), 25_000);
+      try {
+        const { session, entitlementView } = await doFetchOnce(ac.signal);
+        clearTimeout(timer);
+        if (entitlementView) setEntitlement(entitlementView);
+        if (!session.hasPin) {
+          setPhase({ kind: 'setup' });
+        } else if (session.unlock.status === 'cooldown') {
+          setPhase({ kind: 'cooldown', until: session.unlock.until, attempts: session.unlock.attempts });
+        } else if (session.unlock.status === 'unlocked') {
+          setPhase({ kind: 'grid' });
+        } else {
+          setPhase({ kind: 'unlock' });
+        }
+        // Success — short-circuit before the banner fires.
+        return;
+      } catch (e: unknown) {
+        clearTimeout(timer);
+        lastError = e;
+        // Fall through to next attempt.
+      }
+    }
+
+    // All attempts failed — degrade to setup phase with a dismissible
+    // banner. The sub-components' own submit paths will show inline
+    // errors if their own calls fail; nothing here is a hard block.
+    const message =
+      lastError instanceof DOMException && lastError.name === 'AbortError'
+        ? 'timeout'
+        : lastError instanceof Error
+          ? lastError.message
+          : 'load_failed';
+    setBackendError(message);
+    setPhase({ kind: 'setup' });
   }, []);
 
   useEffect(() => { void refreshSession(); }, [refreshSession]);
+
+  // Auto-recovery: if the banner is showing and the tab regains focus
+  // (or visibility), silently re-attempt. Dev-server HMR, laptop sleep,
+  // and transient network blips all drop into this path so the owner
+  // never has to click Retry manually unless the backend is still
+  // actually down after a visibility cycle.
+  useEffect(() => {
+    if (!backendError) return;
+    const retry = () => { void refreshSession(); };
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') retry();
+    };
+    window.addEventListener('focus', retry);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.removeEventListener('focus', retry);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [backendError, refreshSession]);
 
   // Save-request listener. If the Vault is open at long-press time, we
   // can present the confirm modal immediately. If the Vault is locked,
@@ -106,34 +176,24 @@ export default function VaultOverlay() {
   }, [phase.kind, refreshItems]);
 
   // Branch renderers ----------------------------------------------------
-  if (phase.kind === 'loading') {
-    return <CenterMessage>Loading vault…</CenterMessage>;
-  }
-  if (phase.kind === 'error') {
-    const friendly =
-      phase.message === 'timeout'
-        ? "The vault didn't respond in time."
-        : 'We could not load the vault just now.';
-    return (
-      <div className="h-full grid place-items-center p-6 text-center">
-        <div className="flex flex-col items-center gap-3 max-w-sm">
-          <div className="text-sm text-ink-800">{friendly}</div>
-          <div className="text-xs text-ink-600">Check your connection, then try again.</div>
-          <button
-            type="button"
-            onClick={() => { void refreshSession(); }}
-            className="mt-1 rounded-md bg-ink-900 text-white px-3 py-2 text-sm font-semibold"
-          >
-            Try again
-          </button>
-        </div>
-      </div>
-    );
-  }
+  // No loading phase: we seeded `phase` to 'setup' on mount so the user
+  // sees the Vault UI immediately. Subsequent fetch results reconcile
+  // the phase in place.
 
   return (
     <div className="flex flex-col h-full relative">
+      {/* Owner directive 2026-12-21: no × close button on home-page
+          containers (vault/profile/about/location). Users divert via the
+          four primary nav icons (SHOP/PROFILE/ABOUT/LOCATION in the
+          header), the burger menu's settings links, or browser Back. */}
       <VaultHeader entitlement={entitlement} />
+      {backendError && (
+        <VaultBackendBanner
+          message={backendError}
+          onRetry={() => { void refreshSession(); }}
+          onDismiss={() => setBackendError(null)}
+        />
+      )}
       {phase.kind === 'setup' && (
         <VaultPinSetup
           onDone={(code) => {
@@ -212,11 +272,16 @@ export default function VaultOverlay() {
 // Header strip — tier + state badge.
 // =====================================================================
 function VaultHeader({ entitlement }: { entitlement: VaultEntitlementView | null }) {
+  // Owner directive 2026-12-21: only ONE Vault mark in the header area —
+  // the big centered VaultBigIcon below is the single visual anchor, so
+  // this strip no longer repeats a shield icon + "NEX Vault" title. We
+  // also dropped the "Free — read-only once subscribed" badge: the free
+  // state is the default and advertising it on every open added noise
+  // without helping the owner act. Paid/grace/locked badges remain so
+  // the owner can see subscription health at a glance.
   const badge = (() => {
     if (!entitlement) return null;
-    if (entitlement.tier === 'free') {
-      return <span className="text-[10px] font-semibold uppercase tracking-wide text-ink-600 bg-ink-100 border border-ink-200/60 rounded-full px-2 py-0.5">Free — read-only once subscribed</span>;
-    }
+    if (entitlement.tier === 'free') return null;
     if (entitlement.state === 'active') {
       return <span className="text-[10px] font-semibold uppercase tracking-wide text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-full px-2 py-0.5">Business · Active</span>;
     }
@@ -226,40 +291,97 @@ function VaultHeader({ entitlement }: { entitlement: VaultEntitlementView | null
     }
     return <span className="text-[10px] font-semibold uppercase tracking-wide text-rose-700 bg-rose-50 border border-rose-200 rounded-full px-2 py-0.5">Locked — reactivate to restore</span>;
   })();
+  if (!badge) return null;
   return (
-    <div className="flex items-center gap-2 px-4 py-2 border-b border-ink-200/60 bg-white/60">
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="text-ink-700" aria-hidden="true">
-        <path d="M3 7l9-4 9 4v6c0 5-4 8-9 10-5-2-9-5-9-10V7z" />
-        <rect x="10" y="11" width="4" height="4" rx="0.5" />
-        <path d="M12 7v4" />
-      </svg>
-      <div className="text-sm font-semibold text-ink-900">NEX Vault</div>
-      <div className="flex-1" />
+    <div className="flex items-center justify-end px-4 py-2 border-b border-ink-200/60 bg-white/60">
       {badge}
     </div>
   );
 }
 
 // =====================================================================
-// Pin setup.
+// Backend-degraded banner. Sits directly under VaultHeader when the
+// initial session read fails (e.g. Supabase service-role missing, 5xx,
+// network timeout). The rest of the Vault UI stays visible underneath
+// so the user can see the PIN setup / unlock / grid as it would look
+// when connected — only submits that actually hit the broken backend
+// will fail, and those surface their own inline errors.
 // =====================================================================
+function VaultBackendBanner({
+  message,
+  onRetry,
+  onDismiss,
+}: {
+  message: string;
+  onRetry: () => void;
+  onDismiss: () => void;
+}) {
+  const friendly =
+    message === 'timeout'
+      ? "The vault backend didn't respond in time."
+      : 'Vault backend is unreachable right now.';
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      className="flex items-center gap-2 px-4 py-2 border-b border-amber-200 bg-amber-50 text-amber-900"
+    >
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z" />
+        <line x1="12" y1="9" x2="12" y2="13" />
+        <line x1="12" y1="17" x2="12.01" y2="17" />
+      </svg>
+      <div className="text-xs flex-1 min-w-0">
+        <div className="font-semibold">{friendly}</div>
+        <div className="text-[11px] text-amber-800/80">
+          You can see the Vault, but saves and unlocks will fail until the connection returns.
+        </div>
+      </div>
+      <button
+        type="button"
+        onClick={onRetry}
+        className="text-[11px] font-semibold rounded-md bg-amber-900 text-white px-2 py-1 hover:bg-amber-800"
+      >
+        Retry
+      </button>
+      <button
+        type="button"
+        onClick={onDismiss}
+        aria-label="Dismiss"
+        className="text-amber-900/70 hover:text-amber-900 text-sm leading-none px-1"
+      >
+        ✕
+      </button>
+    </div>
+  );
+}
+
+// =====================================================================
+// Pin setup — two-step flow: enter → confirm.
+//
+// Owner directive 2026-12-21: 4-digit PIN (reduced from 6). Do not
+// show both PIN + Confirm PIN fields at once. The owner enters their
+// PIN once (4 single-digit boxes), and only after all 4 digits are
+// filled does the UI advance to the confirmation step with a fresh
+// empty set of boxes. Entropy loss is offset server-side by the 24h
+// lockout on the 5th consecutive wrong attempt.
+// =====================================================================
+const PIN_LENGTH = 4;
 function VaultPinSetup({ onDone }: { onDone: (recoveryCode: string) => void }) {
+  const [step, setStep] = useState<'enter' | 'confirm'>('enter');
   const [pin, setPin] = useState('');
   const [confirm, setConfirm] = useState('');
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  async function submit() {
-    setErr(null);
-    if (!/^\d{6}$/.test(pin)) { setErr('PIN must be exactly 6 digits.'); return; }
-    if (pin !== confirm) { setErr("The two PINs don&apos;t match."); return; }
+  const doSubmit = useCallback(async (finalPin: string) => {
     setBusy(true);
     try {
       const res = await fetch('/api/vault/pin/setup', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         credentials: 'same-origin',
-        body: JSON.stringify({ pin }),
+        body: JSON.stringify({ pin: finalPin }),
       });
       if (!res.ok) {
         const b = await res.json().catch(() => ({ error: 'unknown' }));
@@ -271,27 +393,55 @@ function VaultPinSetup({ onDone }: { onDone: (recoveryCode: string) => void }) {
     } finally {
       setBusy(false);
     }
-  }
+  }, [onDone]);
+
+  // Advance from step 1 → step 2 once all PIN_LENGTH digits are in.
+  useEffect(() => {
+    if (step === 'enter' && pin.length === PIN_LENGTH) {
+      setErr(null);
+      setConfirm('');
+      setStep('confirm');
+    }
+  }, [step, pin]);
+
+  // Auto-verify step 2 as soon as the user fills all PIN_LENGTH digits.
+  // Match → submit. Mismatch → reset to step 1 with an error.
+  useEffect(() => {
+    if (step !== 'confirm' || confirm.length !== PIN_LENGTH || busy) return;
+    if (confirm === pin) {
+      void doSubmit(pin);
+    } else {
+      setErr("The PINs didn't match — please try again.");
+      setPin('');
+      setConfirm('');
+      setStep('enter');
+    }
+  }, [step, confirm, pin, busy, doSubmit]);
 
   return (
-    <div className="px-5 py-6 flex flex-col gap-4 overflow-y-auto">
-      <div>
-        <h2 className="text-base font-semibold text-ink-900">Set a 6-digit PIN</h2>
-        <p className="text-sm text-ink-700 mt-1">
-          Your Vault is private. The PIN unlocks it on this device and any
-          device you sign into. If you lose the PIN, use the recovery code
-          we&apos;ll show you next — it&apos;s the only way back in.
-        </p>
+    <div className="flex-1 overflow-y-auto chat-scroll">
+      <div className="min-h-full flex flex-col items-center justify-center px-6 py-8 gap-5 text-center">
+        <VaultBigIcon />
+        <div>
+          <h2 className="text-lg font-semibold text-ink-900">
+            {step === 'enter' ? 'Set a 4-digit PIN' : 'Confirm your PIN'}
+          </h2>
+          <p className="text-sm text-ink-700 mt-2 max-w-[18rem] mx-auto">
+            {step === 'enter'
+              ? 'Your Vault is private. The PIN unlocks it on this device and any device you sign into.'
+              : 'Enter the same 4 digits again to confirm.'}
+          </p>
+        </div>
+        <PinBoxes
+          key={step}
+          value={step === 'enter' ? pin : confirm}
+          onChange={step === 'enter' ? setPin : setConfirm}
+          disabled={busy}
+          autoFocus
+        />
+        {err && <div className="text-sm text-rose-700">{err}</div>}
+        {busy && <div className="text-xs text-ink-500">Creating your vault…</div>}
       </div>
-      <PinField label="PIN" value={pin} onChange={setPin} />
-      <PinField label="Confirm PIN" value={confirm} onChange={setConfirm} />
-      {err && <div className="text-sm text-rose-700">{err}</div>}
-      <button
-        type="button"
-        disabled={busy}
-        onClick={submit}
-        className="rounded-md bg-ink-900 text-white px-3 py-2 text-sm font-semibold disabled:opacity-50"
-      >{busy ? 'Setting up…' : 'Create vault'}</button>
     </div>
   );
 }
@@ -315,16 +465,15 @@ function VaultPinUnlock({
   const [recoveryCode, setRecoveryCode] = useState('');
   const [newPin, setNewPin] = useState('');
 
-  async function submit() {
+  const submit = useCallback(async (finalPin: string) => {
     setErr(null);
-    if (!/^\d{6}$/.test(pin)) { setErr('Enter all 6 digits.'); return; }
     setBusy(true);
     try {
       const res = await fetch('/api/vault/pin/verify', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         credentials: 'same-origin',
-        body: JSON.stringify({ pin }),
+        body: JSON.stringify({ pin: finalPin }),
       });
       if (res.ok) { onUnlocked(); return; }
       if (res.status === 423) {
@@ -334,14 +483,23 @@ function VaultPinUnlock({
       }
       const b = await res.json().catch(() => ({ error: 'unknown' }));
       setErr(b.error === 'invalid_pin' ? 'That PIN is incorrect.' : (b.error ?? 'verify_failed'));
+      setPin('');
     } finally {
       setBusy(false);
     }
-  }
+  }, [onUnlocked, onCooldown]);
+
+  // Auto-submit the moment all PIN_LENGTH digits are entered.
+  useEffect(() => {
+    if (!recoveryMode && !busy && pin.length === PIN_LENGTH) void submit(pin);
+  }, [pin, recoveryMode, busy, submit]);
 
   async function doRecover() {
     setErr(null);
-    if (!/^\d{6}$/.test(newPin)) { setErr('New PIN must be 6 digits.'); return; }
+    if (!new RegExp(`^\\d{${PIN_LENGTH}}$`).test(newPin)) {
+      setErr(`New PIN must be ${PIN_LENGTH} digits.`);
+      return;
+    }
     setBusy(true);
     try {
       const r = await onRecover(recoveryCode, newPin);
@@ -352,69 +510,96 @@ function VaultPinUnlock({
   }
 
   return (
-    <div className="px-5 py-6 flex flex-col gap-4 overflow-y-auto">
-      {!recoveryMode ? (
-        <>
-          <div>
-            <h2 className="text-base font-semibold text-ink-900">Enter your PIN</h2>
-            <p className="text-sm text-ink-700 mt-1">Vault stays unlocked for 5 minutes of activity.</p>
-          </div>
-          <PinField label="PIN" value={pin} onChange={setPin} />
-          {err && <div className="text-sm text-rose-700">{err}</div>}
-          <button
-            type="button"
-            disabled={busy}
-            onClick={submit}
-            className="rounded-md bg-ink-900 text-white px-3 py-2 text-sm font-semibold disabled:opacity-50"
-          >{busy ? 'Checking…' : 'Unlock'}</button>
-          <button
-            type="button"
-            onClick={() => setRecoveryMode(true)}
-            className="text-xs text-ink-700 underline underline-offset-4"
-          >Forgot PIN? Use recovery code</button>
-        </>
-      ) : (
-        <>
-          <div>
-            <h2 className="text-base font-semibold text-ink-900">Recover with code</h2>
-            <p className="text-sm text-ink-700 mt-1">
-              Enter your 12-character recovery code. We&apos;ll set a new PIN
-              and burn the old code; you&apos;ll get a fresh one.
-            </p>
-          </div>
-          <label className="flex flex-col gap-1 text-sm">
-            <span className="text-ink-700">Recovery code</span>
-            <input
-              value={recoveryCode}
-              onChange={(e) => setRecoveryCode(e.target.value.toUpperCase())}
-              placeholder="XXXX-XXXX-XXXX"
-              className="rounded-md border border-ink-200 px-3 py-2 text-ink-900 bg-white"
-              autoCapitalize="characters"
-              autoCorrect="off"
-              spellCheck={false}
-            />
-          </label>
-          <PinField label="New PIN" value={newPin} onChange={setNewPin} />
-          {err && <div className="text-sm text-rose-700">{err}</div>}
-          <button
-            type="button"
-            disabled={busy}
-            onClick={doRecover}
-            className="rounded-md bg-ink-900 text-white px-3 py-2 text-sm font-semibold disabled:opacity-50"
-          >{busy ? 'Resetting…' : 'Reset PIN'}</button>
-          <button
-            type="button"
-            onClick={() => { setRecoveryMode(false); setErr(null); }}
-            className="text-xs text-ink-700 underline underline-offset-4"
-          >Back to PIN entry</button>
-        </>
-      )}
+    <div className="flex-1 overflow-y-auto chat-scroll">
+      <div className="min-h-full flex flex-col items-center justify-center px-6 py-8 gap-5 text-center">
+        {!recoveryMode ? (
+          <>
+            <VaultBigIcon />
+            <div>
+              <h2 className="text-lg font-semibold text-ink-900">Enter your {PIN_LENGTH}-digit PIN</h2>
+              <p className="text-sm text-ink-700 mt-2 max-w-[18rem] mx-auto">Vault stays unlocked for 5 minutes of activity.</p>
+            </div>
+            <PinBoxes value={pin} onChange={setPin} disabled={busy} autoFocus />
+            {err && <div className="text-sm text-rose-700">{err}</div>}
+            {busy && <div className="text-xs text-ink-500">Checking…</div>}
+            <button
+              type="button"
+              onClick={() => setRecoveryMode(true)}
+              className="text-xs text-ink-700 underline underline-offset-4"
+            >Forgot PIN? Use recovery code</button>
+          </>
+        ) : (
+          <>
+            <VaultBigIcon />
+            <div>
+              <h2 className="text-lg font-semibold text-ink-900">Recover with code</h2>
+              <p className="text-sm text-ink-700 mt-2 max-w-[18rem] mx-auto">
+                Enter your 12-character recovery code. We&apos;ll set a new PIN
+                and burn the old code; you&apos;ll get a fresh one.
+              </p>
+            </div>
+            <label className="w-full max-w-[16rem] flex flex-col gap-1 text-sm text-left">
+              <span className="text-ink-700">Recovery code</span>
+              <input
+                value={recoveryCode}
+                onChange={(e) => setRecoveryCode(e.target.value.toUpperCase())}
+                placeholder="XXXX-XXXX-XXXX"
+                className="rounded-md border border-ink-200 px-3 py-2 text-ink-900 bg-white"
+                autoCapitalize="characters"
+                autoCorrect="off"
+                spellCheck={false}
+              />
+            </label>
+            <div className="flex flex-col items-center gap-1">
+              <span className="text-xs text-ink-700">New PIN</span>
+              <PinBoxes value={newPin} onChange={setNewPin} disabled={busy} />
+            </div>
+            {err && <div className="text-sm text-rose-700">{err}</div>}
+            <button
+              type="button"
+              disabled={busy}
+              onClick={doRecover}
+              className="w-full max-w-[16rem] rounded-md bg-ink-900 text-white px-3 py-2.5 text-sm font-semibold disabled:opacity-50"
+            >{busy ? 'Resetting…' : 'Reset PIN'}</button>
+            <button
+              type="button"
+              onClick={() => { setRecoveryMode(false); setErr(null); }}
+              className="text-xs text-ink-700 underline underline-offset-4"
+            >Back to PIN entry</button>
+          </>
+        )}
+      </div>
     </div>
   );
 }
 
 // =====================================================================
+// Big centered Vault icon. Used on the Vault home (setup/unlock) so the
+// first thing the owner sees in the container is a large shield-lock
+// mark + the PIN prompt — matches the owner's 2026-12-21 direction.
+// =====================================================================
+function VaultBigIcon() {
+  // Owner-supplied artwork 2026-12-21 — glossy 3D secure-vault icon at
+  // /public/vault-logo.png (sourced from the owner's Downloads folder).
+  // Replaces the earlier inline shield+lock SVG.
+  return (
+    <img
+      src="/vault-logo.png"
+      alt=""
+      aria-hidden="true"
+      className="w-20 h-20 object-contain select-none pointer-events-none"
+      draggable={false}
+    />
+  );
+}
+
+// =====================================================================
 // Cooldown screen — the vault refuses further attempts for `until`.
+//
+// Owner directive 2026-12-21: after 5 wrong PIN entries the cooldown is
+// 24 hours, and the on-screen copy must explicitly read
+// "please wait 24 hours to try again". Shorter cooldowns (attempt 3-4)
+// keep the countdown display so the user sees they can retry soon.
 // =====================================================================
 function VaultCooldown({
   until, attempts, onExpired,
@@ -428,15 +613,30 @@ function VaultCooldown({
     }, 500);
     return () => clearInterval(id);
   }, [until, onExpired]);
-  const mm = Math.floor(remaining / 60_000);
+
+  const isLongLockout = attempts >= 5;
+  const hh = Math.floor(remaining / 3_600_000);
+  const mm = Math.floor((remaining % 3_600_000) / 60_000);
   const ss = Math.floor((remaining % 60_000) / 1000);
+  const shortCountdown = `${mm}:${String(ss).padStart(2, '0')}`;
+  const longCountdown = `${hh}h ${String(mm).padStart(2, '0')}m`;
+
   return (
     <div className="px-5 py-10 flex flex-col items-center gap-3 text-center">
       <div className="text-5xl">⏳</div>
       <h2 className="text-base font-semibold text-ink-900">Too many attempts</h2>
-      <p className="text-sm text-ink-700">
-        Try again in {mm}:{String(ss).padStart(2, '0')}. ({attempts} failed attempts)
-      </p>
+      {isLongLockout ? (
+        <>
+          <p className="text-sm text-ink-700 max-w-[20rem]">
+            Please wait 24 hours to try again.
+          </p>
+          <p className="text-xs text-ink-600">Time remaining: {longCountdown}</p>
+        </>
+      ) : (
+        <p className="text-sm text-ink-700">
+          Try again in {shortCountdown}. ({attempts} failed attempts)
+        </p>
+      )}
       <p className="text-xs text-ink-600">Your files are safe. Nothing has been deleted.</p>
     </div>
   );
@@ -698,20 +898,114 @@ function RecoveryCodeModal({
 // =====================================================================
 // Shared primitives.
 // =====================================================================
-function PinField({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) {
+// =====================================================================
+// PinBoxes — PIN_LENGTH single-digit boxes with auto-advance + backspace.
+//
+// Owner directive 2026-12-21: the Vault PIN entry must be rendered as
+// individual digit containers (PIN_LENGTH boxes), not a single input.
+// Each box accepts exactly one digit, focus auto-advances on input,
+// Backspace on an empty box jumps focus back to the previous one.
+// Paste support splits across the boxes so auto-fill still works.
+//
+// The parent supplies `value` (0..PIN_LENGTH digits) and gets the
+// normalised numeric string via `onChange`. `autoFocus` focuses the
+// first box on mount; `disabled` greys everything during busy submits.
+// =====================================================================
+function PinBoxes({
+  value,
+  onChange,
+  disabled = false,
+  autoFocus = false,
+}: {
+  value: string;
+  onChange: (next: string) => void;
+  disabled?: boolean;
+  autoFocus?: boolean;
+}) {
+  const refs = useRef<Array<HTMLInputElement | null>>(
+    Array.from({ length: PIN_LENGTH }, () => null)
+  );
+
+  useEffect(() => {
+    if (autoFocus) refs.current[0]?.focus();
+  }, [autoFocus]);
+
+  // Keep focus on the next-empty box when `value` changes (e.g. after
+  // the parent resets to '' on a mismatch).
+  useEffect(() => {
+    const empty = value.length;
+    if (empty < PIN_LENGTH) refs.current[empty]?.focus();
+  }, [value]);
+
+  const digits = Array.from({ length: PIN_LENGTH }, (_, i) => value[i] ?? '');
+
+  const setDigit = (i: number, d: string) => {
+    const clean = d.replace(/\D/g, '').slice(0, 1);
+    const arr = Array.from({ length: PIN_LENGTH }, (_, k) => value[k] ?? '');
+    arr[i] = clean;
+    const next = arr.join('').replace(/\s+/g, '');
+    onChange(next);
+    if (clean && i < PIN_LENGTH - 1) refs.current[i + 1]?.focus();
+  };
+
+  const onKeyDown = (i: number) => (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Backspace') {
+      if ((digits[i] ?? '') === '') {
+        // Empty box: move focus back and clear that one.
+        if (i > 0) {
+          e.preventDefault();
+          const arr = Array.from({ length: PIN_LENGTH }, (_, k) => value[k] ?? '');
+          arr[i - 1] = '';
+          onChange(arr.join(''));
+          refs.current[i - 1]?.focus();
+        }
+      } else {
+        // Non-empty: clear this box in place.
+        e.preventDefault();
+        const arr = Array.from({ length: PIN_LENGTH }, (_, k) => value[k] ?? '');
+        arr[i] = '';
+        onChange(arr.join(''));
+      }
+    } else if (e.key === 'ArrowLeft' && i > 0) {
+      e.preventDefault();
+      refs.current[i - 1]?.focus();
+    } else if (e.key === 'ArrowRight' && i < PIN_LENGTH - 1) {
+      e.preventDefault();
+      refs.current[i + 1]?.focus();
+    }
+  };
+
+  const onPaste = (i: number) => (e: React.ClipboardEvent<HTMLInputElement>) => {
+    const text = e.clipboardData.getData('text').replace(/\D/g, '').slice(0, PIN_LENGTH - i);
+    if (!text) return;
+    e.preventDefault();
+    const arr = Array.from({ length: PIN_LENGTH }, (_, k) => value[k] ?? '');
+    for (let k = 0; k < text.length; k++) arr[i + k] = text[k] ?? '';
+    onChange(arr.join(''));
+    const nextFocus = Math.min(PIN_LENGTH - 1, i + text.length);
+    refs.current[nextFocus]?.focus();
+  };
+
   return (
-    <label className="flex flex-col gap-1 text-sm">
-      <span className="text-ink-700">{label}</span>
-      <input
-        value={value}
-        onChange={(e) => onChange(e.target.value.replace(/\D/g, '').slice(0, 6))}
-        inputMode="numeric"
-        autoComplete="one-time-code"
-        maxLength={6}
-        placeholder="------"
-        className="rounded-md border border-ink-200 px-3 py-2 text-ink-900 bg-white tracking-widest text-center font-mono"
-      />
-    </label>
+    <div className="flex items-center justify-center gap-2" role="group" aria-label={`${PIN_LENGTH}-digit PIN`}>
+      {digits.map((d, i) => (
+        <input
+          key={i}
+          ref={(el) => { refs.current[i] = el; }}
+          value={d}
+          onChange={(e) => setDigit(i, e.target.value.slice(-1))}
+          onKeyDown={onKeyDown(i)}
+          onPaste={onPaste(i)}
+          onFocus={(e) => e.currentTarget.select()}
+          inputMode="numeric"
+          autoComplete="one-time-code"
+          maxLength={1}
+          disabled={disabled}
+          aria-label={`Digit ${i + 1} of ${PIN_LENGTH}`}
+          className="w-10 h-12 text-center text-lg font-semibold rounded-md border border-ink-200 bg-white text-ink-900 focus:outline-none focus:ring-2 focus:ring-ink-900/40 disabled:opacity-50"
+        />
+      ))}
+    </div>
   );
 }
 

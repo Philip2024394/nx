@@ -49,7 +49,12 @@ test.describe('Status playground — smoke', () => {
     expect(response!.status(), 'playground route must return 2xx').toBeLessThan(400);
 
     // "Status playground" header proves the page shell rendered.
-    await expect(page.getByText('Status playground')).toBeVisible();
+    // Scoped to role=heading so strict mode resolves to the single <h1>
+    // rather than any ancestor whose textContent also contains the string
+    // (a plain getByText matches deepest + ancestors).
+    await expect(
+      page.getByRole('heading', { name: 'Status playground' }),
+    ).toBeVisible();
 
     // Wait for the feed to settle — either "Loading feed…" disappears
     // (feed arrived) or the debug line "Feed debug · N group(s)"

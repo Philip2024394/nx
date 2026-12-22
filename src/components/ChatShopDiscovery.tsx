@@ -158,7 +158,7 @@ export default function ChatShopDiscovery({ defaultCountry }: Props) {
                 onClick={() => setFiltersOpen((v) => !v)}
                 aria-expanded={filtersOpen}
                 aria-label="Filters"
-                className={`shrink-0 w-10 h-10 grid place-items-center rounded-xl border transition-colors ${filtersOpen ? 'border-brand-500 bg-brand-500/10 text-brand-600' : 'border-ink-100 bg-white text-ink-700 hover:border-ink-200'}`}
+                className={`shrink-0 w-11 h-11 grid place-items-center rounded-xl border transition-colors ${filtersOpen ? 'border-brand-500 bg-brand-500/10 text-brand-600' : 'border-ink-100 bg-white text-ink-700 hover:border-ink-200'}`}
               >
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                   <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3" />
@@ -213,9 +213,13 @@ export default function ChatShopDiscovery({ defaultCountry }: Props) {
             {/* Offers carousel */}
             <div className="mt-3">
               <div className="flex items-baseline justify-between px-0.5">
-                <h3 className="text-xs font-semibold uppercase tracking-wide text-ink-700">
+                {/* h2 (not h3) — PersonalDestination's sr-only h1 is
+                    the page heading, so this subsection sits at level
+                    two. Being h3 skipped a level and tripped axe's
+                    heading-order rule. Visual styling unchanged. */}
+                <h2 className="text-xs font-semibold uppercase tracking-wide text-ink-700">
                   Offers from NEX shops
-                </h3>
+                </h2>
                 <Link href="/offers" className="text-[11px] text-brand-500 hover:text-brand-600 font-semibold">
                   View all
                 </Link>

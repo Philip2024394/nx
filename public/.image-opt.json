@@ -1,0 +1,481 @@
+{
+  "updatedAt": "2026-12-21T13:42:57.034Z",
+  "entries": {
+    "public\\avatar-presets\\av1.png": {
+      "before": 475156,
+      "afterPng": 117328,
+      "afterWebp": 45112,
+      "resizedTo": 400,
+      "at": "2026-12-21T13:42:57.954Z"
+    },
+    "public\\avatar-presets\\av2.png": {
+      "before": 348629,
+      "afterPng": 105795,
+      "afterWebp": 33224,
+      "resizedTo": 405,
+      "at": "2026-12-21T13:42:58.917Z"
+    },
+    "public\\avatar-presets\\av3.png": {
+      "before": 353315,
+      "afterPng": 108089,
+      "afterWebp": 35918,
+      "resizedTo": 380,
+      "at": "2026-12-21T13:42:59.820Z"
+    },
+    "public\\avatar-presets\\av4.png": {
+      "before": 334217,
+      "afterPng": 98649,
+      "afterWebp": 35728,
+      "resizedTo": 390,
+      "at": "2026-12-21T13:43:00.989Z"
+    },
+    "public\\avatar-presets\\av5.png": {
+      "before": 277827,
+      "afterPng": 84915,
+      "afterWebp": 29004,
+      "resizedTo": 363,
+      "at": "2026-12-21T13:43:01.629Z"
+    },
+    "public\\avatar-presets\\av6.png": {
+      "before": 306734,
+      "afterPng": 94824,
+      "afterWebp": 30790,
+      "resizedTo": 390,
+      "at": "2026-12-21T13:43:02.600Z"
+    },
+    "public\\chat-container-bg.png": {
+      "before": 1564597,
+      "afterPng": 233292,
+      "afterWebp": 24664,
+      "resizedTo": 941,
+      "at": "2026-12-21T13:43:04.059Z"
+    },
+    "public\\door-knocker\\connected-city.png": {
+      "before": 2973257,
+      "afterPng": 940067,
+      "afterWebp": 337658,
+      "resizedTo": 1672,
+      "at": "2026-12-21T13:43:10.753Z"
+    },
+    "public\\door-knocker\\elite.png": {
+      "before": 666925,
+      "afterPng": 224059,
+      "afterWebp": 62532,
+      "resizedTo": 538,
+      "at": "2026-12-21T13:43:12.146Z"
+    },
+    "public\\door-knocker\\global-doors.png": {
+      "before": 2624831,
+      "afterPng": 855417,
+      "afterWebp": 307176,
+      "resizedTo": 1672,
+      "at": "2026-12-21T13:43:18.940Z"
+    },
+    "public\\door-knocker\\professional.png": {
+      "before": 549150,
+      "afterPng": 168954,
+      "afterWebp": 51724,
+      "resizedTo": 480,
+      "at": "2026-12-21T13:43:20.201Z"
+    },
+    "public\\door-knocker\\starter.png": {
+      "before": 641416,
+      "afterPng": 164986,
+      "afterWebp": 48704,
+      "resizedTo": 488,
+      "at": "2026-12-21T13:43:21.395Z"
+    },
+    "public\\feature-auto-translate.png": {
+      "before": 716311,
+      "afterPng": 206584,
+      "afterWebp": 82696,
+      "resizedTo": 496,
+      "at": "2026-12-21T13:43:22.960Z"
+    },
+    "public\\feature-chat-order-food.png": {
+      "before": 2131141,
+      "afterPng": 423199,
+      "afterWebp": 219876,
+      "resizedTo": 1536,
+      "at": "2026-12-21T13:43:28.228Z"
+    },
+    "public\\feature-nex-id-friends.png": {
+      "before": 699269,
+      "afterPng": 197447,
+      "afterWebp": 81870,
+      "resizedTo": 485,
+      "at": "2026-12-21T13:43:29.926Z"
+    },
+    "public\\feature-pin-home.png": {
+      "before": 703870,
+      "afterPng": 195865,
+      "afterWebp": 78398,
+      "resizedTo": 490,
+      "at": "2026-12-21T13:43:31.887Z"
+    },
+    "public\\feature-share-tap.png": {
+      "before": 724601,
+      "afterPng": 201046,
+      "afterWebp": 82826,
+      "resizedTo": 497,
+      "at": "2026-12-21T13:43:33.621Z"
+    },
+    "public\\final-cta-bg.png": {
+      "before": 2432766,
+      "afterPng": 770113,
+      "afterWebp": 270022,
+      "resizedTo": 1672,
+      "at": "2026-12-21T13:43:38.789Z"
+    },
+    "public\\how-step-01-claim.png": {
+      "before": 982721,
+      "afterPng": 277835,
+      "afterWebp": 105900,
+      "resizedTo": 548,
+      "at": "2026-12-21T13:43:41.044Z"
+    },
+    "public\\how-step-02-share.png": {
+      "before": 985112,
+      "afterPng": 273736,
+      "afterWebp": 104706,
+      "resizedTo": 541,
+      "at": "2026-12-21T13:43:43.326Z"
+    },
+    "public\\how-step-03-connect.png": {
+      "before": 1006310,
+      "afterPng": 281212,
+      "afterWebp": 107442,
+      "resizedTo": 553,
+      "at": "2026-12-21T13:43:45.498Z"
+    },
+    "public\\landing-shop\\baseball-cap.png": {
+      "before": 668292,
+      "afterPng": 180620,
+      "afterWebp": 53926,
+      "resizedTo": 617,
+      "at": "2026-12-21T13:43:46.553Z"
+    },
+    "public\\landing-shop\\gap-trainers.png": {
+      "before": 637419,
+      "afterPng": 168857,
+      "afterWebp": 48694,
+      "resizedTo": 615,
+      "at": "2026-12-21T13:43:47.795Z"
+    },
+    "public\\landing-shop\\jean-patches.png": {
+      "before": 833508,
+      "afterPng": 229213,
+      "afterWebp": 90240,
+      "resizedTo": 615,
+      "at": "2026-12-21T13:43:49.929Z"
+    },
+    "public\\landing-shop\\shirt-designer.png": {
+      "before": 748694,
+      "afterPng": 182583,
+      "afterWebp": 43936,
+      "resizedTo": 614,
+      "at": "2026-12-21T13:43:50.691Z"
+    },
+    "public\\nex-wallpaper-phone.png": {
+      "before": 2569135,
+      "afterPng": 947795,
+      "afterWebp": 247986,
+      "resizedTo": 941,
+      "at": "2026-12-21T13:43:54.423Z"
+    },
+    "public\\nex-wallpaper.png": {
+      "before": 2755463,
+      "afterPng": 883271,
+      "afterWebp": 265952,
+      "resizedTo": 1672,
+      "at": "2026-12-21T13:43:59.003Z"
+    },
+    "public\\splash-urban-teen.png": {
+      "before": 1210476,
+      "afterPng": 352632,
+      "afterWebp": 187654,
+      "resizedTo": 1230,
+      "at": "2026-12-21T13:44:02.331Z"
+    },
+    "public\\status\\banner\\templates\\banner-1.png": {
+      "before": 399499,
+      "afterPng": 92498,
+      "afterWebp": 25706,
+      "resizedTo": 858,
+      "at": "2026-12-21T13:44:02.769Z"
+    },
+    "public\\status\\banner\\templates\\banner-2.png": {
+      "before": 437170,
+      "afterPng": 118756,
+      "afterWebp": 29404,
+      "resizedTo": 881,
+      "at": "2026-12-21T13:44:03.845Z"
+    },
+    "public\\status\\banner\\templates\\banner-3.png": {
+      "before": 333099,
+      "afterPng": 67994,
+      "afterWebp": 21142,
+      "resizedTo": 856,
+      "at": "2026-12-21T13:44:04.239Z"
+    },
+    "public\\status\\banner\\templates\\banner-4.png": {
+      "before": 367436,
+      "afterPng": 91077,
+      "afterWebp": 26948,
+      "resizedTo": 861,
+      "at": "2026-12-21T13:44:04.732Z"
+    },
+    "public\\status\\daily-thought\\compass-card.png": {
+      "before": 2718670,
+      "afterPng": 725544,
+      "afterWebp": 180226,
+      "resizedTo": 941,
+      "at": "2026-12-21T13:44:06.697Z"
+    },
+    "public\\status\\frames\\library\\any-one-up-for-a-chat.png": {
+      "before": 1785800,
+      "afterPng": 480761,
+      "afterWebp": 350732,
+      "resizedTo": 941,
+      "at": "2026-12-21T13:44:11.359Z"
+    },
+    "public\\status\\frames\\library\\cinematic-movie-recommendation.png": {
+      "before": 1849335,
+      "afterPng": 503031,
+      "afterWebp": 288306,
+      "resizedTo": 941,
+      "at": "2026-12-21T13:44:15.468Z"
+    },
+    "public\\status\\frames\\library\\cinematic-rusted-jail.png": {
+      "before": 1942034,
+      "afterPng": 551950,
+      "afterWebp": 323838,
+      "resizedTo": 941,
+      "at": "2026-12-21T13:44:21.602Z"
+    },
+    "public\\status\\frames\\library\\death-notice-memorial.png": {
+      "before": 2094980,
+      "afterPng": 545711,
+      "afterWebp": 313346,
+      "resizedTo": 941,
+      "at": "2026-12-21T13:44:27.420Z"
+    },
+    "public\\status\\frames\\library\\elegant-just-married-wedding.png": {
+      "before": 1958688,
+      "afterPng": 500455,
+      "afterWebp": 395330,
+      "resizedTo": 941,
+      "at": "2026-12-21T13:44:35.744Z"
+    },
+    "public\\status\\frames\\library\\free-tonight-romantic-night-out.png": {
+      "before": 1678149,
+      "afterPng": 405586,
+      "afterWebp": 279932,
+      "resizedTo": 941,
+      "at": "2026-12-21T13:44:42.251Z"
+    },
+    "public\\status\\frames\\library\\glamorous-jester-hearts.png": {
+      "before": 1686991,
+      "afterPng": 373489,
+      "afterWebp": 316184,
+      "resizedTo": 941,
+      "at": "2026-12-21T13:44:49.290Z"
+    },
+    "public\\status\\frames\\library\\glossy-check-my-shop-promo.png": {
+      "before": 1666467,
+      "afterPng": 429630,
+      "afterWebp": 260950,
+      "resizedTo": 941,
+      "at": "2026-12-21T13:44:54.507Z"
+    },
+    "public\\status\\frames\\library\\glossy-just-launched-shop.png": {
+      "before": 1714722,
+      "afterPng": 455681,
+      "afterWebp": 277316,
+      "resizedTo": 941,
+      "at": "2026-12-21T13:44:59.568Z"
+    },
+    "public\\status\\frames\\library\\good-morning-rock-star.png": {
+      "before": 2194599,
+      "afterPng": 559027,
+      "afterWebp": 410618,
+      "resizedTo": 941,
+      "at": "2026-12-21T13:45:07.692Z"
+    },
+    "public\\status\\frames\\library\\gym-time-fitness-poster.png": {
+      "before": 2204223,
+      "afterPng": 598280,
+      "afterWebp": 364478,
+      "resizedTo": 941,
+      "at": "2026-12-21T13:45:12.627Z"
+    },
+    "public\\status\\frames\\library\\im-bored-cartoon-photo.png": {
+      "before": 1932864,
+      "afterPng": 499929,
+      "afterWebp": 331416,
+      "resizedTo": 941,
+      "at": "2026-12-21T13:45:17.243Z"
+    },
+    "public\\status\\frames\\library\\im-hungry-foodie-photo.png": {
+      "before": 1732183,
+      "afterPng": 416035,
+      "afterWebp": 312934,
+      "resizedTo": 941,
+      "at": "2026-12-21T13:45:23.779Z"
+    },
+    "public\\status\\frames\\library\\karaoke-night-neon-party.png": {
+      "before": 1753386,
+      "afterPng": 433089,
+      "afterWebp": 338524,
+      "resizedTo": 941,
+      "at": "2026-12-21T13:45:30.037Z"
+    },
+    "public\\status\\frames\\library\\lets-get-drunk-party.png": {
+      "before": 2297865,
+      "afterPng": 578042,
+      "afterWebp": 436514,
+      "resizedTo": 941,
+      "at": "2026-12-21T13:45:38.254Z"
+    },
+    "public\\status\\frames\\library\\loving-you-romantic-rose.png": {
+      "before": 1752818,
+      "afterPng": 472293,
+      "afterWebp": 333438,
+      "resizedTo": 941,
+      "at": "2026-12-21T13:45:44.001Z"
+    },
+    "public\\status\\frames\\library\\luxurious-happy-birthday.png": {
+      "before": 1954280,
+      "afterPng": 501648,
+      "afterWebp": 373962,
+      "resizedTo": 941,
+      "at": "2026-12-21T13:45:51.889Z"
+    },
+    "public\\status\\frames\\library\\miss-world-glamorous-pageant.png": {
+      "before": 2129059,
+      "afterPng": 507837,
+      "afterWebp": 352170,
+      "resizedTo": 941,
+      "at": "2026-12-21T13:46:00.256Z"
+    },
+    "public\\status\\frames\\library\\neon-pole-dance-club.png": {
+      "before": 1936509,
+      "afterPng": 433578,
+      "afterWebp": 342486,
+      "resizedTo": 941,
+      "at": "2026-12-21T13:46:09.500Z"
+    },
+    "public\\status\\frames\\library\\new-product-shop-announcement.png": {
+      "before": 1546959,
+      "afterPng": 407711,
+      "afterWebp": 233286,
+      "resizedTo": 941,
+      "at": "2026-12-21T13:46:13.411Z"
+    },
+    "public\\status\\frames\\library\\newborn-congratulations.png": {
+      "before": 2184842,
+      "afterPng": 466494,
+      "afterWebp": 343138,
+      "resizedTo": 941,
+      "at": "2026-12-21T13:46:20.714Z"
+    },
+    "public\\status\\frames\\library\\peaky-blinders-noir.png": {
+      "before": 2102245,
+      "afterPng": 558668,
+      "afterWebp": 351060,
+      "resizedTo": 941,
+      "at": "2026-12-21T13:46:27.429Z"
+    },
+    "public\\status\\frames\\library\\romantic-teddy-bear-love.png": {
+      "before": 1856867,
+      "afterPng": 495930,
+      "afterWebp": 323656,
+      "resizedTo": 941,
+      "at": "2026-12-21T13:46:33.377Z"
+    },
+    "public\\status\\frames\\library\\sexy-party-photo-booth.png": {
+      "before": 2267645,
+      "afterPng": 541048,
+      "afterWebp": 445576,
+      "resizedTo": 941,
+      "at": "2026-12-21T13:46:41.613Z"
+    },
+    "public\\status\\frames\\library\\single-and-loving-it.png": {
+      "before": 1808572,
+      "afterPng": 518139,
+      "afterWebp": 373220,
+      "resizedTo": 941,
+      "at": "2026-12-21T13:46:47.005Z"
+    },
+    "public\\status\\frames\\library\\street-vibes-graffiti.png": {
+      "before": 2369328,
+      "afterPng": 566348,
+      "afterWebp": 465910,
+      "resizedTo": 941,
+      "at": "2026-12-21T13:46:56.257Z"
+    },
+    "public\\status\\frames\\library\\the-godfather-noir.png": {
+      "before": 2014623,
+      "afterPng": 549304,
+      "afterWebp": 313416,
+      "resizedTo": 941,
+      "at": "2026-12-21T13:47:01.693Z"
+    },
+    "public\\status\\frames\\library\\youtube-time-creative-overlay.png": {
+      "before": 1792347,
+      "afterPng": 476423,
+      "afterWebp": 295970,
+      "resizedTo": 941,
+      "at": "2026-12-21T13:47:05.337Z"
+    },
+    "public\\vault-logo.png": {
+      "before": 1426776,
+      "afterPng": 352629,
+      "afterWebp": 127234,
+      "resizedTo": 1225,
+      "at": "2026-12-21T13:47:08.566Z"
+    },
+    "public\\whatsnext-connected-neon-city.png": {
+      "before": 3034810,
+      "afterPng": 952561,
+      "afterWebp": 334214,
+      "resizedTo": 1672,
+      "at": "2026-12-21T13:47:14.703Z"
+    },
+    "public\\whatsnext-hero.png": {
+      "before": 2893832,
+      "afterPng": 934928,
+      "afterWebp": 343332,
+      "resizedTo": 1672,
+      "at": "2026-12-21T13:47:19.652Z"
+    },
+    "public\\whatsnext-skater-coding.png": {
+      "before": 1910528,
+      "afterPng": 563122,
+      "afterWebp": 226698,
+      "resizedTo": 1158,
+      "at": "2026-12-21T13:47:23.035Z"
+    },
+    "public\\whatsnext-slide1-skater.png": {
+      "before": 2045059,
+      "afterPng": 599041,
+      "afterWebp": 304342,
+      "resizedTo": 1158,
+      "at": "2026-12-21T13:47:27.518Z"
+    },
+    "public\\whatsnext-social-media-freedom-squad.png": {
+      "before": 2286962,
+      "afterPng": 597066,
+      "afterWebp": 331098,
+      "resizedTo": 1205,
+      "at": "2026-12-21T13:47:33.338Z"
+    },
+    "public\\whatsnext-tech-savvy-skater.png": {
+      "before": 2417489,
+      "afterPng": 521450,
+      "afterWebp": 305170,
+      "resizedTo": 1024,
+      "at": "2026-12-21T13:47:38.397Z"
+    }
+  }
+}

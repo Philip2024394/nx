@@ -30,9 +30,9 @@ test('door-knock counts are 100 / 200 / 300', () => {
 });
 
 test('images map to the correct public assets', () => {
-  assert.equal(DOOR_KNOCKER_PACKAGES.starter.imageSrc, '/door-knocker/starter.png');
-  assert.equal(DOOR_KNOCKER_PACKAGES.professional.imageSrc, '/door-knocker/professional.png');
-  assert.equal(DOOR_KNOCKER_PACKAGES.elite.imageSrc, '/door-knocker/elite.png');
+  assert.equal(DOOR_KNOCKER_PACKAGES.starter.imageSrc, '/door-knocker/starter.webp');
+  assert.equal(DOOR_KNOCKER_PACKAGES.professional.imageSrc, '/door-knocker/professional.webp');
+  assert.equal(DOOR_KNOCKER_PACKAGES.elite.imageSrc, '/door-knocker/elite.webp');
 });
 
 test('listDoorKnockerPackages returns tiers in ascending order', () => {

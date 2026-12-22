@@ -34,6 +34,7 @@ import type {
   StatusOverlay,
   StatusView,
   ContributionPolicy,
+  AbuseReport,
 } from '../types';
 import { claimedPublicId, guestPublicId, internalId, rid } from '../ids';
 import {
@@ -64,6 +65,10 @@ interface Store {
   statusViews: Record<string, StatusView>;
   /** Status mentions keyed by mention.id. */
   statusMentions: Record<string, StatusMention>;
+  /** Abuse reports keyed by report.id. In-memory only; a future
+   *  moderation surface (gated on Supabase migration approval) will
+   *  promote this to a queryable table. */
+  abuseReports: Record<string, AbuseReport>;
 }
 
 function basketKey(ownerUserId: string, visitorUserId: string): string {
@@ -119,6 +124,7 @@ function emptyStore(): Store {
     statuses: {},
     statusViews: {},
     statusMentions: {},
+    abuseReports: {},
   };
 }
 
@@ -151,6 +157,7 @@ async function load(): Promise<Store> {
         statuses: parsed.statuses ?? {},
         statusViews: parsed.statusViews ?? {},
         statusMentions: parsed.statusMentions ?? {},
+        abuseReports: parsed.abuseReports ?? {},
       };
       migrateLegacyContactPointers(store);
       dropRemovedDemoUsers(store);
@@ -874,6 +881,25 @@ function isBlockedBetween(s: Store, a: string, b: string): boolean {
  * counterparty NexUser resolved and the invitation record attached so
  * callers can show acceptedAt timestamps.
  */
+/**
+ * Cheap check: are these two users accepted mutual contacts? Used by the
+ * profile-visibility gate when visibility='contacts'. Returns false for
+ * self-pairs (contacts are always between two different users).
+ */
+export async function areAcceptedContacts(aUserId: string, bUserId: string): Promise<boolean> {
+  if (!aUserId || !bUserId || aUserId === bUserId) return false;
+  const s = await load();
+  sweepExpiredInvitations(s);
+  for (const inv of Object.values(s.contactInvitations)) {
+    if (inv.status !== 'accepted') continue;
+    const pair =
+      (inv.requesterUserId === aUserId && inv.recipientUserId === bUserId) ||
+      (inv.requesterUserId === bUserId && inv.recipientUserId === aUserId);
+    if (pair) return true;
+  }
+  return false;
+}
+
 export async function listContacts(userId: string): Promise<Array<{ invitation: ContactInvitation; user: NexUser }>> {
   const s = await load();
   sweepExpiredInvitations(s);
@@ -1076,6 +1102,15 @@ export async function updateProfile(
     hideOnline?: boolean;
     socials?: NexUser['socials'];
     location?: NexUser['location'];
+    // Tier A — fields that already exist on NexUser
+    currencyPref?: NexUser['currencyPref'];
+    tagline?: string | null;
+    occupation?: string | null;
+    // Tier B — Account preferences (migration 0009; defaults preserve behaviour)
+    shopEnabled?: boolean;
+    statusEnabled?: boolean;
+    acceptsEnquiries?: boolean;
+    profileVisibility?: NexUser['profileVisibility'];
   }
 ): Promise<NexUser | null> {
   const s = await load();
@@ -1092,6 +1127,13 @@ export async function updateProfile(
     hideOnline: patch.hideOnline ?? u.hideOnline,
     socials: patch.socials === undefined ? (u.socials ?? null) : patch.socials,
     location: patch.location === undefined ? u.location : patch.location,
+    currencyPref: patch.currencyPref ?? u.currencyPref,
+    tagline: patch.tagline === undefined ? (u.tagline ?? null) : patch.tagline,
+    occupation: patch.occupation === undefined ? (u.occupation ?? null) : patch.occupation,
+    shopEnabled: patch.shopEnabled === undefined ? u.shopEnabled : patch.shopEnabled,
+    statusEnabled: patch.statusEnabled === undefined ? u.statusEnabled : patch.statusEnabled,
+    acceptsEnquiries: patch.acceptsEnquiries === undefined ? u.acceptsEnquiries : patch.acceptsEnquiries,
+    profileVisibility: patch.profileVisibility === undefined ? u.profileVisibility : patch.profileVisibility,
   };
   s.users[userId] = next;
   void persistSoon();
@@ -1333,6 +1375,23 @@ export async function createGuestUserForSid(sid: string): Promise<NexUser> {
 // ---------------------------------------------------------------------------
 // Conversations + messages
 // ---------------------------------------------------------------------------
+/**
+ * Look up the conversation between an owner and a visitor without creating
+ * one if it doesn't exist. Used by /api/messages to decide whether a POST
+ * is a first-enquiry (gated by shopEnabled / acceptsEnquiries / visibility)
+ * or a reply to an existing thread (always flows).
+ */
+export async function findConversationBetween(
+  ownerUserId: string,
+  visitorUserId: string,
+): Promise<Conversation | null> {
+  const s = await load();
+  const existing = Object.values(s.conversations).find(
+    (c) => c.ownerUserId === ownerUserId && c.visitorUserId === visitorUserId,
+  );
+  return existing ?? null;
+}
+
 export async function findOrCreateConversation(
   ownerUserId: string,
   visitorUserId: string,
@@ -1407,6 +1466,168 @@ export async function listMessages(conversationId: string): Promise<Message[]> {
   return Object.values(s.messages)
     .filter((m) => m.conversationId === conversationId)
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+}
+
+export async function getMessage(id: string): Promise<Message | null> {
+  const s = await load();
+  return s.messages[id] ?? null;
+}
+
+/**
+ * Append a message carrying an in-conversation reply pointer. Separate
+ * from `addMessage` so the existing single-sender code path is unchanged.
+ * Caller provides both the target id AND a denormalised preview so the
+ * quote strip survives a later "delete for everyone" on the target.
+ */
+export async function addReplyMessage(
+  conversationId: string,
+  senderUserId: string,
+  body: string,
+  replyToMessageId: string,
+): Promise<Message | null> {
+  const s = await load();
+  const target = s.messages[replyToMessageId];
+  if (!target || target.conversationId !== conversationId) return null;
+  const now = new Date().toISOString();
+  const m: Message = {
+    id: rid(),
+    conversationId,
+    senderUserId,
+    body,
+    createdAt: now,
+    readAt: null,
+    replyToMessageId,
+    replyToPreview: {
+      senderUserId: target.senderUserId,
+      bodyPreview: target.body.slice(0, 140),
+      createdAt: target.createdAt,
+    },
+  };
+  s.messages[m.id] = m;
+  const c = s.conversations[conversationId];
+  if (c) {
+    c.lastMessageAt = now;
+    c.updatedAt = now;
+  }
+  void persistSoon();
+  return m;
+}
+
+/**
+ * Toggle a reaction. If the user has already reacted with this emoji,
+ * their id is removed; otherwise it is appended. Deduplication is by
+ * userId, so clicking the same emoji twice cancels. When the final
+ * list for an emoji becomes empty, the key is deleted so the shape
+ * stays minimal.
+ *
+ * Returns the updated message, or null when the id is unknown.
+ */
+export async function toggleMessageReaction(
+  messageId: string,
+  userId: string,
+  emoji: string,
+): Promise<Message | null> {
+  const s = await load();
+  const m = s.messages[messageId];
+  if (!m) return null;
+  if (!m.reactions) m.reactions = {};
+  const current = m.reactions[emoji] ?? [];
+  const idx = current.indexOf(userId);
+  if (idx >= 0) {
+    current.splice(idx, 1);
+    if (current.length === 0) delete m.reactions[emoji];
+    else m.reactions[emoji] = current;
+  } else {
+    m.reactions[emoji] = [...current, userId];
+  }
+  if (Object.keys(m.reactions).length === 0) delete m.reactions;
+  void persistSoon();
+  return m;
+}
+
+/**
+ * Soft-delete a message for everyone. Authorisation is strict:
+ * only the original sender can delete their own message, and the
+ * conversation must still be live (not blocked). Deleting an already
+ * deleted message is a no-op. Returns the resulting message or null
+ * when not found; throws a tagged error for authorisation failures
+ * so the API layer can translate to the right HTTP status.
+ */
+export async function deleteMessageForEveryone(
+  messageId: string,
+  byUserId: string,
+): Promise<{ ok: true; message: Message } | { ok: false; code: 'not_found' | 'forbidden' }> {
+  const s = await load();
+  const m = s.messages[messageId];
+  if (!m) return { ok: false, code: 'not_found' };
+  if (m.senderUserId !== byUserId) return { ok: false, code: 'forbidden' };
+  if (m.deletedForEveryoneAt) return { ok: true, message: m };
+  m.deletedForEveryoneAt = new Date().toISOString();
+  m.deletedBy = byUserId;
+  void persistSoon();
+  return { ok: true, message: m };
+}
+
+/**
+ * Mark every incoming message in a conversation as read by the given
+ * user. "Incoming" means messages whose senderUserId !== byUserId.
+ * Already-read messages are skipped. Returns the count of rows that
+ * flipped so the caller can short-circuit when zero.
+ */
+export async function markConversationRead(
+  conversationId: string,
+  byUserId: string,
+): Promise<number> {
+  const s = await load();
+  const c = s.conversations[conversationId];
+  if (!c) return 0;
+  if (c.ownerUserId !== byUserId && c.visitorUserId !== byUserId) return 0;
+  const now = new Date().toISOString();
+  let flipped = 0;
+  for (const m of Object.values(s.messages)) {
+    if (m.conversationId !== conversationId) continue;
+    if (m.senderUserId === byUserId) continue;
+    if (m.readAt) continue;
+    m.readAt = now;
+    flipped++;
+  }
+  if (flipped > 0) void persistSoon();
+  return flipped;
+}
+
+/**
+ * Record an abuse report. In-memory on the existing JSON store; a
+ * future moderation schema (blocked by migration freeze) will absorb
+ * these rows. The caller is expected to have validated reason/context
+ * length — this function stores verbatim.
+ */
+export async function recordAbuseReport(input: {
+  reporterUserId: string;
+  subjectUserId: string;
+  reason: string;
+  context: string;
+  conversationId?: string | null;
+}): Promise<AbuseReport> {
+  const s = await load();
+  const report: AbuseReport = {
+    id: rid(),
+    reporterUserId: input.reporterUserId,
+    subjectUserId: input.subjectUserId,
+    reason: input.reason,
+    context: input.context,
+    conversationId: input.conversationId ?? null,
+    createdAt: new Date().toISOString(),
+  };
+  s.abuseReports[report.id] = report;
+  void persistSoon();
+  return report;
+}
+
+export async function listAbuseReportsFor(subjectUserId: string): Promise<AbuseReport[]> {
+  const s = await load();
+  return Object.values(s.abuseReports)
+    .filter((r) => r.subjectUserId === subjectUserId)
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
 
 // ---------------------------------------------------------------------------

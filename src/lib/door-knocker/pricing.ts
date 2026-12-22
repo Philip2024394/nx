@@ -61,7 +61,7 @@ export const DOOR_KNOCKER_PACKAGES: Record<DoorKnockerPackageId, DoorKnockerPack
     priceMinor: 5500,
     currency: 'USD',
     knocks: 100,
-    imageSrc: '/door-knocker/starter.png',
+    imageSrc: '/door-knocker/starter.webp',
     imageAlt: 'Door Knocker Starter package illustration',
     inclusions: [
       '100 targeted door knocks in the market you choose.',
@@ -79,7 +79,7 @@ export const DOOR_KNOCKER_PACKAGES: Record<DoorKnockerPackageId, DoorKnockerPack
     priceMinor: 9500,
     currency: 'USD',
     knocks: 200,
-    imageSrc: '/door-knocker/professional.png',
+    imageSrc: '/door-knocker/professional.webp',
     imageAlt: 'Door Knocker Professional package illustration',
     inclusions: [
       '200 targeted door knocks across a wider segment of your market.',
@@ -97,7 +97,7 @@ export const DOOR_KNOCKER_PACKAGES: Record<DoorKnockerPackageId, DoorKnockerPack
     priceMinor: 12500,
     currency: 'USD',
     knocks: 300,
-    imageSrc: '/door-knocker/elite.png',
+    imageSrc: '/door-knocker/elite.webp',
     imageAlt: 'Door Knocker Elite package illustration',
     inclusions: [
       '300 targeted door knocks — our highest tier.',
