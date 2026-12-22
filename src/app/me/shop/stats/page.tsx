@@ -61,10 +61,17 @@ export default async function ShopStatsPage() {
   const publishedCount = products.filter((p) => p.published).length;
   const draftCount = products.length - publishedCount;
 
+  // Enquiry status values are an enum in the Conversation type
+  // (`'pending' | 'accepted' | 'declined' | 'blocked'`) — exactly one
+  // per conversation — so these filters are mutually exclusive by
+  // construction and cannot double-count. `blocked` is intentionally
+  // not surfaced here; moderated conversations shouldn't influence the
+  // seller's shop-health view.
   const totalEnquiries = inbox.length;
   const enquiriesThisMonth = inbox.filter((c) => c.createdAt >= sinceMonth).length;
   const pendingEnquiries = inbox.filter((c) => c.status === 'pending').length;
   const acceptedEnquiries = inbox.filter((c) => c.status === 'accepted').length;
+  const declinedEnquiries = inbox.filter((c) => c.status === 'declined').length;
 
   const statusPostsThisMonth = ownStatuses.filter((s) => s.createdAt >= sinceMonth).length;
 
@@ -135,6 +142,11 @@ export default async function ShopStatsPage() {
             label="Accepted"
             value={acceptedEnquiries}
             testid="stat-enquiries-accepted"
+          />
+          <StatTile
+            label="Declined"
+            value={declinedEnquiries}
+            testid="stat-enquiries-declined"
           />
         </div>
       </section>
