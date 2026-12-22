@@ -11,7 +11,9 @@ import { getOrCreateVisitor } from '@/lib/session/session';
 import { ensureFreeSubscription, listProductsByShop } from '@/lib/data/store';
 import { SHOP_PLANS } from '@/lib/plans';
 import PageShell from '@/components/PageShell';
+import BackToSettings from '@/components/BackToSettings';
 import ShopWorkspace from '@/components/ShopWorkspace';
+import ShopToggles from './ShopToggles';
 
 export const dynamic = 'force-dynamic';
 
@@ -29,11 +31,23 @@ export default async function ShopPage() {
   const sub = await ensureFreeSubscription(me.id);
   const plan = SHOP_PLANS[sub.planId];
 
+  // Owner directive 2026-12-22: the first page of the seller's shop
+  // must carry the shop name. The shop's identity is the owner's
+  // `displayName` (the same string the public surface at `/[slug]` uses
+  // as the shop title) — surfacing it here means the seller lands on
+  // their own shop and sees whose shop it is, not just a generic
+  // "Your shop" header. The subtitle switches to a first-upload nudge
+  // when the shop is empty.
+  const shopName = me.displayName.trim();
+  const isEmptyShop = products.length === 0;
+  const subtitle = isEmptyShop
+    ? 'Upload your first product — your first 5 published listings are free.'
+    : 'Everything you sell, in one place.';
+
   return (
-    <PageShell
-      title="Your shop"
-      subtitle="Everything you sell, in one place."
-    >
+    <PageShell title={shopName} subtitle={subtitle}>
+      <BackToSettings />
+      <ShopToggles user={me} />
       <ShopWorkspace
         initialProducts={products}
         allowance={plan.productAllowance}

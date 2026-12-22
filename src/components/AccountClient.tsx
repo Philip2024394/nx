@@ -1,369 +1,248 @@
 'use client';
 /**
- * AccountClient — the account control centre (owner-sealed 2026-12-22).
+ * AccountClient — the Settings navigation hub (owner-sealed 2026-12-22,
+ * rebuilt as a hub 2026-12-22 per the "Settings should be a proper
+ * navigation hub" directive).
  *
- * Nine sections:
- *   1. Account & identity        (hero, NEX ID, handle, state pill)
- *   2. Profile & visibility      (name, tagline, occupation, country,
- *                                 phone, about, socials, avatar,
- *                                 Public / Contacts / Hidden)
- *   3. Chat preferences          (link out to /settings/chat — device)
- *   4. Notifications             (link out to /settings/chat — device)
- *   5. My shop                   (Shop ON/OFF, Accept new enquiries)
- *   6. Status                    (Status ON/OFF)
- *   7. Language & region         (display currency, country via Profile)
- *   8. Privacy & security        (Hide online status, visibility recap)
- *   9. Account management        (Copy link, Preview profile, Delete)
+ * This file is DELIBERATELY a hub, not a form. Every preference control
+ * lives on its own destination; the hub is a mobile-first list of
+ * grouped links. Rationale from the owner directive:
+ *   "Settings should be a proper navigation hub for the user's NEX
+ *    account, not just a page containing a few preference controls."
  *
- * Shop and Status toggles are DELIBERATELY first-class, not buried.
- * Guests see a reduced surface — identity hero + Claim CTA + reset.
+ * Section layout (owner-sealed):
+ *   ACCOUNT               → Account details · Preview my profile · Security & privacy
+ *   YOUR NEX              → Chat settings · Notifications · NEX Vault · Status settings
+ *   SHOP AND PACKAGES     → My Shop · Packages and upgrades · Billing and subscriptions
+ *   HELP AND INFORMATION  → Help & support, How NEX works, legal pages
+ *   ACCOUNT ACTIONS       → Delete account (claimed) / Reset guest ID (guest)
  *
- * Every mutator flows through the same PATCH /api/profile endpoint so
- * the server is always the authority. `saveFields()` performs an
- * optimistic update, then reconciles with the server echo.
+ * Deliberate OMISSIONS, per the directive
+ *   "For any proposed link without an existing user-facing destination,
+ *    do not create a dead link ... Report that specific missing
+ *    destination.":
+ *   - "Auto translate" — no user-facing surface exists yet in NEX;
+ *     omitted and reported in the completion summary.
+ *   - "Sign out" — NEX's session model is device-bound HMAC + NEX ID;
+ *     there is no sign-out endpoint. Guests see "Reset my NEX Guest
+ *     ID"; claimed accounts see "Delete account". Both are the honest
+ *     existing primitives; a dedicated /api/signout would be a new
+ *     feature.
  *
- * NOTE: shopEnabled / statusEnabled / acceptsEnquiries / profileVisibility
- * are accepted by the API today; the matching DB columns land when
- * migration 0009 is applied. Current behaviour is preserved by default.
+ * Guests see a reduced surface — identity hero, Claim CTA, Help &
+ * Information, and Reset guest ID. Claimed users see the full hub.
+ *
+ * Every destination this hub points at must exist in the app. The
+ * destination pages themselves own their controls (Profile editor,
+ * visibility chooser, Status toggle, Shop toggles, Vault overlay, etc.)
+ * so the hub can stay focused on navigation.
  */
 import Link from 'next/link';
-import { useMemo, useState, useTransition } from 'react';
-import type { NexUser, ProfileVisibility } from '@/lib/types';
-import { COUNTRIES, findCountry, flagEmoji } from '@/lib/countries';
+import { useState } from 'react';
+import type { NexUser } from '@/lib/types';
 import { UserAvatar } from '@/lib/avatars';
-import AvatarPicker from '@/components/AvatarPicker';
-import {
-  acceptsEnquiries as resolveAcceptsEnquiries,
-  isShopEnabled,
-  isStatusEnabled,
-  profileVisibilityOf,
-} from '@/lib/account/preferences';
 
 interface Props {
   user: NexUser;
   publicOrigin?: string;
 }
 
-type SavableFields = {
-  displayName?: string;
-  country?: string | null;
-  phone?: string | null;
-  about?: string | null;
-  tagline?: string | null;
-  occupation?: string | null;
-  hideOnline?: boolean;
-  currencyPref?: NexUser['currencyPref'];
-  shopEnabled?: boolean;
-  statusEnabled?: boolean;
-  acceptsEnquiries?: boolean;
-  profileVisibility?: ProfileVisibility;
-  socials?: NexUser['socials'];
-};
-
-export default function AccountClient({ user: initialUser, publicOrigin }: Props) {
-  const [user, setUser] = useState<NexUser>(initialUser);
-  const [avatarOpen, setAvatarOpen] = useState(false);
+export default function AccountClient({ user, publicOrigin }: Props) {
   const [deleteOpen, setDeleteOpen] = useState(false);
-  const [editingProfile, setEditingProfile] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [isPending, startTransition] = useTransition();
 
   const isGuest = user.state === 'guest';
   const isClaimed = user.state === 'claimed';
 
-  function saveFields(patch: SavableFields, optimistic?: Partial<NexUser>) {
-    setError(null);
-    setNotice(null);
-    // Optimistic — flip the visible control immediately so toggles feel
-    // responsive. Server echo overwrites this.
-    if (optimistic) setUser((prev) => ({ ...prev, ...optimistic }));
-    startTransition(async () => {
-      const r = await fetch('/api/profile', {
-        method: 'PATCH',
-        headers: { 'content-type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify(patch),
-      });
-      if (!r.ok) {
-        const d = await r.json().catch(() => ({})) as { error?: string };
-        setError(d.error ?? 'update_failed');
-        // Roll back the optimistic flip by re-reading from the previous
-        // user (we didn't store it; refetch would be cleaner, but the
-        // simplest honest recovery is to reload the full record via a
-        // follow-up GET — not wired here yet). Surface the error so the
-        // user knows the control didn't take.
-        return;
-      }
-      const data = await r.json() as { user: NexUser };
-      setUser(data.user);
-      setNotice('Saved.');
-    });
-  }
-
-  const missing = useMemo(() => {
-    const m: string[] = [];
-    if (!user.displayName || user.displayName === 'NEX Guest') m.push('Display name');
-    if (!user.slug && user.state === 'guest') m.push('Claim your NEX URL');
-    if (!user.country) m.push('Country');
-    if (!user.phone) m.push('Phone');
-    if (!user.about) m.push('About you');
-    if (!user.profileImage) m.push('Profile picture');
-    return m;
-  }, [user]);
+  // Help & Information is identical for guests and claimed users; the
+  // legal pages are available before any account exists.
+  const helpSection = (
+    <SectionCard title="Help and information">
+      <HubLink
+        href="/support"
+        label="Help and support"
+        description="Report a problem or ask a question."
+        icon={<LifeBuoyIcon />}
+      />
+      <HubLink
+        href="/how-nex-works"
+        label="How NEX works"
+        description="A short tour of the NEX ID, shops and chat."
+        icon={<InfoIcon />}
+      />
+      <HubLink
+        href="/terms"
+        label="Terms and conditions"
+        icon={<DocIcon />}
+      />
+      <HubLink
+        href="/privacy"
+        label="Privacy policy"
+        icon={<DocIcon />}
+      />
+      <HubLink
+        href="/legal/subscription-terms"
+        label="Subscription terms"
+        icon={<DocIcon />}
+      />
+      <HubLink
+        href="/legal/cancellation"
+        label="Cancellation policy"
+        icon={<DocIcon />}
+      />
+      <HubLink
+        href="/legal/payment-billing"
+        label="Payment and billing policy"
+        icon={<DocIcon />}
+      />
+      <HubLink
+        href="/legal/refund"
+        label="Refund policy"
+        icon={<DocIcon />}
+      />
+    </SectionCard>
+  );
 
   return (
     <div className="flex flex-col gap-5" data-testid="account-centre">
-      {/* 1. Account & identity */}
-      <IdentityHero
-        user={user}
-        onChangeAvatar={isClaimed ? () => setAvatarOpen(true) : undefined}
-      />
-
-      {missing.length > 0 && (
-        <section className="rounded-xl border border-ink-100 bg-ink-50 p-4">
-          <h2 className="text-xs font-semibold uppercase tracking-wide text-ink-400">Complete your profile</h2>
-          <ul className="mt-2 flex flex-col gap-1.5 text-sm text-ink-700">
-            {missing.map((label) => (
-              <li key={label} className="flex items-center justify-between">
-                <span>{label}</span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (isGuest) { window.location.href = '/claim'; return; }
-                    if (label === 'Profile picture') setAvatarOpen(true);
-                    else setEditingProfile(true);
-                  }}
-                  className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center px-3 py-2 text-xs font-semibold text-brand-700 hover:text-brand-900"
-                >
-                  Add
-                </button>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
+      {/* Identity hero sits above the hub for both states. */}
+      <IdentityHero user={user} />
 
       {isGuest && (
-        <section className="flex flex-col gap-3">
-          <Link
-            href="/claim"
-            className="rounded-xl bg-brand-500 text-white text-center py-3 font-semibold shadow-[0_4px_12px_rgba(255,114,0,0.35)] hover:bg-brand-600"
-          >
-            Claim my NEX ID
-          </Link>
-          <p className="text-[11px] text-ink-400 text-center">
-            Claim to unlock shop, status, visibility controls and settings.
-          </p>
-          <button
-            type="button"
-            onClick={() => setDeleteOpen(true)}
-            className="mt-4 rounded-xl border border-ink-200 py-3 font-medium text-ink-700 hover:bg-ink-50"
-          >
-            Reset my NEX Guest ID
-          </button>
-        </section>
+        <>
+          <section className="flex flex-col gap-3">
+            <Link
+              href="/claim"
+              className="rounded-xl bg-brand-500 text-white text-center py-3 font-semibold shadow-[0_4px_12px_rgba(255,114,0,0.35)] hover:bg-brand-600"
+            >
+              Claim my NEX ID
+            </Link>
+            <p className="text-[11px] text-ink-400 text-center">
+              Claim to unlock shop, status, visibility controls and settings.
+            </p>
+          </section>
+          {helpSection}
+          <SectionCard title="Account actions">
+            <button
+              type="button"
+              onClick={() => setDeleteOpen(true)}
+              data-testid="hub-reset-guest"
+              className="w-full text-left rounded-xl border border-ink-200 bg-white px-3 py-3 hover:bg-ink-50"
+            >
+              <div className="text-sm font-semibold text-ink-900">Reset my NEX Guest ID</div>
+              <div className="text-[11px] text-ink-500 mt-0.5">
+                Start a fresh guest session on this device. Cannot be undone.
+              </div>
+            </button>
+          </SectionCard>
+        </>
       )}
 
       {isClaimed && (
         <>
-          {/* 2. Profile & visibility */}
-          <Section
-            title="Profile & visibility"
-            description="What other NEX users see about you, and who can see it."
-            testid="section-profile"
-          >
-            {editingProfile ? (
-              <ProfileEditor
-                user={user}
-                onCancel={() => setEditingProfile(false)}
-                onSaved={(u) => { setUser(u); setEditingProfile(false); setNotice('Saved.'); }}
+          <SectionCard title="Account">
+            <HubLink
+              href="/me/account"
+              label="Account details"
+              description="Display name, country, phone, about, socials and avatar."
+              icon={<UserIcon />}
+              testid="hub-link-account"
+            />
+            {user.slug && (
+              <HubLink
+                href={`/${user.slug}`}
+                label="Preview my profile"
+                description={publicOrigin ? `${publicOrigin.replace(/^https?:\/\//, '')}/${user.slug}` : `/${user.slug}`}
+                icon={<EyeIcon />}
+                testid="hub-link-preview"
               />
-            ) : (
-              <div className="flex flex-col gap-2">
-                <ProfileSummaryRow label="Display name" value={user.displayName} />
-                <ProfileSummaryRow label="Tagline" value={user.tagline ?? '—'} />
-                <ProfileSummaryRow label="Occupation" value={user.occupation ?? '—'} />
-                <ProfileSummaryRow
-                  label="Country"
-                  value={user.country ? `${flagEmoji(user.country)} ${findCountry(user.country)?.name ?? user.country}` : '—'}
-                />
-                <ProfileSummaryRow label="Phone" value={user.phone ?? '—'} />
-                <ProfileSummaryRow label="About" value={user.about ?? '—'} />
-                <button
-                  type="button"
-                  onClick={() => setEditingProfile(true)}
-                  className="mt-2 rounded-xl bg-brand-500 text-white py-2.5 text-sm font-semibold hover:bg-brand-600"
-                >
-                  Edit profile
-                </button>
-              </div>
             )}
+            <HubLink
+              href="/me/security"
+              label="Security and privacy"
+              description="Who can see your profile, hide-online, display currency."
+              icon={<LockIcon />}
+              testid="hub-link-security"
+            />
+          </SectionCard>
 
-            <div className="mt-3 pt-3 border-t border-ink-100">
-              <div className="text-sm font-semibold text-ink-900">Who can view my profile</div>
-              <p className="mt-0.5 text-[12px] text-ink-500">
-                Controls your public /{user.slug ?? '…'} page and whether you appear in public directories.
-              </p>
-              <div className="mt-2 flex flex-col gap-1.5">
-                {(['public', 'contacts', 'hidden'] as const).map((v) => (
-                  <VisibilityChoice
-                    key={v}
-                    value={v}
-                    selected={profileVisibilityOf(user) === v}
-                    disabled={isPending}
-                    onClick={() => saveFields({ profileVisibility: v }, { profileVisibility: v })}
-                  />
-                ))}
-              </div>
-            </div>
-          </Section>
-
-          {/* 3. Chat preferences */}
-          <Section
-            title="Chat preferences"
-            description="Bubble style, dense lists, and other chat-only choices."
-            testid="section-chat"
-          >
-            <Link
+          <SectionCard title="Your NEX">
+            <HubLink
               href="/settings/chat"
-              className="inline-flex items-center justify-between rounded-lg border border-ink-200 px-3 py-2.5 text-sm text-ink-700 hover:bg-ink-50"
-            >
-              <span>Open chat preferences</span>
-              <span aria-hidden>→</span>
-            </Link>
-            <p className="mt-2 text-[11px] text-ink-400">
-              Device-only. These preferences stay on this device until cross-device sync is enabled.
-            </p>
-          </Section>
-
-          {/* 4. Notifications */}
-          <Section
-            title="Notifications"
-            description="Alerts, sounds, and message previews for this device."
-            testid="section-notifications"
-          >
-            <Link
+              label="Chat settings"
+              description="Bubble style, dense lists and other chat-only choices."
+              icon={<ChatIcon />}
+              testid="hub-link-chat"
+            />
+            <HubLink
               href="/settings/chat"
-              className="inline-flex items-center justify-between rounded-lg border border-ink-200 px-3 py-2.5 text-sm text-ink-700 hover:bg-ink-50"
-            >
-              <span>Open notification preferences</span>
-              <span aria-hidden>→</span>
-            </Link>
-            <p className="mt-2 text-[11px] text-ink-400">
-              Device-only. Browser permission prompts are deferred until the first notification is sent.
-            </p>
-          </Section>
-
-          {/* 5. My shop — first-class Shop OFF */}
-          <Section
-            title="My shop"
-            description="Turn your shop off to pause new listings and new enquiries. Existing conversations and your listings are preserved."
-            testid="section-shop"
-          >
-            <PrefToggle
-              label="Shop is on"
-              offLabel="Shop is off — your public shop shows 'This shop is currently unavailable'."
-              checked={isShopEnabled(user)}
-              onChange={(next) => saveFields({ shopEnabled: next }, { shopEnabled: next })}
-              disabled={isPending}
-              testid="toggle-shop-enabled"
+              label="Notifications"
+              description="Alerts, sounds and message previews for this device."
+              icon={<BellIcon />}
+              testid="hub-link-notifications"
             />
-            <PrefToggle
-              label="Accept new enquiries"
-              offLabel="New enquiries are blocked. Existing conversations continue."
-              checked={resolveAcceptsEnquiries(user)}
-              onChange={(next) => saveFields({ acceptsEnquiries: next }, { acceptsEnquiries: next })}
-              disabled={isPending || !isShopEnabled(user)}
-              testid="toggle-accepts-enquiries"
+            <HubLink
+              href="/me/vault"
+              label="NEX Vault"
+              description="Private PIN-protected media storage."
+              icon={<VaultIcon />}
+              testid="hub-link-vault"
             />
-          </Section>
-
-          {/* 6. Status — first-class Status OFF */}
-          <Section
-            title="Status"
-            description="Turn Status off to pause new posts. Your existing unexpired statuses are hidden from other users and restored when you turn it back on."
-            testid="section-status"
-          >
-            <PrefToggle
-              label="Status is on"
-              offLabel="Status is off — your statuses are hidden from other users. You still see them yourself."
-              checked={isStatusEnabled(user)}
-              onChange={(next) => saveFields({ statusEnabled: next }, { statusEnabled: next })}
-              disabled={isPending}
-              testid="toggle-status-enabled"
+            <HubLink
+              href="/me/status"
+              label="Status settings"
+              description="Turn Status on or off. Pauses new posts and hides existing ones."
+              icon={<StatusIcon />}
+              testid="hub-link-status"
             />
-          </Section>
+          </SectionCard>
 
-          {/* 7. Language & region */}
-          <Section
-            title="Language & region"
-            description="Display currency for prices across NEX. Your country is set in the Profile section."
-            testid="section-locale"
-          >
-            <label className="block">
-              <span className="text-[11px] text-ink-400 font-semibold uppercase tracking-wide">Display currency</span>
-              <select
-                value={user.currencyPref}
-                disabled={isPending}
-                onChange={(e) => {
-                  const v = e.target.value as NexUser['currencyPref'];
-                  saveFields({ currencyPref: v }, { currencyPref: v });
-                }}
-                className="mt-1 w-full rounded-xl border border-ink-200 bg-white px-3 py-2.5 text-sm"
-              >
-                <option value="GBP">GBP · British pound</option>
-                <option value="USD">USD · US dollar</option>
-                <option value="EUR">EUR · Euro</option>
-                <option value="IDR">IDR · Indonesian rupiah</option>
-              </select>
-            </label>
-          </Section>
-
-          {/* 8. Privacy & security */}
-          <Section
-            title="Privacy & security"
-            description="Fine-grained controls that complement your profile visibility."
-            testid="section-privacy"
-          >
-            <PrefToggle
-              label="Hide my online status"
-              offLabel="Other users will not see when you were last active."
-              checked={user.hideOnline}
-              onChange={(next) => saveFields({ hideOnline: next }, { hideOnline: next })}
-              disabled={isPending}
-              testid="toggle-hide-online"
+          <SectionCard title="Shop and packages">
+            <HubLink
+              href="/me/shop"
+              label="My Shop"
+              description="Open your shop, upload products and manage your listings."
+              hint="Your first 5 published listings are free."
+              icon={<StorefrontIcon />}
+              testid="hub-link-shop"
             />
-            <p className="mt-1 text-[11px] text-ink-400">
-              Read receipts and typing indicators are controlled in Chat preferences above.
-            </p>
-          </Section>
+            <HubLink
+              href="/me/shop/stats"
+              label="Shop stats"
+              description="Listings, enquiries and activity on your NEX shop this month."
+              icon={<ChartIcon />}
+              testid="hub-link-shop-stats"
+            />
+            <HubLink
+              href="/plans"
+              label="Packages and upgrades"
+              description="Shop plan, product allowance and premium capabilities."
+              icon={<PackageIcon />}
+              testid="hub-link-plans"
+            />
+            <HubLink
+              href="/billing"
+              label="Billing and subscriptions"
+              description="Review your active subscription and manage payments."
+              icon={<CardIcon />}
+              testid="hub-link-billing"
+            />
+          </SectionCard>
 
-          {/* 9. Account management */}
-          <Section
-            title="Account management"
-            description="Your public link, profile preview, and account deletion."
-            testid="section-management"
-          >
-            <SecondaryActions user={user} publicOrigin={publicOrigin} />
+          {helpSection}
+
+          <SectionCard title="Account actions">
             <button
               type="button"
               onClick={() => setDeleteOpen(true)}
-              className="mt-4 rounded-xl border border-ink-200 py-3 text-sm font-semibold text-off hover:bg-ink-50"
+              data-testid="hub-delete-account"
+              className="w-full text-left rounded-xl border border-ink-200 bg-white px-3 py-3 hover:bg-ink-50"
             >
-              Delete account
+              <div className="text-sm font-semibold text-off">Delete account</div>
+              <div className="text-[11px] text-ink-500 mt-0.5">
+                Permanently delete your NEX account. Cannot be undone.
+              </div>
             </button>
-          </Section>
-
-          {(notice || error) && (
-            <div
-              role="status"
-              aria-live="polite"
-              className={`text-[12px] ${error ? 'text-off' : 'text-ink-600'}`}
-            >
-              {error ? `Could not save: ${error}` : notice}
-            </div>
-          )}
+          </SectionCard>
         </>
       )}
 
@@ -373,51 +252,77 @@ export default function AccountClient({ user: initialUser, publicOrigin }: Props
           onClose={() => setDeleteOpen(false)}
         />
       )}
-
-      {avatarOpen && (
-        <AvatarPicker
-          user={user}
-          onClose={() => setAvatarOpen(false)}
-          onSaved={(u) => { setUser(u); setAvatarOpen(false); }}
-        />
-      )}
     </div>
   );
 }
 
 // ---------------------------------------------------------------------------
-// Section frame — a bordered card with heading, description, body.
+// SectionCard — grouped bordered card with heading + full-width rows.
 // ---------------------------------------------------------------------------
-function Section({
-  title,
-  description,
-  children,
-  testid,
-}: {
-  title: string;
-  description?: string;
-  children: React.ReactNode;
-  testid?: string;
-}) {
+function SectionCard({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <section className="rounded-xl border border-ink-100 bg-white p-4" data-testid={testid}>
-      <h2 className="text-sm font-semibold text-ink-900">{title}</h2>
-      {description && <p className="mt-0.5 text-[12px] text-ink-500">{description}</p>}
-      <div className="mt-3 flex flex-col gap-2">{children}</div>
+    <section
+      className="rounded-xl border border-ink-100 bg-white p-3"
+      data-testid={`section-${title.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`}
+    >
+      <h2 className="px-1 pb-2 text-[11px] font-semibold uppercase tracking-wide text-ink-400">
+        {title}
+      </h2>
+      <div className="flex flex-col gap-1.5">{children}</div>
     </section>
   );
 }
 
 // ---------------------------------------------------------------------------
-// Identity hero — avatar + NEX id + handle
+// HubLink — full-row clickable navigation link with icon, label,
+// optional description, and a trailing chevron. Entire row is the hit
+// target (44px minimum) to meet the mobile-first directive.
 // ---------------------------------------------------------------------------
-function IdentityHero({
-  user,
-  onChangeAvatar,
+function HubLink({
+  href,
+  label,
+  description,
+  hint,
+  icon,
+  testid,
 }: {
-  user: NexUser;
-  onChangeAvatar?: () => void;
+  href: string;
+  label: string;
+  description?: string;
+  hint?: string;
+  icon?: React.ReactNode;
+  testid?: string;
 }) {
+  return (
+    <Link
+      href={href}
+      data-testid={testid}
+      className="group flex items-center gap-3 rounded-xl border border-ink-100 bg-white px-3 py-3 hover:bg-ink-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40 min-h-[56px]"
+    >
+      {icon && (
+        <span className="shrink-0 grid place-items-center w-10 h-10 rounded-lg bg-brand-500/10 text-brand-600">
+          {icon}
+        </span>
+      )}
+      <span className="min-w-0 flex-1">
+        <span className="block text-sm font-semibold text-ink-900 truncate">{label}</span>
+        {description && (
+          <span className="block text-[11px] text-ink-500 truncate">{description}</span>
+        )}
+        {hint && (
+          <span className="block text-[11px] font-medium text-brand-600 truncate">{hint}</span>
+        )}
+      </span>
+      <span aria-hidden className="shrink-0 text-ink-300 group-hover:text-ink-500">→</span>
+    </Link>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Identity hero — avatar + display name + NEX ID + handle + state pill.
+// Read-only in the hub; editing lives on /me/account.
+// ---------------------------------------------------------------------------
+function IdentityHero({ user }: { user: NexUser }) {
   const statePill = user.state === 'claimed' ? 'Claimed' : user.state === 'guest' ? 'NEX Guest' : 'Deleted';
   const pillTone = user.state === 'claimed'
     ? 'bg-brand-500/10 text-brand-600 border-brand-500/20'
@@ -431,19 +336,6 @@ function IdentityHero({
           displayName={user.displayName}
           size={64}
         />
-        {onChangeAvatar && (
-          <button
-            type="button"
-            onClick={onChangeAvatar}
-            aria-label="Change avatar"
-            className="absolute -bottom-1 -right-1 w-7 h-7 rounded-full bg-brand-500 text-white grid place-items-center shadow-md hover:bg-brand-600"
-          >
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M12 20h9" />
-              <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z" />
-            </svg>
-          </button>
-        )}
       </div>
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-2 flex-wrap">
@@ -462,464 +354,10 @@ function IdentityHero({
 }
 
 // ---------------------------------------------------------------------------
-// One-line profile summary row.
-// ---------------------------------------------------------------------------
-function ProfileSummaryRow({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="flex items-start justify-between gap-3 text-sm">
-      <span className="text-ink-500 shrink-0">{label}</span>
-      <span className="text-ink-900 text-right break-words max-w-[65%]">{value}</span>
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Preference toggle — switch + supporting copy.
-// ---------------------------------------------------------------------------
-function PrefToggle({
-  label,
-  offLabel,
-  checked,
-  onChange,
-  disabled,
-  testid,
-}: {
-  label: string;
-  offLabel?: string;
-  checked: boolean;
-  onChange: (next: boolean) => void;
-  disabled?: boolean;
-  testid?: string;
-}) {
-  return (
-    <div className="flex flex-col">
-      <label className={`flex items-center justify-between gap-3 py-1 ${disabled ? 'opacity-60' : ''}`}>
-        <span className="text-sm text-ink-900">{label}</span>
-        <input
-          type="checkbox"
-          role="switch"
-          checked={checked}
-          disabled={disabled}
-          onChange={() => onChange(!checked)}
-          aria-checked={checked}
-          data-testid={testid}
-          className="h-5 w-5 accent-brand-500"
-        />
-      </label>
-      {offLabel && !checked && (
-        <p className="text-[11px] text-ink-500">{offLabel}</p>
-      )}
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Visibility choice row — Public / Contacts / Hidden.
-// ---------------------------------------------------------------------------
-function VisibilityChoice({
-  value,
-  selected,
-  disabled,
-  onClick,
-}: {
-  value: ProfileVisibility;
-  selected: boolean;
-  disabled?: boolean;
-  onClick: () => void;
-}) {
-  const copy = value === 'public'
-    ? { title: 'Public', desc: 'Anyone can view your profile and find you in public directories.' }
-    : value === 'contacts'
-      ? { title: 'Contacts only', desc: 'Only your accepted contacts can view your profile. You are hidden from public directories.' }
-      : { title: 'Hidden', desc: 'Your profile page returns 404 to everyone except you. You are hidden from public directories.' };
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      disabled={disabled}
-      aria-pressed={selected}
-      data-testid={`visibility-${value}`}
-      className={`text-left rounded-lg border px-3 py-2.5 ${
-        selected ? 'border-brand-500 bg-brand-50' : 'border-ink-200 bg-white hover:bg-ink-50'
-      } ${disabled ? 'opacity-60' : ''}`}
-    >
-      <div className="text-sm font-semibold text-ink-900">{copy.title}</div>
-      <div className="text-[11px] text-ink-500">{copy.desc}</div>
-    </button>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Secondary actions: copy link, preview profile.
-// ---------------------------------------------------------------------------
-function SecondaryActions({ user, publicOrigin }: { user: NexUser; publicOrigin?: string }) {
-  const [copied, setCopied] = useState(false);
-  if (!user.slug) return null;
-  const origin = publicOrigin ?? (typeof window !== 'undefined' ? window.location.origin : '');
-  const url = `${origin}/${user.slug}`;
-
-  function copy() {
-    navigator.clipboard?.writeText(url).then(
-      () => { setCopied(true); setTimeout(() => setCopied(false), 1400); },
-      () => { /* no-op */ },
-    );
-  }
-
-  return (
-    <div className="grid grid-cols-2 gap-2 mt-1">
-      <button
-        type="button"
-        onClick={copy}
-        className="rounded-xl border border-ink-200 py-2.5 text-sm font-semibold text-ink-700 hover:bg-ink-50"
-      >
-        {copied ? 'Link copied' : 'Copy my NEX link'}
-      </button>
-      <Link
-        href={`/${user.slug}`}
-        className="rounded-xl border border-ink-200 py-2.5 text-sm font-semibold text-center text-ink-700 hover:bg-ink-50"
-      >
-        Preview my profile
-      </Link>
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Profile editor — expanded with tagline + occupation.
-// ---------------------------------------------------------------------------
-function ProfileEditor({
-  user,
-  onCancel,
-  onSaved,
-}: {
-  user: NexUser;
-  onCancel: () => void;
-  onSaved: (u: NexUser) => void;
-}) {
-  const [displayName, setDisplayName] = useState(user.displayName);
-  const [tagline, setTagline] = useState(user.tagline ?? '');
-  const [occupation, setOccupation] = useState(user.occupation ?? '');
-  const [country, setCountry] = useState(user.country ?? '');
-  const [phone, setPhone] = useState(user.phone ?? '');
-  const [about, setAbout] = useState(user.about ?? '');
-  const [instagram, setInstagram] = useState(user.socials?.instagram ?? '');
-  const [tiktok, setTiktok] = useState(user.socials?.tiktok ?? '');
-  const [xUrl, setXUrl] = useState(user.socials?.x ?? '');
-  const [facebook, setFacebook] = useState(user.socials?.facebook ?? '');
-  const [youtube, setYoutube] = useState(user.socials?.youtube ?? '');
-  const [error, setError] = useState<string | null>(null);
-  const [isPending, startTransition] = useTransition();
-
-  const selectedCountry = findCountry(country);
-
-  function submit(e: React.FormEvent) {
-    e.preventDefault();
-    setError(null);
-    startTransition(async () => {
-      const r = await fetch('/api/profile', {
-        method: 'PATCH',
-        headers: { 'content-type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify({
-          displayName,
-          tagline: tagline.trim() === '' ? null : tagline.trim(),
-          occupation: occupation.trim() === '' ? null : occupation.trim(),
-          country: country.trim() === '' ? null : country.trim().toUpperCase(),
-          phone: phone.trim() === '' ? null : phone.trim(),
-          about: about.trim() === '' ? null : about,
-          socials: {
-            instagram: instagram.trim() === '' ? null : instagram.trim(),
-            tiktok:    tiktok.trim() === '' ? null : tiktok.trim(),
-            x:         xUrl.trim() === '' ? null : xUrl.trim(),
-            facebook:  facebook.trim() === '' ? null : facebook.trim(),
-            youtube:   youtube.trim() === '' ? null : youtube.trim(),
-          },
-        }),
-      });
-      if (!r.ok) {
-        const d = await r.json().catch(() => ({})) as { error?: string };
-        setError(d.error ?? 'update_failed');
-        return;
-      }
-      const data = await r.json() as { user: NexUser };
-      onSaved(data.user);
-    });
-  }
-
-  return (
-    <form onSubmit={submit} className="flex flex-col gap-3 rounded-xl border border-ink-100 p-3 bg-ink-50/40">
-      <p className="text-[11px] text-ink-400">Your NEX ID and NEX URL are locked once claimed.</p>
-
-      <Field label="Display name">
-        <IconInput icon={<UserIcon />}>
-          <input
-            value={displayName}
-            onChange={(e) => setDisplayName(e.target.value)}
-            required
-            minLength={1}
-            maxLength={80}
-            className="fi"
-            placeholder="Your name"
-          />
-        </IconInput>
-      </Field>
-
-      <Field label="Tagline">
-        <IconInput icon={<TextIcon />}>
-          <input
-            value={tagline}
-            onChange={(e) => setTagline(e.target.value)}
-            maxLength={120}
-            className="fi"
-            placeholder="One line about who you are"
-          />
-        </IconInput>
-      </Field>
-
-      <Field label="Occupation">
-        <IconInput icon={<TextIcon />}>
-          <input
-            value={occupation}
-            onChange={(e) => setOccupation(e.target.value)}
-            maxLength={120}
-            className="fi"
-            placeholder="Job title or studio name"
-          />
-        </IconInput>
-      </Field>
-
-      <div className="grid grid-cols-2 gap-3">
-        <Field label="Country">
-          <IconInput icon={<GlobeIcon />}>
-            <select
-              value={country}
-              onChange={(e) => setCountry(e.target.value)}
-              className="fi fi-select"
-            >
-              <option value="">Select…</option>
-              {COUNTRIES.map((c) => (
-                <option key={c.code} value={c.code}>
-                  {flagEmoji(c.code)}  {c.name}
-                </option>
-              ))}
-            </select>
-          </IconInput>
-        </Field>
-        <Field label="Phone">
-          <IconInput icon={<PhoneIcon />}>
-            <span className="fi-prefix" aria-hidden>
-              {selectedCountry ? selectedCountry.dial : '+––'}
-            </span>
-            <input
-              type="tel"
-              value={phone}
-              onChange={(e) => setPhone(e.target.value)}
-              maxLength={32}
-              className="fi fi-with-prefix"
-              placeholder={selectedCountry ? '7700 900123' : 'Select country first'}
-              inputMode="tel"
-              disabled={!selectedCountry}
-            />
-          </IconInput>
-        </Field>
-      </div>
-
-      <Field label="About">
-        <IconInput icon={<TextIcon />} align="top">
-          <textarea
-            value={about}
-            onChange={(e) => setAbout(e.target.value)}
-            maxLength={500}
-            rows={3}
-            className="fi"
-            placeholder="Tell people what you make, sell, or do."
-          />
-        </IconInput>
-      </Field>
-
-      <div className="rounded-xl border border-ink-100 bg-white p-3 flex flex-col gap-2">
-        <div className="text-[11px] font-semibold uppercase tracking-wide text-ink-400">Social links (optional)</div>
-        <p className="text-[11px] text-ink-400 -mt-1">Paste the full URL for each. Blank slots stay hidden.</p>
-        <SocialField label="Instagram" value={instagram} onChange={setInstagram} placeholder="https://instagram.com/your-handle" glyph={<InstagramIcon />} />
-        <SocialField label="TikTok"    value={tiktok}    onChange={setTiktok}    placeholder="https://tiktok.com/@your-handle"   glyph={<TikTokIcon />} />
-        <SocialField label="X"         value={xUrl}      onChange={setXUrl}      placeholder="https://x.com/your-handle"         glyph={<XIcon />} />
-        <SocialField label="Facebook"  value={facebook}  onChange={setFacebook}  placeholder="https://facebook.com/your-page"    glyph={<FacebookIcon />} />
-        <SocialField label="YouTube"   value={youtube}   onChange={setYoutube}   placeholder="https://youtube.com/@your-channel" glyph={<YouTubeIcon />} />
-      </div>
-
-      {error && <div className="text-xs text-off">Could not save: {error}</div>}
-
-      <div className="flex gap-2 mt-1">
-        <button type="submit" disabled={isPending} className="flex-1 rounded-xl bg-brand-500 text-white py-2.5 text-sm font-semibold disabled:opacity-40 hover:bg-brand-600">
-          {isPending ? 'Saving…' : 'Save changes'}
-        </button>
-        <button type="button" onClick={onCancel} className="rounded-xl border border-ink-200 px-4 py-2.5 text-sm font-semibold text-ink-700 hover:bg-ink-50">
-          Cancel
-        </button>
-      </div>
-
-      <style>{`
-        .fi {
-          border: none;
-          outline: none;
-          background: transparent;
-          font-size: .95rem;
-          width: 100%;
-          padding: .5rem 0;
-          color: #1F2430;
-        }
-        .fi::placeholder { color: #9AA0AE; }
-        .fi-select { appearance: none; padding-right: 1.2rem; cursor: pointer; }
-        .fi-with-prefix { padding-left: .35rem; }
-        .fi-prefix {
-          font-size: .9rem;
-          color: #6B7280;
-          font-variant-numeric: tabular-nums;
-          margin-right: .1rem;
-          white-space: nowrap;
-        }
-      `}</style>
-    </form>
-  );
-}
-
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <label className="block">
-      <span className="text-[11px] text-ink-400 font-semibold uppercase tracking-wide">{label}</span>
-      <div className="mt-1">{children}</div>
-    </label>
-  );
-}
-
-function IconInput({
-  icon,
-  children,
-  align = 'center',
-}: {
-  icon: React.ReactNode;
-  children: React.ReactNode;
-  align?: 'center' | 'top';
-}) {
-  return (
-    <div
-      className={`flex gap-2 px-3 rounded-xl border border-ink-200 bg-white focus-within:border-brand-500 ${
-        align === 'top' ? 'items-start pt-2.5' : 'items-center'
-      }`}
-    >
-      <span className="text-ink-400 shrink-0">{icon}</span>
-      {children}
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Inline SVG icons.
-// ---------------------------------------------------------------------------
-function UserIcon() {
-  return (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
-      <circle cx="12" cy="7" r="4" />
-    </svg>
-  );
-}
-function GlobeIcon() {
-  return (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <circle cx="12" cy="12" r="10" />
-      <path d="M2 12h20" />
-      <path d="M12 2a15 15 0 0 1 0 20M12 2a15 15 0 0 0 0 20" />
-    </svg>
-  );
-}
-function PhoneIcon() {
-  return (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M22 16.92V21a1 1 0 0 1-1.11 1 19.86 19.86 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6A19.86 19.86 0 0 1 3.19 4.11 1 1 0 0 1 4.18 3h4.09a1 1 0 0 1 1 .75 12.18 12.18 0 0 0 .66 2.65 1 1 0 0 1-.23 1L8.09 8.91a16 16 0 0 0 6 6l1.51-1.51a1 1 0 0 1 1-.23 12.18 12.18 0 0 0 2.65.66 1 1 0 0 1 .75 1z" />
-    </svg>
-  );
-}
-function TextIcon() {
-  return (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M4 7h16M4 12h10M4 17h16" />
-    </svg>
-  );
-}
-
-function SocialField({
-  label,
-  value,
-  onChange,
-  placeholder,
-  glyph,
-}: {
-  label: string;
-  value: string;
-  onChange: (v: string) => void;
-  placeholder: string;
-  glyph: React.ReactNode;
-}) {
-  return (
-    <label className="block">
-      <span className="sr-only">{label}</span>
-      <IconInput icon={glyph}>
-        <input
-          type="url"
-          value={value}
-          onChange={(e) => onChange(e.target.value)}
-          placeholder={placeholder}
-          maxLength={300}
-          className="fi"
-          autoComplete="off"
-          spellCheck={false}
-        />
-      </IconInput>
-    </label>
-  );
-}
-
-function InstagramIcon() {
-  return (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <rect x="2" y="2" width="20" height="20" rx="5" />
-      <circle cx="12" cy="12" r="4.2" />
-      <circle cx="17.5" cy="6.5" r="1" fill="currentColor" stroke="none" />
-    </svg>
-  );
-}
-function TikTokIcon() {
-  return (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-      <path d="M14.5 2h2.6c.2 1.7 1 3 2.4 3.9.8.5 1.7.8 2.5.9v2.7c-1.9-.1-3.5-.7-4.9-1.8v7.1a5.9 5.9 0 1 1-5.9-5.9c.4 0 .8 0 1.2.1v2.9a3 3 0 1 0 2 2.8V2z" />
-    </svg>
-  );
-}
-function XIcon() {
-  return (
-    <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-      <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zM17.084 19.77h1.833L7.084 4.126H5.117z" />
-    </svg>
-  );
-}
-function FacebookIcon() {
-  return (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-      <path d="M13.5 22v-8h2.7l.4-3.1h-3.1V8.9c0-.9.3-1.5 1.6-1.5h1.7V4.7c-.3 0-1.3-.1-2.5-.1-2.5 0-4.2 1.5-4.2 4.3V11H7.5v3.1h2.6V22h3.4z" />
-    </svg>
-  );
-}
-function YouTubeIcon() {
-  return (
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-      <path d="M21.6 7.2a2.5 2.5 0 0 0-1.8-1.8C18.1 5 12 5 12 5s-6.1 0-7.8.4A2.5 2.5 0 0 0 2.4 7.2 26 26 0 0 0 2 12a26 26 0 0 0 .4 4.8 2.5 2.5 0 0 0 1.8 1.8C5.9 19 12 19 12 19s6.1 0 7.8-.4a2.5 2.5 0 0 0 1.8-1.8A26 26 0 0 0 22 12a26 26 0 0 0-.4-4.8zM10 15.2V8.8l5.5 3.2z" />
-    </svg>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Deletion confirmation.
+// Deletion / guest-reset confirmation. Unchanged behaviour from the
+// previous AccountClient; the dialog is still owned by the hub so it
+// can be invoked from the ACCOUNT ACTIONS section without routing
+// away from Settings.
 // ---------------------------------------------------------------------------
 function DeleteAccountDialog({
   mode,
@@ -928,7 +366,7 @@ function DeleteAccountDialog({
   mode: 'claimed' | 'guest';
   onClose: () => void;
 }) {
-  const [isPending, startTransition] = useTransition();
+  const [isPending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const heading = mode === 'claimed' ? 'Delete your NEX account?' : 'Reset your NEX Guest ID?';
@@ -937,9 +375,10 @@ function DeleteAccountDialog({
     : 'Are you sure you want to reset your NEX Guest ID? This action cannot be undone. Your current NEX Guest ID cannot be recovered. Any people you have chatted with will see "Deleted account" in their history.';
   const confirmLabel = mode === 'claimed' ? 'Delete' : 'Reset';
 
-  function confirmDelete() {
+  async function confirmDelete() {
     setError(null);
-    startTransition(async () => {
+    setPending(true);
+    try {
       const r = await fetch('/api/account', {
         method: 'DELETE',
         headers: { 'content-type': 'application/json' },
@@ -952,7 +391,9 @@ function DeleteAccountDialog({
         return;
       }
       window.location.href = '/';
-    });
+    } finally {
+      setPending(false);
+    }
   }
 
   return (
@@ -990,5 +431,126 @@ function DeleteAccountDialog({
         </div>
       </div>
     </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Inline SVG icons for each hub row. Kept simple and uniform — 20x20,
+// stroke-based, brand-tinted inside the square badge.
+// ---------------------------------------------------------------------------
+function UserIcon() {
+  return (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <circle cx="12" cy="8" r="4" />
+      <path d="M4 21c0-4 4-6 8-6s8 2 8 6" />
+    </svg>
+  );
+}
+function EyeIcon() {
+  return (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z" />
+      <circle cx="12" cy="12" r="3" />
+    </svg>
+  );
+}
+function LockIcon() {
+  return (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="4" y="11" width="16" height="10" rx="2" />
+      <path d="M8 11V7a4 4 0 0 1 8 0v4" />
+    </svg>
+  );
+}
+function ChatIcon() {
+  return (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+    </svg>
+  );
+}
+function BellIcon() {
+  return (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" />
+      <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+    </svg>
+  );
+}
+function VaultIcon() {
+  // Lock-on-folder — same glyph used in the hamburger "NEX Vault" row.
+  return (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z" />
+      <rect x="10" y="12" width="4" height="4" rx="0.5" />
+      <path d="M12 9v3" />
+    </svg>
+  );
+}
+function StatusIcon() {
+  return (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 6v6l4 2" />
+    </svg>
+  );
+}
+function StorefrontIcon() {
+  return (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M3 9l1-5h16l1 5" />
+      <path d="M4 9v11h16V9" />
+      <path d="M9 20v-6h6v6" />
+    </svg>
+  );
+}
+function PackageIcon() {
+  return (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M3 7l9-4 9 4-9 4-9-4z" />
+      <path d="M3 7v10l9 4V11" />
+      <path d="M21 7v10l-9 4" />
+    </svg>
+  );
+}
+function ChartIcon() {
+  return (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M3 3v18h18" />
+      <path d="M7 15l4-4 3 3 5-6" />
+    </svg>
+  );
+}
+function CardIcon() {
+  return (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="2" y="5" width="20" height="14" rx="2" />
+      <path d="M2 10h20" />
+    </svg>
+  );
+}
+function LifeBuoyIcon() {
+  return (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <circle cx="12" cy="12" r="9" />
+      <circle cx="12" cy="12" r="3" />
+      <path d="M5 5l4 4M15 15l4 4M19 5l-4 4M9 15l-4 4" />
+    </svg>
+  );
+}
+function InfoIcon() {
+  return (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 8v.01M11 12h1v4h1" />
+    </svg>
+  );
+}
+function DocIcon() {
+  return (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z" />
+      <path d="M14 3v6h6" />
+    </svg>
   );
 }

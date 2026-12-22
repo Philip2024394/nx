@@ -61,8 +61,8 @@ export const DOOR_KNOCKER_PACKAGES: Record<DoorKnockerPackageId, DoorKnockerPack
     priceMinor: 5500,
     currency: 'USD',
     knocks: 100,
-    imageSrc: '/door-knocker/starter.webp',
-    imageAlt: 'Door Knocker Starter package illustration',
+    imageSrc: '/door-knocker/door-knock.png',
+    imageAlt: 'Fist knocking on a wooden door — Door Knocker Starter package illustration',
     inclusions: [
       '100 targeted door knocks in the market you choose.',
       'Every door we open is a direct chat line into your NEX destination.',
@@ -79,8 +79,8 @@ export const DOOR_KNOCKER_PACKAGES: Record<DoorKnockerPackageId, DoorKnockerPack
     priceMinor: 9500,
     currency: 'USD',
     knocks: 200,
-    imageSrc: '/door-knocker/professional.webp',
-    imageAlt: 'Door Knocker Professional package illustration',
+    imageSrc: '/door-knocker/door-knock.png',
+    imageAlt: 'Fist knocking on a wooden door — Door Knocker Professional package illustration',
     inclusions: [
       '200 targeted door knocks across a wider segment of your market.',
       'Every opened door lands straight in your NEX destination chat.',
@@ -97,8 +97,8 @@ export const DOOR_KNOCKER_PACKAGES: Record<DoorKnockerPackageId, DoorKnockerPack
     priceMinor: 12500,
     currency: 'USD',
     knocks: 300,
-    imageSrc: '/door-knocker/elite.webp',
-    imageAlt: 'Door Knocker Elite package illustration',
+    imageSrc: '/door-knocker/door-knock.png',
+    imageAlt: 'Fist knocking on a wooden door — Door Knocker Elite package illustration',
     inclusions: [
       '300 targeted door knocks — our highest tier.',
       'Every opened door opens a direct chat into your NEX destination.',

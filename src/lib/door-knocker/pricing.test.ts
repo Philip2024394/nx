@@ -29,10 +29,14 @@ test('door-knock counts are 100 / 200 / 300', () => {
   assert.equal(DOOR_KNOCKER_PACKAGES.elite.knocks, 300);
 });
 
-test('images map to the correct public assets', () => {
-  assert.equal(DOOR_KNOCKER_PACKAGES.starter.imageSrc, '/door-knocker/starter.webp');
-  assert.equal(DOOR_KNOCKER_PACKAGES.professional.imageSrc, '/door-knocker/professional.webp');
-  assert.equal(DOOR_KNOCKER_PACKAGES.elite.imageSrc, '/door-knocker/elite.webp');
+test('all three tiers share the owner-authored door-knock image (2026-12-22)', () => {
+  // Owner directive 2026-12-22: Door Knocker tiers use one shared hero
+  // image (a fist knocking on a wooden door). All three cards must point
+  // at the same public asset so the catalogue reads consistently.
+  const shared = '/door-knocker/door-knock.png';
+  assert.equal(DOOR_KNOCKER_PACKAGES.starter.imageSrc, shared);
+  assert.equal(DOOR_KNOCKER_PACKAGES.professional.imageSrc, shared);
+  assert.equal(DOOR_KNOCKER_PACKAGES.elite.imageSrc, shared);
 });
 
 test('listDoorKnockerPackages returns tiers in ascending order', () => {

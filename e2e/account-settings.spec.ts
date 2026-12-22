@@ -89,11 +89,11 @@ test.describe('Account settings', () => {
     try {
       const res = await page.goto(`/${slug}`);
       expect(res?.status()).toBeLessThan(400);
-      // The shop tab is reached via the Shop nav icon. Depending on the
-      // viewport the control may be labelled "Shop" or by icon. Fallback:
-      // query by data-testid once the tab renders.
-      const shopBtn = page.getByRole('button', { name: /shop/i }).first();
-      if (await shopBtn.count()) await shopBtn.click();
+      // The shop tab is a `tab` role in the destination tablist (see
+      // share-flow.spec.ts for the same pattern). Selecting it switches
+      // the tabpanel body to <ShopView> / <ShopUnavailableNotice>.
+      const shopTab = page.getByRole('tab', { name: /shop/i });
+      if (await shopTab.isVisible().catch(() => false)) await shopTab.click();
       await expect(page.getByTestId('shop-unavailable')).toBeVisible({ timeout: 8000 });
     } finally {
       await bctx.close();
