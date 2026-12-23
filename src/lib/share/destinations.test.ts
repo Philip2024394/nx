@@ -9,8 +9,8 @@ import {
 } from './destinations.ts';
 
 const intent = {
-  url: 'https://nex.app/alex/p/prod_1',
-  text: 'I found this on Alex on NEX: Red Hammer — https://nex.app/alex/p/prod_1',
+  url: 'https://nx.app/alex/p/prod_1',
+  text: 'I found this on Alex on NEX: Red Hammer — https://nx.app/alex/p/prod_1',
   title: 'Red Hammer on NEX',
 };
 

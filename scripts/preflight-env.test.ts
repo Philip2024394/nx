@@ -12,7 +12,7 @@ import { runPreflight } from './preflight-env.ts';
 
 const GOOD: NodeJS.ProcessEnv = {
   NEX_SESSION_SECRET: 'a'.repeat(64),
-  NEX_PUBLIC_BASE_URL: 'https://nex.app',
+  NEX_PUBLIC_BASE_URL: 'https://nx.app',
   NEX_SUPABASE_URL: 'https://ijvqdvsvwtwxzcqmoqit.supabase.co',
   NEX_SUPABASE_PROJECT_REF: 'ijvqdvsvwtwxzcqmoqit',
   NEX_SUPABASE_ANON_KEY: 'sb_publishable_example_1234567890',
@@ -104,7 +104,7 @@ test('preflight: short vault pepper fails', () => {
 });
 
 test('preflight: invalid base URL fails', () => {
-  const env = { ...GOOD, NEX_PUBLIC_BASE_URL: 'nex.app' };
+  const env = { ...GOOD, NEX_PUBLIC_BASE_URL: 'nx.app' };
   const res = runPreflight(env);
   assert.equal(res.ok, false);
 });

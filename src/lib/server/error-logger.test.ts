@@ -63,8 +63,8 @@ test('redactContext: redacts Stripe / Supabase / JWT secrets by value', () => {
 });
 
 test('redactContext: partially redacts email (keeps domain)', () => {
-  const out = redactContext({ email: 'philip@nex.app' }) as { email: string };
-  assert.equal(out.email, '[REDACTED]@nex.app');
+  const out = redactContext({ email: 'philip@nx.app' }) as { email: string };
+  assert.equal(out.email, '[REDACTED]@nx.app');
 });
 
 test('redactContext: handles nested objects + arrays + depth cap', () => {

@@ -28,11 +28,12 @@ pages_build_output_dir = ".vercel/output/static"
 [vars]
 # NEX_PUBLIC_BASE_URL is the canonical production origin. Override per
 # environment via the dashboard or `--env`.
-NEX_PUBLIC_BASE_URL = "https://nex.app"
+NEX_PUBLIC_BASE_URL = "https://nx.app"
 NEX_ALLOW_STRIPE_LIVE = "0"
 
 # Preview-branch environment. Pages auto-deploys branch previews; the
-# preview URL is https://<branch>.nex.pages.dev.
+# preview URL is https://<branch>.nex.pages.dev (project name retained
+# as "nex" until an infrastructure migration is scheduled).
 [env.preview]
 [env.preview.vars]
 NEX_PUBLIC_BASE_URL = "https://preview.nex.pages.dev"

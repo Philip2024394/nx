@@ -4,14 +4,14 @@ import { QrRenderNotice, qrUrlSize } from './qr.ts';
 
 describe('share/qr', () => {
   it('qrUrlSize reports bytes within the recommended budget for short URLs', () => {
-    const r = qrUrlSize('https://nex.app/alex');
-    assert.equal(r.bytes, 'https://nex.app/alex'.length);
+    const r = qrUrlSize('https://nx.app/alex');
+    assert.equal(r.bytes, 'https://nx.app/alex'.length);
     assert.equal(r.recommendedMaxBytes, 200);
     assert.equal(r.withinBudget, true);
   });
 
   it('qrUrlSize flags oversize URLs', () => {
-    const long = 'https://nex.app/alex?q=' + 'x'.repeat(250);
+    const long = 'https://nx.app/alex?q=' + 'x'.repeat(250);
     const r = qrUrlSize(long);
     assert.equal(r.withinBudget, false);
     assert.ok(r.bytes > r.recommendedMaxBytes);

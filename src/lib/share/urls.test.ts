@@ -12,15 +12,15 @@ import {
 describe('share/urls', () => {
   it('envBaseUrl strips trailing slash', () => {
     const prev = process.env.NEX_PUBLIC_BASE_URL;
-    process.env.NEX_PUBLIC_BASE_URL = 'https://nex.app/';
-    assert.equal(envBaseUrl(), 'https://nex.app');
+    process.env.NEX_PUBLIC_BASE_URL = 'https://nx.app/';
+    assert.equal(envBaseUrl(), 'https://nx.app');
     process.env.NEX_PUBLIC_BASE_URL = prev;
   });
 
   it('baseUrl prefers env over explicitOrigin', () => {
     const prev = process.env.NEX_PUBLIC_BASE_URL;
-    process.env.NEX_PUBLIC_BASE_URL = 'https://nex.app';
-    assert.equal(baseUrl('https://elsewhere.test'), 'https://nex.app');
+    process.env.NEX_PUBLIC_BASE_URL = 'https://nx.app';
+    assert.equal(baseUrl('https://elsewhere.test'), 'https://nx.app');
     process.env.NEX_PUBLIC_BASE_URL = prev;
   });
 
@@ -43,15 +43,15 @@ describe('share/urls', () => {
 
   it('canonicalShopUrl composes env + slug', () => {
     const prev = process.env.NEX_PUBLIC_BASE_URL;
-    process.env.NEX_PUBLIC_BASE_URL = 'https://nex.app';
-    assert.equal(canonicalShopUrl('alex'), 'https://nex.app/alex');
+    process.env.NEX_PUBLIC_BASE_URL = 'https://nx.app';
+    assert.equal(canonicalShopUrl('alex'), 'https://nx.app/alex');
     process.env.NEX_PUBLIC_BASE_URL = prev;
   });
 
   it('canonicalProductUrl composes env + slug + id', () => {
     const prev = process.env.NEX_PUBLIC_BASE_URL;
-    process.env.NEX_PUBLIC_BASE_URL = 'https://nex.app';
-    assert.equal(canonicalProductUrl('alex', 'prod_123'), 'https://nex.app/alex/p/prod_123');
+    process.env.NEX_PUBLIC_BASE_URL = 'https://nx.app';
+    assert.equal(canonicalProductUrl('alex', 'prod_123'), 'https://nx.app/alex/p/prod_123');
     process.env.NEX_PUBLIC_BASE_URL = prev;
   });
 });
