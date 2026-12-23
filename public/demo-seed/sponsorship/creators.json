@@ -1,0 +1,81 @@
+{
+  "__schema": "nex-live-sponsorship-demo-creators@1",
+  "__demo": true,
+  "notes": [
+    "DEMO creator catalogue — consumed ONLY when NEX_LIVE_DEMO=1.",
+    "Metrics are illustrative. Real metrics would come from attribution.",
+    "Likes/shares/comments shown for context; they do NOT drive bands (anti-fake-engagement rule).",
+    "`portfolioImages` are solid-colour placeholders: owner-sourced assets land in Batch H."
+  ],
+  "creators": [
+    {
+      "id": "demo_creator_sarah",
+      "displayName": "Sarah — Coastal Studio",
+      "tagline": "Craft ceramics + weekend workshops.",
+      "accentColor": "#D97706",
+      "portfolioImages": [
+        "#F59E0B",
+        "#FCD34D",
+        "#D97706"
+      ],
+      "metrics": {
+        "uniqueViewers": 120,
+        "watchTimeMinutes": 35,
+        "completedWatches": 22,
+        "shopClicks": 18,
+        "enquiries": 6,
+        "verifiedPurchases": 15,
+        "likes": 420,
+        "shares": 38,
+        "comments": 55
+      },
+      "__demo": true
+    },
+    {
+      "id": "demo_creator_mei",
+      "displayName": "Mei — Field Notes Coffee",
+      "tagline": "Single-origin roasts, slow-pour instructions, weekend cupping.",
+      "accentColor": "#2563EB",
+      "portfolioImages": [
+        "#1E3A8A",
+        "#3B82F6",
+        "#60A5FA"
+      ],
+      "metrics": {
+        "uniqueViewers": 740,
+        "watchTimeMinutes": 160,
+        "completedWatches": 95,
+        "shopClicks": 38,
+        "enquiries": 9,
+        "verifiedPurchases": 3,
+        "likes": 420,
+        "shares": 30,
+        "comments": 55
+      },
+      "__demo": true
+    },
+    {
+      "id": "demo_creator_oren",
+      "displayName": "Oren — Dawn Run Club",
+      "tagline": "Morning run routes + simple training logs.",
+      "accentColor": "#059669",
+      "portfolioImages": [
+        "#065F46",
+        "#10B981",
+        "#6EE7B7"
+      ],
+      "metrics": {
+        "uniqueViewers": 410,
+        "watchTimeMinutes": 84,
+        "completedWatches": 55,
+        "shopClicks": 14,
+        "enquiries": 3,
+        "verifiedPurchases": 1,
+        "likes": 180,
+        "shares": 12,
+        "comments": 22
+      },
+      "__demo": true
+    }
+  ]
+}

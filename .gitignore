@@ -20,6 +20,10 @@ data/support-requests.json
 # NEX Link Page + Live runtime JSON stores — dev persistence only
 data/link-pages.json
 data/live.json
+# NEX Live sponsorship + footer sidecars — dev persistence only (Batch C/D)
+data/live-sponsorship.json
+data/live-footer-placements.json
+data/sponsorship.json
 # Playwright
 /test-results/
 /playwright-report/

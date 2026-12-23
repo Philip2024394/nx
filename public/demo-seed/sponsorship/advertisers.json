@@ -1,0 +1,47 @@
+{
+  "__schema": "nex-live-sponsorship-demo-advertisers@1",
+  "__demo": true,
+  "notes": [
+    "DEMO advertiser catalogue. The identity selector on the booking + manage pages reads this list.",
+    "No real advertiser accounts, no commercial relationships, no payment profiles.",
+    "A real signed-in advertiser identity lands separately (Batch G) with auth."
+  ],
+  "advertisers": [
+    {
+      "id": "demo_adv_studio",
+      "displayName": "Studio North — Design Studio",
+      "shopAccountId": "demo_shop_studio",
+      "featuredProductId": "demo_prod_studio_poster",
+      "featuredProductTitle": "Field poster · A2",
+      "accentColor": "#4C1D95",
+      "__demo": true
+    },
+    {
+      "id": "demo_adv_coffee",
+      "displayName": "Harbour Coffee Co.",
+      "shopAccountId": "demo_shop_coffee",
+      "featuredProductId": "demo_prod_coffee_bag",
+      "featuredProductTitle": "House espresso · 250g",
+      "accentColor": "#7C2D12",
+      "__demo": true
+    },
+    {
+      "id": "demo_adv_florist",
+      "displayName": "West Pier Florist",
+      "shopAccountId": "demo_shop_florist",
+      "featuredProductId": "demo_prod_florist_bouquet",
+      "featuredProductTitle": "Wednesday market bouquet",
+      "accentColor": "#9D174D",
+      "__demo": true
+    },
+    {
+      "id": "demo_adv_bookshop",
+      "displayName": "Quiet Hill Bookshop",
+      "shopAccountId": "demo_shop_bookshop",
+      "featuredProductId": "demo_prod_bookshop_journal",
+      "featuredProductTitle": "Field notebook · thread-bound",
+      "accentColor": "#166534",
+      "__demo": true
+    }
+  ]
+}

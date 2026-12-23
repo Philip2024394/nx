@@ -1,0 +1,113 @@
+{
+  "__schema": "nex-live-footer-eligible-products@1",
+  "__demo": true,
+  "notes": [
+    "Mock eligible-products pool for the NEX Live footer.",
+    "Replaced by the real Shop products catalogue once owner has first products uploaded or users to their shop.",
+    "Each product listed here is treated as `published=true, softDeletedAt=null, purgedAt=null`.",
+    "Landscape image is a hex colour until the media sublayer lands.",
+    "Shape is a strict subset of the real Product interface at src/lib/types.ts so loadRealEligibleProducts() will swap without rewiring."
+  ],
+  "products": [
+    {
+      "productId": "demo_prod_footer_espresso",
+      "shopUserId": "demo_shop_coffee",
+      "shopDisplayName": "Harbour Coffee Co.",
+      "name": "House espresso · 250g",
+      "priceMinor": 1200,
+      "currency": "GBP",
+      "landscapeImage": "#7C2D12",
+      "productUrl": "/shop/demo_shop_coffee/demo_prod_footer_espresso?source=live_footer_organic"
+    },
+    {
+      "productId": "demo_prod_footer_cold_brew",
+      "shopUserId": "demo_shop_coffee",
+      "shopDisplayName": "Harbour Coffee Co.",
+      "name": "Cold brew concentrate · 500ml",
+      "priceMinor": 1400,
+      "currency": "GBP",
+      "landscapeImage": "#4A1A09",
+      "productUrl": "/shop/demo_shop_coffee/demo_prod_footer_cold_brew?source=live_footer_organic"
+    },
+    {
+      "productId": "demo_prod_footer_notebook",
+      "shopUserId": "demo_shop_studio",
+      "shopDisplayName": "Studio North",
+      "name": "Dotted notebook A5",
+      "priceMinor": 900,
+      "currency": "GBP",
+      "landscapeImage": "#1F2937",
+      "productUrl": "/shop/demo_shop_studio/demo_prod_footer_notebook?source=live_footer_organic"
+    },
+    {
+      "productId": "demo_prod_footer_print_set",
+      "shopUserId": "demo_shop_studio",
+      "shopDisplayName": "Studio North",
+      "name": "Linocut print set · 3 pack",
+      "priceMinor": 2400,
+      "currency": "GBP",
+      "landscapeImage": "#374151",
+      "productUrl": "/shop/demo_shop_studio/demo_prod_footer_print_set?source=live_footer_organic"
+    },
+    {
+      "productId": "demo_prod_footer_bouquet",
+      "shopUserId": "demo_shop_florist",
+      "shopDisplayName": "Mira & Fern",
+      "name": "Seasonal bouquet · medium",
+      "priceMinor": 2800,
+      "currency": "GBP",
+      "landscapeImage": "#9D174D",
+      "productUrl": "/shop/demo_shop_florist/demo_prod_footer_bouquet?source=live_footer_organic"
+    },
+    {
+      "productId": "demo_prod_footer_dried_wreath",
+      "shopUserId": "demo_shop_florist",
+      "shopDisplayName": "Mira & Fern",
+      "name": "Dried flower wreath",
+      "priceMinor": 3200,
+      "currency": "GBP",
+      "landscapeImage": "#BE185D",
+      "productUrl": "/shop/demo_shop_florist/demo_prod_footer_dried_wreath?source=live_footer_organic"
+    },
+    {
+      "productId": "demo_prod_footer_pocket_novel",
+      "shopUserId": "demo_shop_bookshop",
+      "shopDisplayName": "Westgate Books",
+      "name": "Pocket novel · signed edition",
+      "priceMinor": 1500,
+      "currency": "GBP",
+      "landscapeImage": "#065F46",
+      "productUrl": "/shop/demo_shop_bookshop/demo_prod_footer_pocket_novel?source=live_footer_organic"
+    },
+    {
+      "productId": "demo_prod_footer_essay_collection",
+      "shopUserId": "demo_shop_bookshop",
+      "shopDisplayName": "Westgate Books",
+      "name": "Essay collection · hardback",
+      "priceMinor": 2200,
+      "currency": "GBP",
+      "landscapeImage": "#064E3B",
+      "productUrl": "/shop/demo_shop_bookshop/demo_prod_footer_essay_collection?source=live_footer_organic"
+    },
+    {
+      "productId": "demo_prod_footer_ceramic_mug",
+      "shopUserId": "demo_shop_ceramics",
+      "shopDisplayName": "Clay & Kiln",
+      "name": "Hand-thrown mug",
+      "priceMinor": 2600,
+      "currency": "GBP",
+      "landscapeImage": "#78350F",
+      "productUrl": "/shop/demo_shop_ceramics/demo_prod_footer_ceramic_mug?source=live_footer_organic"
+    },
+    {
+      "productId": "demo_prod_footer_small_bowl",
+      "shopUserId": "demo_shop_ceramics",
+      "shopDisplayName": "Clay & Kiln",
+      "name": "Small ceramic bowl · stoneware",
+      "priceMinor": 3100,
+      "currency": "GBP",
+      "landscapeImage": "#92400E",
+      "productUrl": "/shop/demo_shop_ceramics/demo_prod_footer_small_bowl?source=live_footer_organic"
+    }
+  ]
+}

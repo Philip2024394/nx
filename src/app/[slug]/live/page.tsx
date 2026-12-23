@@ -14,6 +14,9 @@ import { getUserBySlug } from '@/lib/data/store';
 import { getVisitorOrNull } from '@/lib/session/session';
 import { ensureLoaded, listPostsByCreator } from '@/lib/live/store';
 import { ConnectButton } from '@/components/live/ConnectButton';
+import { isDemoEnabled } from '@/lib/live/demo/enabled';
+import { getDemoCreatorBySlug } from '@/lib/live/demo/registry';
+import { seedDemoPostsOnce } from '@/lib/live/demo/seed';
 
 export const dynamic = 'force-dynamic';
 
@@ -21,16 +24,22 @@ interface Params { params: Promise<{ slug: string }> }
 
 export async function generateMetadata({ params }: Params): Promise<Metadata> {
   const { slug } = await params;
-  const creator = await getUserBySlug(slug);
+  const realCreator = await getUserBySlug(slug);
+  const demoCreator = !realCreator && isDemoEnabled() ? getDemoCreatorBySlug(slug) : null;
+  const creator = realCreator ?? demoCreator;
   if (!creator) return { title: 'NEX Live' };
   return { title: `${creator.displayName} on NEX Live` };
 }
 
 export default async function CreatorLivePage({ params }: Params) {
   const { slug } = await params;
-  const creator = await getUserBySlug(slug);
-  if (!creator || creator.state !== 'claimed') return notFound();
+  const realCreator = await getUserBySlug(slug);
+  const demoCreator = !realCreator && isDemoEnabled() ? getDemoCreatorBySlug(slug) : null;
+  const creator = realCreator ?? demoCreator;
+  if (!creator) return notFound();
+  if (realCreator && realCreator.state !== 'claimed') return notFound();
   await ensureLoaded();
+  if (isDemoEnabled()) await seedDemoPostsOnce();
   const viewer = await getVisitorOrNull();
   const isOwner = viewer?.id === creator.id;
 

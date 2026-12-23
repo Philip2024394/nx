@@ -19,6 +19,8 @@ import { allow } from '@/lib/ratelimit';
 import { decideConnectRequest, ensureLoaded, getConnectRequest, setBlock } from '@/lib/live/store';
 import { decideConnectSchema } from '@/lib/live/validation';
 import { addContact } from '@/lib/data/store';
+import { isDemoEnabled } from '@/lib/live/demo/enabled';
+import { decideDemoConnect, parseDemoConnectId } from '@/lib/live/demo/registry';
 
 export const dynamic = 'force-dynamic';
 
@@ -37,6 +39,17 @@ export async function POST(req: Request, ctx: Params) {
   try { json = await req.json(); } catch { return NextResponse.json({ error: 'invalid_json' }, { status: 400 }); }
   const parsed = decideConnectSchema.safeParse(json);
   if (!parsed.success) return NextResponse.json({ error: 'invalid_payload' }, { status: 400 });
+
+  // Demo Connect requests are synthetic — route to the in-memory decider.
+  // Never touches the real contacts store on accept.
+  if (isDemoEnabled() && parseDemoConnectId(id)) {
+    const demoRes = decideDemoConnect(id, me.id, parsed.data.action, new Date().toISOString());
+    if (!demoRes.ok) {
+      const statusCode = demoRes.reason === 'forbidden' ? 403 : demoRes.reason === 'not_found' ? 404 : 409;
+      return NextResponse.json({ error: demoRes.reason }, { status: statusCode });
+    }
+    return NextResponse.json({ ok: true, request: demoRes.request });
+  }
 
   const result = await decideConnectRequest({
     id,

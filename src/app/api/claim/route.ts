@@ -1,11 +1,14 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
-import { getOrCreateVisitor } from '@/lib/session/session';
+import { getOrCreateVisitorWithSid } from '@/lib/session/session';
 import { claimGuest } from '@/lib/data/store';
 import { TERMS_VERSION, PRIVACY_VERSION } from '@/lib/legal/versions';
 import { checkSameOrigin } from '@/lib/security/same-origin';
 import { isReservedSlug } from '@/lib/slug/reserved';
 import { allow } from '@/lib/ratelimit';
+import { emitLinkPageIdentity } from '@/lib/link-page/audit';
+
+export const runtime = 'nodejs';
 
 /**
  * Request body for /api/claim.
@@ -74,8 +77,19 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: 'forbidden_origin', reason: origin.reason }, { status: 403 });
   }
 
-  const visitor = await getOrCreateVisitor();
-  if (visitor.state !== 'guest') return NextResponse.json({ error: 'already_claimed' }, { status: 400 });
+  const { visitor, sid } = await getOrCreateVisitorWithSid();
+
+  // v5.2 D-V51 (route-level idempotency). Double-claim must be safe —
+  // a page refresh after a network blip during a successful claim must
+  // not surface as an error. Return the existing user row as if the
+  // first claim had just succeeded. Draft ownership is already carried
+  // across because claimGuest preserves `visitor.id`.
+  if (visitor.state === 'claimed') {
+    return NextResponse.json({ user: visitor });
+  }
+  if (visitor.state === 'deleted') {
+    return NextResponse.json({ error: 'cannot_claim' }, { status: 400 });
+  }
 
   // Rate limit: a legitimate human claim is a one-shot action. Allowing
   // up to 5 attempts in 60s covers retry + typo recovery and bounds the
@@ -110,6 +124,17 @@ export async function POST(req: Request) {
       acceptedFromVisitorId: visitor.id,
     });
     if (!claimed) return NextResponse.json({ error: 'cannot_claim' }, { status: 400 });
+    // v5.2 §8 audit: identity transition. Draft ownership transfers
+    // automatically because visitor.id is preserved across claim.
+    if (sid) {
+      void emitLinkPageIdentity({
+        sid,
+        kind: 'claim_transferred',
+        ownerUserId: claimed.id,
+        fromVisitorId: visitor.id,
+        toUserId: claimed.id,
+      });
+    }
     return NextResponse.json({ user: claimed });
   } catch (e) {
     const msg = e instanceof Error ? e.message : 'claim_failed';

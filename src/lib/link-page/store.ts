@@ -111,6 +111,122 @@ export async function ensureLoaded(): Promise<void> {
   await load();
 }
 
+/* -------------------------------------------------------------------------- */
+/* Guest-draft expiry (v5.2 §6)                                                */
+/* -------------------------------------------------------------------------- */
+
+const SEVENTY_TWO_HOURS_MS = 72 * 60 * 60 * 1000;
+const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
+
+/**
+ * v5.2 §6 empty-draft predicate. Seven user-authored fields must all be
+ * pristine for a draft to count as empty. The display name is compared
+ * against `ownerDefaultDisplayName` because the store seeds a
+ * placeholder ("Your NEX page") on create — that placeholder must not
+ * disqualify a truly empty draft.
+ */
+export function isEmptyLinkPageDraft(
+  page: LinkPage,
+  ownerDefaultDisplayName: string,
+): boolean {
+  const defaultName = ownerDefaultDisplayName || 'Your NEX page';
+  return (
+    page.displayName === defaultName &&
+    (page.intro ?? '') === '' &&
+    (page.description ?? '') === '' &&
+    (page.locationLabel ?? '') === '' &&
+    (page.avatarOverride ?? '') === '' &&
+    page.theme.id === DEFAULT_LINK_PAGE_THEME_ID &&
+    page.links.length === 0
+  );
+}
+
+/** Delete by pageId — releases the publishedIndex entry if any. */
+export function deleteLinkPage(pageId: string): boolean {
+  if (!mem) return false;
+  const page = mem.pages[pageId];
+  if (!page) return false;
+  if (page.publishedSlug) delete mem.publishedIndex[page.publishedSlug];
+  delete mem.ownerIndex[page.ownerUserId];
+  delete mem.pages[pageId];
+  persistSoon();
+  return true;
+}
+
+/**
+ * Lazy sweep (v5.2 §6). Mirrors the `sweepExpiredInvitations` pattern in
+ * `src/lib/data/store.ts:840-855` — called at the top of each mutating
+ * handler. Drops unpublished empty drafts older than 72h and unpublished
+ * non-empty drafts older than 30d. Published pages are NEVER swept.
+ *
+ * Returns the number of pages removed, for optional audit emit.
+ */
+export function sweepExpiredLinkPageDrafts(
+  ownerDefaultDisplayName: string,
+  nowMs: number = Date.now(),
+): number {
+  if (!mem) return 0;
+  let removed = 0;
+  for (const page of Object.values(mem.pages)) {
+    if (page.published) continue;
+    const ageMs = nowMs - Date.parse(page.updatedAt);
+    if (!Number.isFinite(ageMs)) continue;
+    const empty = isEmptyLinkPageDraft(page, ownerDefaultDisplayName);
+    const over72h = ageMs > SEVENTY_TWO_HOURS_MS;
+    const over30d = ageMs > THIRTY_DAYS_MS;
+    if ((empty && over72h) || over30d) {
+      delete mem.ownerIndex[page.ownerUserId];
+      delete mem.pages[page.id];
+      removed++;
+    }
+  }
+  if (removed > 0) persistSoon();
+  return removed;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Monotonic client-sequence (v5.2 §4)                                         */
+/* -------------------------------------------------------------------------- */
+
+export interface ClientSeqResult {
+  /** True when the incoming seq advanced past the server's current. */
+  accepted: boolean;
+  /** Server's current lastClientSeq (null = never written). */
+  current: number | null;
+}
+
+/**
+ * Compare-and-advance. Returns `accepted:false` without mutating when
+ * `incoming <= current`. Caller returns 409 `stale_write` with echo in
+ * that case. Returns `accepted:true` and advances `lastClientSeq` to
+ * `incoming` otherwise. Synchronous — no await between read and write.
+ *
+ * `incoming === undefined` means the caller is a pre-CAS legacy client
+ * (or a guest that just arrived) — we accept and seed from 1.
+ */
+export function consumeClientSeq(
+  ownerUserId: string,
+  incoming: number | undefined,
+): ClientSeqResult {
+  if (!mem) return { accepted: false, current: null };
+  const page = getLinkPageByOwner(ownerUserId);
+  if (!page) return { accepted: false, current: null };
+  const current = page.lastClientSeq;
+  if (incoming === undefined) {
+    // Legacy / no-seq caller: accept and seed/advance by 1.
+    page.lastClientSeq = (current ?? 0) + 1;
+    return { accepted: true, current: page.lastClientSeq };
+  }
+  if (!Number.isFinite(incoming) || incoming < 0) {
+    return { accepted: false, current };
+  }
+  if (current !== null && incoming <= current) {
+    return { accepted: false, current };
+  }
+  page.lastClientSeq = incoming;
+  return { accepted: true, current: incoming };
+}
+
 function newId(prefix: string): string {
   const rand = Math.random().toString(36).slice(2, 10);
   const time = Date.now().toString(36);
@@ -165,6 +281,7 @@ export function getOrCreateLinkPage(input: CreateLinkPageInput): LinkPage {
     unpublishedAt: null,
     createdAt: now,
     updatedAt: now,
+    lastClientSeq: null,
   };
   mem.pages[page.id] = page;
   mem.ownerIndex[page.ownerUserId] = page.id;

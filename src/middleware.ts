@@ -9,10 +9,40 @@ import { getSessionSecret } from '@/lib/session/secret';
  * Middleware runs in the Edge runtime and CAN set cookies. We only sign and
  * assign an opaque session id here; the actual user row is created lazily by
  * the data store (Node runtime) on first use of the sid.
+ *
+ * v5.2 §4 — mint-SID rate limit. A hostile client that strips the cookie on
+ * every request would otherwise force a fresh guest row + new write-op
+ * bucket per hit. Cap new mints at 30 per 10 minutes per upstream IP. Audit
+ * emit is deferred to the first Node-side touch (D-V51-3) because this
+ * runs in the Edge runtime and cannot import `node:fs`.
  */
 
 const COOKIE = 'nex_sid';
 const COOKIE_MAX_AGE = 60 * 60 * 24 * 365;
+
+/** Edge-safe module-scoped mint-SID limiter. */
+const MINT_WINDOW_MS = 10 * 60 * 1000;
+const MINT_CAP = 30;
+const mintBuckets = new Map<string, number[]>();
+
+function mintAllow(ipKey: string): boolean {
+  const now = Date.now();
+  const cutoff = now - MINT_WINDOW_MS;
+  const arr = mintBuckets.get(ipKey) ?? [];
+  const live = arr.filter((t) => t >= cutoff);
+  if (live.length >= MINT_CAP) {
+    mintBuckets.set(ipKey, live);
+    return false;
+  }
+  live.push(now);
+  mintBuckets.set(ipKey, live);
+  // Cheap bounded LRU: if map grows large, drop oldest.
+  if (mintBuckets.size > 1000) {
+    const firstKey = mintBuckets.keys().next().value;
+    if (firstKey !== undefined) mintBuckets.delete(firstKey);
+  }
+  return true;
+}
 
 function toBase64Url(bytes: ArrayBuffer | Uint8Array): string {
   const arr = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
@@ -52,6 +82,24 @@ export async function middleware(req: NextRequest): Promise<NextResponse> {
   if (existing) verified = await verify(existing);
 
   if (!verified) {
+    // IP-aware mint-SID rate limit. Spec: `cf-connecting-ip` ONLY —
+    // never fall back to `x-forwarded-for` (spoofable). When the
+    // header is absent (local dev, direct origin hit) all requests
+    // bucket together under 'unknown' — conservative, errs toward
+    // limiting rather than opening a hole.
+    const ipKey = req.headers.get('cf-connecting-ip') ?? 'unknown';
+    if (!mintAllow(ipKey)) {
+      // Return a 429 without a cookie — the limiter forces a cool-off
+      // window rather than silently draining to the floor. The client
+      // can retry after the window; legitimate users never see this.
+      return new NextResponse(
+        JSON.stringify({ error: 'mint_rate_limited' }),
+        {
+          status: 429,
+          headers: { 'content-type': 'application/json' },
+        },
+      );
+    }
     const sid = randomSid();
     const signed = await sign(sid);
     res.cookies.set(COOKIE, signed, {

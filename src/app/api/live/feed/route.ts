@@ -18,11 +18,17 @@ import { ensureLoaded, hasLiked, hasSave, isFollowing, hasBlock, listPublicFeed,
 import { feedTabSchema } from '@/lib/live/validation';
 import { getUser } from '@/lib/data/store';
 import type { FeedPost, FeedPostView } from '@/lib/live/types';
+import { isDemoEnabled } from '@/lib/live/demo/enabled';
+import { getDemoCreator } from '@/lib/live/demo/registry';
+import { seedDemoPostsOnce } from '@/lib/live/demo/seed';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(req: Request) {
   await ensureLoaded();
+  if (isDemoEnabled()) {
+    await seedDemoPostsOnce();
+  }
   const url = new URL(req.url);
   const tabParsed = feedTabSchema.safeParse(url.searchParams.get('tab') ?? 'for_you');
   if (!tabParsed.success) {
@@ -50,13 +56,16 @@ export async function GET(req: Request) {
   }
 
   const items: FeedPostView[] = [];
+  const demoOn = isDemoEnabled();
   for (const post of posts) {
-    const creator = await getUser(post.creatorUserId);
-    if (!creator) continue;
+    const realCreator = await getUser(post.creatorUserId);
+    const demoCreator = !realCreator && demoOn ? getDemoCreator(post.creatorUserId) : null;
+    if (!realCreator && !demoCreator) continue;
     const liked = viewerId ? await hasLiked(post.id, viewerId) : false;
     const saved = viewerId ? await hasSave(viewerId, post.id) : false;
     const following = viewerId ? await isFollowing(viewerId, post.creatorUserId) : false;
     const blockedByMe = viewerId ? await hasBlock(viewerId, post.creatorUserId) : false;
+    const creator = realCreator ?? demoCreator!;
     items.push({
       post,
       creator: {

@@ -1,0 +1,16 @@
+{
+  "__schema": "nex-live-sponsorship-demo@1",
+  "__demo": true,
+  "advertisers": [],
+  "featuredProducts": [],
+  "campaigns": {
+    "shop_shelf": [],
+    "early_bird_creator": [],
+    "free_discovery": []
+  },
+  "notes": [
+    "Placeholder manifest. Owner-sourced advertiser + product rows land in Batch H.",
+    "All prices are illustrative; currency intentionally unasserted.",
+    "No real-ads table is permitted to read this file."
+  ]
+}

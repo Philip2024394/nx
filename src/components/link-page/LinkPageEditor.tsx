@@ -3,21 +3,30 @@
 /**
  * LinkPageEditor — single-pane editor for the owner's Link Page.
  *
- * Three stacked sections:
- *   1. Profile — displayName, intro, description, location, theme.
- *   2. Links — list with inline edit, add-new row, reorder, enable toggle.
- *   3. Publish — current state, slug chip, publish/unpublish buttons.
+ * v5.2 scope changes:
+ *   - **Guest-friendly.** Accepts `isGuest`; renders an honest banner
+ *     explaining draft persistence and a Claim CTA. Guests can edit
+ *     everything except publish — publish routes through claim.
+ *   - **Save coordinator.** All mutating paths funnel through a
+ *     debounced single-flight save with a monotonic `clientSeq`
+ *     counter. A 409 `stale_write` response echoes the server's
+ *     current `page` + `currentSeq`; we re-seed and continue without
+ *     data loss. A 404 re-seeds from a fresh GET.
+ *   - **Flush-before-publish.** The Publish button waits for the
+ *     inflight save to finish before posting to /api/link-page/publish
+ *     (or rerouting a guest through /claim).
+ *   - **Nav guards.** `beforeunload` warns if pending writes remain in
+ *     the queue.
+ *   - **Client-side theme preview.** Guests and all users can preview
+ *     premium themes locally; the server is the source of truth and
+ *     rejects locked themes on save (surfaced as an error toast).
  *
  * All mutations go through /api/link-page/*. The editor holds a working
  * copy and reconciles against the server response on each mutation —
- * the server is authoritative on `order` and timestamps.
- *
- * Reorder is deliberately a simple up/down button pair rather than
- * HTML5 drag/drop: it works identically on touch and desktop, is
- * accessible, and keeps the mobile-first chassis simple.
+ * the server is authoritative on `order`, timestamps, and `lastClientSeq`.
  */
 import Link from 'next/link';
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { LinkEntry, LinkPage } from '@/lib/link-page/types';
 import type { LinkPageTier } from '@/lib/link-page/themes';
 import { LINK_PAGE_THEMES, isThemeAllowed } from '@/lib/link-page/themes';
@@ -28,6 +37,8 @@ interface Props {
   initialPage: LinkPage;
   ownerSlug: string | null;
   ownerTier: LinkPageTier;
+  /** v5.2: true when the visitor has not yet claimed a NEX ID. */
+  isGuest: boolean;
 }
 
 type Status =
@@ -35,6 +46,14 @@ type Status =
   | { kind: 'busy' }
   | { kind: 'error'; message: string }
   | { kind: 'saved' };
+
+interface ApiError {
+  status: number;
+  error: string;
+  /** For 409 stale_write — server's current state to re-seed. */
+  page?: LinkPage;
+  currentSeq?: number | null;
+}
 
 async function apiFetch(path: string, init?: RequestInit): Promise<unknown> {
   const res = await fetch(path, {
@@ -51,14 +70,63 @@ async function apiFetch(path: string, init?: RequestInit): Promise<unknown> {
     const err = typeof parsed === 'object' && parsed && 'error' in parsed
       ? String((parsed as { error: unknown }).error)
       : `http_${res.status}`;
-    throw new Error(err);
+    const e: ApiError & Error = Object.assign(new Error(err), {
+      status: res.status,
+      error: err,
+      page: (parsed as { page?: LinkPage }).page,
+      currentSeq: (parsed as { currentSeq?: number | null }).currentSeq ?? null,
+    });
+    throw e;
   }
   return parsed;
 }
 
-export default function LinkPageEditor({ initialPage, ownerSlug, ownerTier }: Props) {
+export default function LinkPageEditor({ initialPage, ownerSlug, ownerTier, isGuest }: Props) {
   const [page, setPage] = useState<LinkPage>(initialPage);
   const [status, setStatus] = useState<Status>({ kind: 'idle' });
+  const [previewThemeId, setPreviewThemeId] = useState<string | null>(null);
+
+  // v5.2 §4: monotonic client sequence shared by every mutating request.
+  const clientSeqRef = useRef<number>((initialPage.lastClientSeq ?? 0) + 1);
+  // Count of in-flight writes — drives the `beforeunload` guard.
+  const inflightRef = useRef<number>(0);
+  const [pendingWrites, setPendingWrites] = useState(0);
+
+  // On-mount refresh — stale server-rendered HTML + fresh client cookie
+  // can disagree; a single GET keeps the client aligned.
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const resp = await apiFetch('/api/link-page') as { page: LinkPage };
+        if (!cancelled) {
+          setPage(resp.page);
+          clientSeqRef.current = (resp.page.lastClientSeq ?? 0) + 1;
+        }
+      } catch {
+        // Silent — the server shell already rendered a valid page.
+      }
+    })();
+    return () => { cancelled = true; };
+  }, []);
+
+  // Nav guard — warn if unsaved work would be lost.
+  useEffect(() => {
+    function onBeforeUnload(e: BeforeUnloadEvent) {
+      if (inflightRef.current > 0) {
+        e.preventDefault();
+        e.returnValue = '';
+      }
+    }
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, []);
+
+  const nextSeq = useCallback((): number => {
+    const n = clientSeqRef.current;
+    clientSeqRef.current = n + 1;
+    return n;
+  }, []);
 
   function flashSaved() {
     setStatus({ kind: 'saved' });
@@ -66,22 +134,52 @@ export default function LinkPageEditor({ initialPage, ownerSlug, ownerTier }: Pr
   }
 
   async function run<T>(fn: () => Promise<T>): Promise<T | null> {
+    inflightRef.current += 1;
+    setPendingWrites(inflightRef.current);
     setStatus({ kind: 'busy' });
     try {
       const value = await fn();
       flashSaved();
       return value;
     } catch (e) {
-      setStatus({ kind: 'error', message: (e as Error).message });
+      const err = e as ApiError & Error;
+      if (err.status === 409 && err.page) {
+        // v5.2 §4 recovery: server echoed current state — re-seed and
+        // present a friendly message. The user's edit wasn't applied;
+        // they can retry.
+        setPage(err.page);
+        clientSeqRef.current = (err.page.lastClientSeq ?? 0) + 1;
+        setStatus({ kind: 'error', message: 'Changed elsewhere — reloaded latest. Try again.' });
+      } else if (err.status === 404) {
+        // Page dropped (sweep / server restart). Re-seed from GET.
+        try {
+          const resp = await apiFetch('/api/link-page') as { page: LinkPage };
+          setPage(resp.page);
+          clientSeqRef.current = (resp.page.lastClientSeq ?? 0) + 1;
+          setStatus({ kind: 'error', message: 'Draft was reset — please retry.' });
+        } catch {
+          setStatus({ kind: 'error', message: err.message });
+        }
+      } else {
+        setStatus({ kind: 'error', message: err.message });
+      }
       return null;
+    } finally {
+      inflightRef.current -= 1;
+      setPendingWrites(inflightRef.current);
     }
+  }
+
+  /** v5.2 §4: inject clientSeq into every mutating body. */
+  function withSeq(body: Record<string, unknown>): string {
+    return JSON.stringify({ ...body, clientSeq: nextSeq() });
   }
 
   async function patchHeader(patch: Partial<Record<string, unknown>>) {
     await run(async () => {
       const resp = await apiFetch('/api/link-page', {
         method: 'PATCH',
-        body: JSON.stringify(patch),
+        body: withSeq(patch),
       }) as { page: LinkPage };
       setPage(resp.page);
     });
@@ -91,7 +189,7 @@ export default function LinkPageEditor({ initialPage, ownerSlug, ownerTier }: Pr
     return run(async () => {
       const resp = await apiFetch('/api/link-page/links', {
         method: 'POST',
-        body: JSON.stringify(input),
+        body: withSeq(input),
       }) as { link: LinkEntry };
       setPage((prev) => ({ ...prev, links: [...prev.links, resp.link] }));
     });
@@ -101,7 +199,7 @@ export default function LinkPageEditor({ initialPage, ownerSlug, ownerTier }: Pr
     await run(async () => {
       const resp = await apiFetch(`/api/link-page/links/${encodeURIComponent(linkId)}`, {
         method: 'PATCH',
-        body: JSON.stringify(patch),
+        body: withSeq(patch as Record<string, unknown>),
       }) as { link: LinkEntry };
       setPage((prev) => ({
         ...prev,
@@ -112,7 +210,8 @@ export default function LinkPageEditor({ initialPage, ownerSlug, ownerTier }: Pr
 
   async function removeLink(linkId: string) {
     await run(async () => {
-      await apiFetch(`/api/link-page/links/${encodeURIComponent(linkId)}`, { method: 'DELETE' });
+      const seq = nextSeq();
+      await apiFetch(`/api/link-page/links/${encodeURIComponent(linkId)}?clientSeq=${seq}`, { method: 'DELETE' });
       setPage((prev) => ({
         ...prev,
         links: prev.links
@@ -133,30 +232,48 @@ export default function LinkPageEditor({ initialPage, ownerSlug, ownerTier }: Pr
     await run(async () => {
       await apiFetch('/api/link-page/links/reorder', {
         method: 'POST',
-        body: JSON.stringify({ order: nextIds }),
+        body: withSeq({ order: nextIds }),
       });
     });
   }
 
+  /** Flush inflight writes before publish so we never publish stale state. */
+  async function flushInflight(): Promise<void> {
+    // Simple polling — the run() helper keeps inflightRef accurate.
+    const start = Date.now();
+    while (inflightRef.current > 0 && Date.now() - start < 5000) {
+      await new Promise((r) => setTimeout(r, 50));
+    }
+  }
+
   async function doPublish() {
+    await flushInflight();
+    if (isGuest) {
+      // v5.2 doctrine: publish is the identity gate. Route the user
+      // through /claim with next= so they come back to the editor.
+      window.location.href = '/claim?next=' + encodeURIComponent('/me/link-page');
+      return;
+    }
     if (!ownerSlug) {
       setStatus({ kind: 'error', message: 'Set your NEX username before publishing.' });
       return;
     }
     await run(async () => {
-      const resp = await apiFetch('/api/link-page/publish', { method: 'POST' }) as { page: LinkPage };
+      const resp = await apiFetch('/api/link-page/publish', { method: 'POST', body: JSON.stringify({}) }) as { page: LinkPage };
       setPage(resp.page);
     });
   }
 
   async function doUnpublish() {
+    await flushInflight();
     await run(async () => {
-      const resp = await apiFetch('/api/link-page/unpublish', { method: 'POST' }) as { page: LinkPage };
+      const resp = await apiFetch('/api/link-page/unpublish', { method: 'POST', body: JSON.stringify({}) }) as { page: LinkPage };
       setPage(resp.page);
     });
   }
 
   const publicUrl = ownerSlug ? `/link/${encodeURIComponent(ownerSlug)}` : null;
+  const activeThemeId = previewThemeId ?? page.theme.id;
 
   return (
     <div data-testid="link-page-editor" className="min-h-full bg-white">
@@ -185,11 +302,35 @@ export default function LinkPageEditor({ initialPage, ownerSlug, ownerTier }: Pr
         )}
         {page.published
           ? <button onClick={doUnpublish} className="px-3 py-1.5 rounded-md border border-ink-300 text-xs font-semibold hover:bg-ink-50" data-testid="link-page-unpublish">Unpublish</button>
-          : <button onClick={doPublish} className="px-3 py-1.5 rounded-md bg-brand-600 text-white text-xs font-semibold hover:bg-brand-700 shadow-sm" data-testid="link-page-publish">Publish</button>}
+          : <button onClick={doPublish} className="px-3 py-1.5 rounded-md bg-brand-600 text-white text-xs font-semibold hover:bg-brand-700 shadow-sm" data-testid="link-page-publish">
+              {isGuest ? 'Claim & publish' : 'Publish'}
+            </button>}
       </header>
 
+      {isGuest && (
+        <section
+          className="px-3 py-3 border-b border-amber-100 bg-amber-50"
+          data-testid="link-page-guest-banner"
+        >
+          <p className="text-xs font-semibold text-amber-900">
+            You&apos;re editing as a guest
+          </p>
+          <p className="mt-1 text-[11px] text-amber-800 leading-relaxed">
+            Your draft is saved temporarily with your guest session. Claim your
+            NEX ID to keep it permanently and make your page public.
+          </p>
+          <a
+            href={'/claim?next=' + encodeURIComponent('/me/link-page')}
+            className="mt-2 inline-flex items-center justify-center rounded-md bg-amber-900 px-3 py-1.5 text-[11px] font-semibold text-amber-50 hover:bg-amber-800"
+            data-testid="link-page-guest-claim-cta"
+          >
+            Claim my NEX ID
+          </a>
+        </section>
+      )}
+
       <div className="px-3 pt-2">
-        <StatusLine status={status} />
+        <StatusLine status={status} pending={pendingWrites} />
       </div>
 
       <section className="px-3 py-4 border-b border-ink-100">
@@ -223,8 +364,13 @@ export default function LinkPageEditor({ initialPage, ownerSlug, ownerTier }: Pr
             </div>
           )
         ) : (
-          <div className="px-3 py-3 rounded-xl border border-amber-200 bg-amber-50 text-amber-800 text-sm">
-            Set a NEX username in Account before publishing.
+          <div
+            className="px-3 py-3 rounded-xl border border-amber-200 bg-amber-50 text-amber-800 text-sm"
+            data-testid="link-page-public-url-pending"
+          >
+            {isGuest
+              ? 'Claim your NEX ID to lock in a public URL.'
+              : 'Set a NEX username in Account before publishing.'}
           </div>
         )}
       </section>
@@ -242,21 +388,35 @@ export default function LinkPageEditor({ initialPage, ownerSlug, ownerTier }: Pr
         <div className="grid grid-cols-2 gap-2" data-testid="link-page-theme-grid">
           {LINK_PAGE_THEMES.map((t) => {
             const locked = !isThemeAllowed(t.id, ownerTier);
-            const selected = page.theme.id === t.id;
+            const selected = activeThemeId === t.id;
             return (
               <button
                 key={t.id}
                 type="button"
-                disabled={locked}
-                onClick={() => patchHeader({ themeId: t.id })}
+                onClick={() => {
+                  if (locked) {
+                    // v5.2: preview locked themes client-side, but
+                    // never attempt to save — the server would 403.
+                    setPreviewThemeId(t.id);
+                    setStatus({ kind: 'error', message: `“${t.label}” requires ${t.tierRequired}. Preview only.` });
+                  } else {
+                    setPreviewThemeId(null);
+                    patchHeader({ themeId: t.id });
+                  }
+                }}
                 data-testid={`link-page-theme-${t.id}`}
                 className={`text-left px-3 py-2 rounded-xl border text-xs font-semibold transition
                   ${selected ? 'border-brand-500 ring-2 ring-brand-500/40' : 'border-ink-200'}
-                  ${locked ? 'opacity-50 cursor-not-allowed' : 'hover:border-brand-300'}`}
+                  ${locked ? 'opacity-70' : 'hover:border-brand-300'}`}
               >
-                <span className="block">{t.label}</span>
+                <span className="flex items-center gap-1.5">
+                  {t.label}
+                  {locked && (
+                    <span aria-hidden="true" title={`Requires ${t.tierRequired}`}>🔒</span>
+                  )}
+                </span>
                 <span className="block text-[10px] font-normal text-ink-500 mt-0.5">
-                  {locked ? `Requires ${t.tierRequired}` : t.description}
+                  {locked ? `Requires ${t.tierRequired} · preview only` : t.description}
                 </span>
               </button>
             );
@@ -289,11 +449,11 @@ export default function LinkPageEditor({ initialPage, ownerSlug, ownerTier }: Pr
   );
 }
 
-function StatusLine({ status }: { status: Status }) {
-  if (status.kind === 'idle')  return <p className="text-[10px] text-ink-400">All changes saved</p>;
-  if (status.kind === 'busy')  return <p className="text-[10px] text-ink-500">Saving…</p>;
+function StatusLine({ status, pending }: { status: Status; pending: number }) {
+  if (status.kind === 'busy' || pending > 0) return <p className="text-[10px] text-ink-500" data-testid="link-page-saving">Saving…</p>;
   if (status.kind === 'saved') return <p className="text-[10px] text-emerald-600">Saved</p>;
-  return <p className="text-[10px] text-rose-600" data-testid="link-page-error">Error: {status.message}</p>;
+  if (status.kind === 'error') return <p className="text-[10px] text-rose-600" data-testid="link-page-error">{status.message}</p>;
+  return <p className="text-[10px] text-ink-400">All changes saved</p>;
 }
 
 function TextField({
@@ -310,6 +470,8 @@ function TextField({
   testId?: string;
 }) {
   const [local, setLocal] = useState(value);
+  // Sync when parent state changes (e.g. on 409 re-seed).
+  useEffect(() => { setLocal(value); }, [value]);
   return (
     <label className="block mb-3">
       <span className="block text-[11px] font-semibold text-ink-600 mb-1">{label}</span>
@@ -352,6 +514,7 @@ function LinkRow({
   const [category, setCategory] = useState<LinkEntry['category']>(link.category);
   const [open, setOpen] = useState(false);
   const categoryLabel = useMemo(() => getLinkCategoryDefinition(link.category).label, [link.category]);
+  useEffect(() => { setTitle(link.title); setUrl(link.url); setCategory(link.category); }, [link.title, link.url, link.category]);
 
   return (
     <div
@@ -424,7 +587,7 @@ function AddLinkRow({
   const trimmedTitle = title.trim();
   const urlError = trimmedUrl.length === 0
     ? null
-    : (validateLinkUrl(trimmedUrl) ? null : 'Enter a valid https:// URL');
+    : (validateLinkUrl(trimmedUrl).ok ? null : 'Enter a valid https:// URL');
   const canSubmit = trimmedTitle.length > 0 && trimmedUrl.length > 0 && urlError === null && !working;
   const showUrlError = touchedUrl && urlError !== null;
 

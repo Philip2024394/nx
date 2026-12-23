@@ -96,6 +96,15 @@ export interface LinkPage {
   /** Audit timestamps. */
   createdAt: string;
   updatedAt: string;
+  /**
+   * Monotonic client sequence (v5.2 §4). The editor increments this
+   * on every mutation; the server rejects any write whose `clientSeq`
+   * is `<= lastClientSeq` with 409 `stale_write` and echoes the
+   * current `page` so the client can re-seed and retry. Null on first
+   * create — the first mutation seeds it. Not exposed on the public
+   * `/link/[slug]` view (public renderer never reads it).
+   */
+  lastClientSeq: number | null;
 }
 
 /** Analytics event — one row per pageview or click. */

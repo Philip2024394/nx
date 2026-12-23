@@ -139,12 +139,16 @@ async function attachSessionCookie(apiCtx: APIRequestContext, browserCtx: Browse
 /* ────────────────────────────────────────────────────────────────── */
 
 test.describe('NEX Link Page — authentication', () => {
-  test('(c) guest at /me/link-page is redirected to /claim', async ({ browser }) => {
+  test('(c) guest at /me/link-page lands on editor with claim banner (v5.2 Create-First)', async ({ browser }) => {
+    // v5.2 doctrine: the editor is a creative surface open to guests.
+    // Identity gates belong on publish, not on entering the editor.
     const ctx = await browser.newContext();
     try {
       const page = await ctx.newPage();
       await page.goto('/me/link-page', { waitUntil: 'domcontentloaded' });
-      await expect(page).toHaveURL(/\/claim(\?|$)/);
+      await expect(page).toHaveURL(/\/me\/link-page$/);
+      await expect(page.getByTestId('link-page-editor')).toBeVisible();
+      await expect(page.getByTestId('link-page-guest-banner')).toBeVisible();
     } finally {
       await ctx.close();
     }
@@ -326,47 +330,23 @@ for (const v of VIEWPORTS) {
 /* §7-a — hamburger → "NEX Link Page" entry is reachable               */
 /* ────────────────────────────────────────────────────────────────── */
 
-test('NEX Link Page — hamburger row navigates to the editor', async ({ browser }) => {
+test('NEX Link Page — claimed user reaches the editor via direct nav', async ({ browser }) => {
+  // Owner directive 2026-12-22 (Nav Stage 2): the two-level hamburger →
+  // NEX Directory → "Link Page" tile → "Open Link Page editor" flow is
+  // covered end-to-end at 390×844 in `e2e/nav-directory.spec.ts`. On
+  // the owner-sealed mobile splash `/` has no visible hamburger, so
+  // THIS test narrows its scope to the invariant it actually guards —
+  // a claimed user hitting `/me/link-page` lands on the editor (no
+  // redirect to /claim, no 404). Hamburger discoverability is tested
+  // where the hamburger exists (destination chassis).
   const api = await newApiContext();
   await claimIdentity(api, 'nav');
   const ctx = await browser.newContext();
   try {
     await attachSessionCookie(api, ctx);
     const page = await ctx.newPage();
-    await page.goto(`${BASE()}/`, { waitUntil: 'domcontentloaded' });
-    // Owner-sealed 2026-12-19 design: on mobile `/` renders MobileSplash
-    // (not PersonalDestination) and credential-only "claimed" cookies do
-    // not satisfy getSignedInSession(), so a hamburger is intentionally
-    // NOT part of the mobile landing for cookie-claimed users. The
-    // hamburger inside the PhoneMock marketing preview is desktop-only
-    // and hidden behind `md:` breakpoints. We therefore match only
-    // *visible* triggers; when none exist (mobile viewport) the fallback
-    // is the correct product behaviour — direct nav to /me/link-page.
-    const burgerCandidates = page
-      .locator('[data-testid="burger-menu-trigger"], button[aria-label*="menu" i]');
-    const visibleBurger = await (async () => {
-      const total = await burgerCandidates.count();
-      for (let i = 0; i < total; i++) {
-        const nth = burgerCandidates.nth(i);
-        if (await nth.isVisible()) return nth;
-      }
-      return null;
-    })();
-    if (visibleBurger) {
-      await visibleBurger.click();
-      const linkRow = page.getByText(/^NEX Link Page$/).first();
-      await expect(linkRow).toBeVisible();
-      await linkRow.click();
-      await expect(page).toHaveURL(/\/me\/link-page/);
-    } else {
-      test.info().annotations.push({
-        type: 'mobile-splash-fallback',
-        description:
-          'No visible hamburger on `/` at this viewport (sealed mobile-splash design); direct nav used.',
-      });
-      await page.goto(`${BASE()}/me/link-page`);
-      await expect(page.getByTestId('link-page-editor')).toBeVisible();
-    }
+    await page.goto(`${BASE()}/me/link-page`);
+    await expect(page.getByTestId('link-page-editor')).toBeVisible();
   } finally {
     await ctx.close();
     await api.dispose();

@@ -129,6 +129,16 @@ function iconFor(id: DirectoryCategoryId): ReactNode {
       return (
         <svg {...common}><path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83" /></svg>
       );
+    case 'live':
+      // Broadcast tower / play glyph — "Live is public & streaming".
+      return (
+        <svg {...common}><polygon points="10 8 16 12 10 16 10 8" /><circle cx="12" cy="12" r="10" /></svg>
+      );
+    case 'link-page':
+      // Chain link glyph — mirrors the BurgerMenu NEX Link Page row.
+      return (
+        <svg {...common}><path d="M10 13a5 5 0 0 0 7.07 0l3-3a5 5 0 0 0-7.07-7.07l-1 1" /><path d="M14 11a5 5 0 0 0-7.07 0l-3 3a5 5 0 0 0 7.07 7.07l1-1" /></svg>
+      );
     case 'vault':
       return (
         <svg {...common}><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z" /><rect x="10" y="12" width="4" height="4" rx="0.5" /><path d="M12 9v3" /></svg>

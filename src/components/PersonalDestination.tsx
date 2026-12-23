@@ -37,8 +37,22 @@ import { canonicalShopUrl, canonicalProductUrl } from '@/lib/share/urls';
 // notes.
 import StatusHome from './status/StatusHome';
 import type { StatusFeedGroup } from '@/lib/status/client';
+// Two-level directory (owner directive 2026-12-22, Nav Stage 2). The
+// hamburger opens the compact category grid; tapping a tile swaps the
+// body for that category's sub-section list. All taps route through
+// the existing MenuPage handlers (overlay / route / action) so no new
+// navigation system is introduced — this just replaces the single-
+// level BurgerMenu with the owner-sealed two-level directory.
+import NexDirectory from './navigation/NexDirectory';
+import CategoryContainer from './navigation/CategoryContainer';
+import LinkPagePackagesBody from './link-page/LinkPagePackagesBody';
+import {
+  type DirectoryCategoryId,
+  type DirectoryCapability,
+  getDirectoryCategory,
+} from '@/lib/navigation/directory';
 
-type MenuPageWhich = 'menu' | 'account' | 'inbox' | 'claim' | 'packages' | 'terms' | 'privacy' | 'vault';
+type MenuPageWhich = 'menu' | 'account' | 'inbox' | 'claim' | 'packages' | 'link-page-packages' | 'terms' | 'privacy' | 'vault';
 /**
  * Narrower union used by the sub-page bodies of `MenuPage`. The root
  * `'menu'` case is handled directly in the `MenuPage` shell and never
@@ -53,7 +67,7 @@ type MenuPageWhich = 'menu' | 'account' | 'inbox' | 'claim' | 'packages' | 'term
  * single source of truth with the standalone `/terms` and `/privacy`
  * pages.
  */
-type MenuSubPageWhich = Exclude<MenuPageWhich, 'menu' | 'terms' | 'privacy' | 'vault'>;
+type MenuSubPageWhich = Exclude<MenuPageWhich, 'menu' | 'terms' | 'privacy' | 'vault' | 'link-page-packages'>;
 
 type Tab = 'chat' | 'shop' | 'profile' | 'about' | 'location' | 'translator';
 
@@ -4324,6 +4338,7 @@ function MenuPage({
     inbox: 'Your inbox',
     claim: 'Claim your NEX ID',
     packages: 'Packages',
+    'link-page-packages': 'Link Page plans',
     terms: 'Terms of Service',
     privacy: 'Privacy Policy',
     vault: 'NEX Vault',
@@ -4391,7 +4406,7 @@ function MenuPage({
       )}
       <div className="relative z-10 flex-1 min-h-0 overflow-y-auto chat-scroll">
         {which === 'menu' ? (
-          <BurgerMenu
+          <DirectoryBody
             owner={owner}
             visitor={visitor}
             onOpenMenuPage={onOpenMenuPage}
@@ -4420,6 +4435,18 @@ function MenuPage({
           // surfaces; server-side session check inside the routes
           // decides what data (if any) is returned.
           <VaultOverlay />
+        ) : which === 'link-page-packages' ? (
+          // Link-Page-specific packages container (owner directive
+          // 2026-12-23). Reads the `link_page_*` SKUs from the universal
+          // catalogue and renders them read-only — every tier is
+          // `available: false` until the owner authorises Link Page
+          // billing. Current tier defaults to 'free' per the Link Page
+          // entitlement adapter.
+          <LinkPagePackagesBody
+            tier="free"
+            isGuest={visitor.state === 'guest'}
+            onRequestClaim={onRequestClaim}
+          />
         ) : // Preview chassis: if a pre-resolved snapshot is available for
         // this sub-page, render the real live body with the snapshot
         // pre-seeded (no runtime network call). Otherwise fall back to
@@ -4756,6 +4783,125 @@ function MenuRow({
     <button type="button" onClick={onClick} className="w-full text-left block">
       {body}
     </button>
+  );
+}
+
+/**
+ * DirectoryBody — two-level navigation body for the `which === 'menu'`
+ * case of the chassis-contained MenuPage (owner directive 2026-12-22,
+ * Nav Stage 2).
+ *
+ * Level 1 is the compact NexDirectory icon grid. Level 2 is the
+ * CategoryContainer for the tapped category. All taps route through
+ * the existing MenuPage callbacks (`onOpenMenuPage` for overlay
+ * targets, `window.location.assign` for routes, `onOpenTranslator` /
+ * `onAddToHomeScreen` / inline share for actions) so no new navigation
+ * surface is introduced — this is a visual swap of BurgerMenu's single
+ * row list for the directory's two-level flow.
+ *
+ * `BurgerMenu` is retained below as the historic row list for reference
+ * and for any future A/B — nothing currently renders it, so removing
+ * it later is safe once the owner signs off on the directory flow.
+ */
+function DirectoryBody({
+  owner,
+  visitor,
+  onOpenMenuPage,
+  onOpenTranslator,
+  onAddToHomeScreen,
+  onPreviewAlert,
+}: {
+  owner: NexUser;
+  visitor: NexUser;
+  onOpenMenuPage: (which: MenuPageWhich) => void;
+  onOpenTranslator: () => void;
+  onAddToHomeScreen: () => void;
+  onPreviewAlert: (title: string, body: string) => void;
+}) {
+  const [openCategory, setOpenCategory] = useState<DirectoryCategoryId | null>(null);
+  const [translatorActive] = useTranslatorActive();
+
+  // Honest entitlement predicate:
+  //  - 'claimed' is a visible visitor state — anything other than
+  //    'guest' means the visitor has claimed/signed-in.
+  //  - 'vault' currently matches the pre-existing BurgerMenu behaviour
+  //    (always visible). Tightening this to an entitlement-aware check
+  //    is a follow-up — the data model already supports it.
+  const has = (cap: DirectoryCapability): boolean => {
+    if (cap === 'claimed') return visitor.state !== 'guest';
+    if (cap === 'vault') return true;
+    return true;
+  };
+
+  function openCategoryTarget(id: DirectoryCategoryId) {
+    setOpenCategory(id);
+  }
+
+  function openRoute(href: string) {
+    // Full navigation rather than client-side router.push — matches the
+    // BurgerMenu pattern (see "NEX Link Page" row in BurgerMenu below)
+    // and guarantees the destination's own server components run.
+    if (typeof window !== 'undefined') {
+      window.location.assign(href);
+    }
+  }
+
+  function openOverlay(which: Parameters<typeof onOpenMenuPage>[0]) {
+    onOpenMenuPage(which);
+  }
+
+  async function copyShare() {
+    const url = `${window.location.origin}/${owner.slug}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      onPreviewAlert('Link copied', url);
+    } catch {
+      onPreviewAlert('Share link', url);
+    }
+  }
+
+  function onAction(action: 'open-translator' | 'add-to-home' | 'copy-share') {
+    switch (action) {
+      case 'open-translator': return onOpenTranslator();
+      case 'add-to-home':     return onAddToHomeScreen();
+      case 'copy-share':      return copyShare();
+    }
+  }
+
+  // Tiny trailing badge for the translator row — mirrors BurgerMenu's
+  // "On" pill so the directory keeps feature parity with the old list.
+  function trailingFor(subId: string) {
+    if (subId === 'translator-toggle' && translatorActive) {
+      return (
+        <span className="text-[10px] font-semibold uppercase tracking-wide text-brand-600 bg-brand-500/10 border border-brand-500/20 rounded-full px-1.5 py-0.5">
+          On
+        </span>
+      );
+    }
+    return null;
+  }
+
+  if (openCategory) {
+    const category = getDirectoryCategory(openCategory);
+    if (category) {
+      return (
+        <CategoryContainer
+          category={category}
+          onBack={() => setOpenCategory(null)}
+          onOpenRoute={openRoute}
+          onOpenOverlay={openOverlay}
+          onAction={onAction}
+          trailingFor={trailingFor}
+        />
+      );
+    }
+  }
+
+  return (
+    <NexDirectory
+      has={has}
+      onOpenCategory={openCategoryTarget}
+    />
   );
 }
 

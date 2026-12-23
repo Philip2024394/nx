@@ -19,6 +19,7 @@ import { FeedTabs } from './FeedTabs';
 import { PostCard } from './PostCard';
 import { CommentsDrawer } from './CommentsDrawer';
 import { MoreMenu } from './MoreMenu';
+import { FooterPlacementRail } from './footer/FooterPlacementRail';
 
 interface Props {
   initialTab?: FeedTab;
@@ -202,6 +203,9 @@ export function FeedViewer({ initialTab = 'for_you', isClaimed, viewerUserId }: 
           />
         );
       })()}
+
+      {/* Permanent footer rail — paid + organic + discovery (Batch D). */}
+      <FooterPlacementRail />
 
       {/* Tipping disclosure */}
       {tipNotice && (

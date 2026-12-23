@@ -66,6 +66,32 @@ export async function getOrCreateVisitor(): Promise<NexUser> {
   return createGuestUserForSid(sid);
 }
 
+/**
+ * Return `{ visitor, sid }` for routes that need both (audit emit,
+ * write-bucket lookup). `sid` is null only when the client bypassed
+ * middleware — the visitor row is still returned in a transient form
+ * so the route can decide to reject or continue.
+ */
+export async function getOrCreateVisitorWithSid(): Promise<{ visitor: NexUser; sid: string | null }> {
+  const jar = await cookies();
+  const raw = jar.get(COOKIE_NAME)?.value;
+  const sid = raw ? verify(raw) : null;
+  if (!sid) {
+    const transient = await createGuestUserForSid(`transient-${Math.random().toString(36).slice(2)}`);
+    return { visitor: transient, sid: null };
+  }
+  const sess = await getSession(sid);
+  if (sess) {
+    const u = await getUser(sess.userId);
+    if (u) {
+      await touchUser(u.id);
+      return { visitor: u, sid };
+    }
+  }
+  const user = await createGuestUserForSid(sid);
+  return { visitor: user, sid };
+}
+
 export async function getVisitorOrNull(): Promise<NexUser | null> {
   const jar = await cookies();
   const raw = jar.get(COOKIE_NAME)?.value;

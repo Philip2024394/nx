@@ -33,6 +33,7 @@ export type DirectoryOverlayTarget =
   | 'inbox'
   | 'claim'
   | 'packages'
+  | 'link-page-packages'
   | 'terms'
   | 'privacy'
   | 'vault';
@@ -62,6 +63,8 @@ export type DirectoryCategoryId =
   | 'shop'
   | 'marketplace'
   | 'status'
+  | 'live'
+  | 'link-page'
   | 'vault'
   | 'profile'
   | 'translate'
@@ -124,6 +127,28 @@ export const DIRECTORY_CATEGORIES: readonly DirectoryCategory[] = [
     description: 'Your daily broadcast feed.',
     subsections: [
       { id: 'my-status',       label: 'Manage status',      description: 'View, create and edit your status posts.', target: { kind: 'route', href: '/me/status' } },
+    ],
+  },
+  {
+    id: 'live',
+    label: 'NEX Live',
+    description: 'Public creator posts and discovery.',
+    subsections: [
+      { id: 'live-feed',   label: 'Open Live feed',   description: 'Browse public posts from creators.', target: { kind: 'route', href: '/live' } },
+      { id: 'live-help',   label: 'How NEX Live works', description: 'What NEX Live is and who can see what.', target: { kind: 'route', href: '/how-nex-works' } },
+    ],
+  },
+  {
+    id: 'link-page',
+    label: 'Link Page',
+    description: 'Your public link-in-bio page.',
+    subsections: [
+      // All entries point to `/me/link-page` today. That editor is the
+      // single surface for create / manage / design / preview / stats /
+      // packages / settings — we deliberately don't invent per-section
+      // routes that would 404 or duplicate the editor's tabs.
+      { id: 'link-open',     label: 'Open Link Page editor',  description: 'Create or edit your public /link/<you>.',    target: { kind: 'route', href: '/me/link-page' } },
+      { id: 'link-packages', label: 'Link Page packages',     description: 'Compare Creator, Business and Pro.',         target: { kind: 'overlay', which: 'link-page-packages' } },
     ],
   },
   {

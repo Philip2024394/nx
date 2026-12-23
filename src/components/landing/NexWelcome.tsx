@@ -1,72 +1,110 @@
 'use client';
 
 /**
- * NEX guest first-entry welcome screen.
+ * NEX Welcome & Discovery Hub.
  *
- * Owner directive 2026-12-21 (verbatim intent):
- *   "A guest entering NEX must meet NEX first, not Alex. I do not
- *    want the visitor landing inside somebody else's profile without
+ * Owner directive 2026-12-22 (expand into the Discovery Hub):
+ *   The welcome surface is NEX's product discovery hub, not a 4-tile
+ *   splash. It must communicate that NEX is more than a messaging app
+ *   or an online shop — it's a place to discover people, build an
+ *   audience and create a presence.
+ *
+ * Original directive 2026-12-21 (preserved):
+ *   "A guest entering NEX must meet NEX first, not Alex. I do not want
+ *    the visitor landing inside somebody else's profile without
  *    understanding why they are there."
  *
  * Shown ONLY to visitors who tapped "Continue as Guest" on the
  * MobileSplash (or who navigate directly to /welcome). Signed-in
- * users bypass this surface entirely — the root `page.tsx` redirects
- * them straight into their own NEX slug (or /alex as a fallback demo)
- * before this component ever renders.
+ * users bypass this surface entirely.
  *
- * Design conditions binding on this surface (§1–§4 of the directive):
- *   §1  NEX is the first identity — large N tile + "NEX" header +
- *       visible "Guest" pill so the visitor is never confused about
- *       whose space they're in.
- *   §2  Four genuine navigation actions into existing destinations
- *       (not placeholder cards):
- *         Start chatting    → /alex?sample=1  (Alex labelled as a
- *                              sample NEX profile — the chat surface
- *                              itself prepends the NEX greeter card)
- *         Explore shops     → /offers        (existing cross-shop
- *                              marketplace listing — no duplicate)
- *         How NEX Works     → /how-nex-works (in-PhoneFrame six-step
- *                              explanation; prominent but secondary,
- *                              per owner recommendation the strongest
- *                              conversion CTA stays "Create your NEX")
- *         Create your NEX   → /claim         (existing claim flow)
- *   §3  The visitor can select an action directly, no questionnaire —
- *       rendered as NEX-styled chat bubble + four quick-reply tiles.
- *   §4  Alex remains available as a clearly labelled sample profile;
- *       this screen never presents Alex as NEX itself.
+ * Six destination cards (every link lands on an existing route — no
+ * dead ends, no fake functionality):
+ *   1. NEX Live         → /live              (featured)
+ *   2. NEX Link Page    → /me/link-page      (featured — guest-safe:
+ *                          the editor redirects to /claim for guests)
+ *   3. Start chatting   → /alex?sample=1
+ *   4. Explore shops    → /offers
+ *   5. Create your NEX  → /claim
+ *   6. Build your business → /packages       (shop + business hub)
  *
- * Visual language: reuses the same NEX chat aesthetic the rest of
- * the app uses (brand-500 N tile, light surface card, ink typography)
- * so the guest immediately recognises this as the NEX product and
- * not a third-party wrapper. No new design primitives — deliberate.
+ * Secondary section: "New to NEX?" → /how-nex-works
+ *
+ * Visual language: preserves the chat-bubble + N-tile identity from
+ * the original §1–§3 directive. The two featured cards get the brand
+ * fill treatment to make the newer NEX Live and Link Page surfaces
+ * prominent. The remaining four are compact secondary tiles so the
+ * card still fits comfortably inside the PhoneFrame chassis without
+ * scrolling on a mid-size viewport.
  */
 
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 
-type Choice = {
+type Destination = {
   href: string;
   title: string;
   description: string;
   icon: ReactNode;
-  /** Primary = CTA-weight styling; the four tiles are peers, but
-   *  "Start chatting" is the directive's lead verb so it gets the
-   *  filled brand background and the other three get the surface
-   *  treatment. This keeps the visual hierarchy honest without
-   *  demoting any of the other three to placeholder status. */
-  primary?: boolean;
 };
 
-const CHOICES: Choice[] = [
+/* Featured destinations — NEX Live + Link Page. Rendered as larger,
+ * brand-weighted cards so the new ecosystem surfaces lead. */
+const FEATURED: Destination[] = [
+  {
+    href: '/live',
+    title: 'NEX Live',
+    description: 'Discover creators, watch videos and explore what\u2019s happening.',
+    icon: (
+      <svg
+        width="22"
+        height="22"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+      >
+        <polygon points="5 3 19 12 5 21 5 3" />
+      </svg>
+    ),
+  },
+  {
+    href: '/me/link-page',
+    title: 'NEX Link Page',
+    description: 'Create your own page with links, socials, music and more.',
+    icon: (
+      <svg
+        width="22"
+        height="22"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+      >
+        <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
+        <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
+      </svg>
+    ),
+  },
+];
+
+/* Secondary destinations — the four existing entry points. Rendered
+ * as compact tiles beneath the featured cards. */
+const SECONDARY: Destination[] = [
   {
     href: '/alex?sample=1',
     title: 'Start chatting',
     description: 'Discover conversations and connect with people.',
-    primary: true,
     icon: (
       <svg
-        width="20"
-        height="20"
+        width="18"
+        height="18"
         viewBox="0 0 24 24"
         fill="none"
         stroke="currentColor"
@@ -85,8 +123,8 @@ const CHOICES: Choice[] = [
     description: 'Browse products and discover businesses.',
     icon: (
       <svg
-        width="20"
-        height="20"
+        width="18"
+        height="18"
         viewBox="0 0 24 24"
         fill="none"
         stroke="currentColor"
@@ -102,42 +140,13 @@ const CHOICES: Choice[] = [
     ),
   },
   {
-    // Owner directive 2026-12-21 (follow-up): the former "Discover NEX"
-    // tile anchored to the landing-page `/#how` hash is replaced by a
-    // dedicated in-PhoneFrame "How NEX Works" surface. The directive
-    // makes this a prominent-but-secondary option on the welcome card
-    // — kept in the same visual row (surface treatment, not primary),
-    // positioned before "Create your NEX" so a curious visitor can
-    // understand the full NEX proposition before deciding to claim.
-    href: '/how-nex-works',
-    title: 'How NEX Works',
-    description: 'See the six steps of the NEX journey.',
-    icon: (
-      <svg
-        width="20"
-        height="20"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        aria-hidden="true"
-      >
-        <circle cx="12" cy="12" r="10" />
-        <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" />
-        <path d="M12 17h.01" />
-      </svg>
-    ),
-  },
-  {
     href: '/claim',
     title: 'Create your NEX',
-    description: 'Get your own NEX identity and profile.',
+    description: 'Claim your NEX identity and build your profile.',
     icon: (
       <svg
-        width="20"
-        height="20"
+        width="18"
+        height="18"
         viewBox="0 0 24 24"
         fill="none"
         stroke="currentColor"
@@ -151,6 +160,28 @@ const CHOICES: Choice[] = [
       </svg>
     ),
   },
+  {
+    href: '/packages',
+    title: 'Build your business',
+    description: 'Create your business presence and bring products and services to NEX.',
+    icon: (
+      <svg
+        width="18"
+        height="18"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+      >
+        <path d="M3 7h18v13a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z" />
+        <path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+        <path d="M3 12h18" />
+      </svg>
+    ),
+  },
 ];
 
 export default function NexWelcome() {
@@ -160,10 +191,9 @@ export default function NexWelcome() {
       style={{ backgroundImage: "image-set(url('/nex-wallpaper-phone.webp') type('image/webp'), url('/nex-wallpaper-phone.png') type('image/png'))" }}
       data-nex-welcome="root"
     >
-      {/* NEX identity bar — §1 of the directive. The N tile and
-          wordmark establish the platform immediately; the "Guest"
-          pill tells the visitor they are not logged in but are
-          genuinely inside NEX. */}
+      {/* NEX identity bar — preserved from original §1 of the directive.
+          Establishes NEX as the host surface and makes the guest
+          status unambiguous. */}
       <header
         className="flex items-center justify-between px-5 pt-6 pb-4"
         data-nex-welcome="identity"
@@ -185,11 +215,6 @@ export default function NexWelcome() {
           className="inline-flex items-center gap-1 text-[11px] font-semibold text-ink-700 bg-white/80 border border-ink-200 rounded-full px-2.5 py-1"
           aria-label="You are browsing as a guest"
         >
-          {/* Owner directive 2026-12-21 follow-up: small human icon
-              on the Guest pill so the badge reads as a person, not
-              just a word. Compact 10px glyph (head + shoulders),
-              paired with aria-hidden since the text label is the
-              accessible content. */}
           <svg
             aria-hidden="true"
             viewBox="0 0 24 24"
@@ -208,21 +233,13 @@ export default function NexWelcome() {
         </span>
       </header>
 
-      {/* Welcome card — the §3 "friendly welcome inside the NEX chat
-          window" is rendered here as a NEX-styled greeting bubble
-          followed by the four quick-reply tiles. One surface does
-          both jobs: establishes identity (§1) AND offers the direct
-          selection the directive asks for (§3), with no bot-style
-          questionnaire. */}
       <main className="flex-1 flex flex-col gap-3 px-4 pb-6">
+        {/* Welcome greeting — directive copy verbatim. */}
         <section
           className="rounded-2xl bg-white/90 backdrop-blur-sm border border-ink-100 shadow-sm p-4"
           aria-labelledby="nex-welcome-greeting"
         >
           <div className="flex items-start gap-3">
-            {/* Small N avatar re-anchors the bubble to NEX as the
-                sender — same brand tile, smaller size. Keeps the
-                "this is a NEX message" reading crisp. */}
             <div
               className="w-8 h-8 rounded-xl bg-brand-500 grid place-items-center text-white font-black text-sm shadow-sm shrink-0"
               aria-hidden="true"
@@ -240,69 +257,48 @@ export default function NexWelcome() {
                 Welcome to NEX <span aria-hidden="true">👋</span>
               </h1>
               <p className="mt-1 text-sm text-ink-600 leading-relaxed">
-                Discover people, have conversations and explore shops.
-                Where would you like to go?
+                Discover people, watch what&rsquo;s happening, create your own
+                space and explore businesses. Where would you like to go?
               </p>
             </div>
           </div>
         </section>
 
-        {/* Quick-reply tiles — the four genuine navigation actions.
-            Each tile is a real <Link> into an existing route; nothing
-            here is a dead end. Keyboard focus order follows the
-            directive's listed order (Chat → Shops → Discover → Create). */}
+        {/* Featured destinations — NEX Live + NEX Link Page.
+            Two-column on sm+ viewports, stacked on the narrowest
+            phones. Brand-filled to make the newer ecosystem
+            surfaces prominent per the directive. */}
         <nav
-          className="flex flex-col gap-2"
-          aria-label="Where would you like to go?"
-          data-nex-welcome="choices"
+          aria-label="Featured destinations"
+          data-nex-welcome="featured"
+          className="grid grid-cols-1 sm:grid-cols-2 gap-2"
         >
-          {CHOICES.map((c) => (
+          {FEATURED.map((d) => (
             <Link
-              key={c.href}
-              href={c.href}
-              data-nex-welcome-choice={c.title}
-              className={
-                c.primary
-                  ? 'group flex items-start gap-3 rounded-2xl bg-brand-500 text-white px-4 py-3 shadow-sm hover:bg-brand-600 active:scale-[0.99] transition'
-                  : 'group flex items-start gap-3 rounded-2xl bg-white/90 backdrop-blur-sm border border-ink-100 text-ink-900 px-4 py-3 shadow-sm hover:border-brand-400 active:scale-[0.99] transition'
-              }
+              key={d.href}
+              href={d.href}
+              data-nex-welcome-choice={d.title}
+              className="group relative overflow-hidden flex flex-col gap-2 rounded-2xl bg-gradient-to-br from-brand-500 to-brand-600 text-white px-4 py-3.5 shadow-sm hover:from-brand-600 hover:to-brand-700 active:scale-[0.99] transition"
             >
               <span
-                className={
-                  c.primary
-                    ? 'mt-0.5 w-8 h-8 rounded-xl bg-white/15 grid place-items-center shrink-0'
-                    : 'mt-0.5 w-8 h-8 rounded-xl bg-brand-50 text-brand-600 grid place-items-center shrink-0'
-                }
+                className="inline-flex items-center gap-2"
                 aria-hidden="true"
               >
-                {c.icon}
+                <span className="w-9 h-9 rounded-xl bg-white/15 grid place-items-center">
+                  {d.icon}
+                </span>
+                <span className="text-[10px] font-bold uppercase tracking-[0.14em] text-white/80">
+                  Featured
+                </span>
               </span>
-              <span className="flex-1 min-w-0">
-                <span
-                  className={
-                    c.primary
-                      ? 'block text-sm font-bold leading-tight'
-                      : 'block text-sm font-bold text-ink-900 leading-tight'
-                  }
-                >
-                  {c.title}
-                </span>
-                <span
-                  className={
-                    c.primary
-                      ? 'mt-0.5 block text-[12px] text-white/85 leading-snug'
-                      : 'mt-0.5 block text-[12px] text-ink-500 leading-snug'
-                  }
-                >
-                  {c.description}
-                </span>
+              <span className="block text-base font-black leading-tight">
+                {d.title}
+              </span>
+              <span className="block text-[12px] text-white/85 leading-snug">
+                {d.description}
               </span>
               <span
-                className={
-                  c.primary
-                    ? 'self-center text-white/70 text-lg leading-none'
-                    : 'self-center text-ink-300 text-lg leading-none group-hover:text-brand-500 transition-colors'
-                }
+                className="absolute top-3 right-3 text-white/70 text-lg leading-none"
                 aria-hidden="true"
               >
                 ›
@@ -310,6 +306,90 @@ export default function NexWelcome() {
             </Link>
           ))}
         </nav>
+
+        {/* Secondary destinations — the four existing entry points.
+            Rendered as compact tiles so they stay accessible without
+            competing with the featured row. */}
+        <nav
+          aria-label="More destinations"
+          data-nex-welcome="choices"
+          className="grid grid-cols-1 sm:grid-cols-2 gap-2"
+        >
+          {SECONDARY.map((d) => (
+            <Link
+              key={d.href}
+              href={d.href}
+              data-nex-welcome-choice={d.title}
+              className="group flex items-start gap-3 rounded-2xl bg-white/90 backdrop-blur-sm border border-ink-100 text-ink-900 px-3.5 py-3 shadow-sm hover:border-brand-400 active:scale-[0.99] transition"
+            >
+              <span
+                className="mt-0.5 w-8 h-8 rounded-xl bg-brand-50 text-brand-600 grid place-items-center shrink-0"
+                aria-hidden="true"
+              >
+                {d.icon}
+              </span>
+              <span className="flex-1 min-w-0">
+                <span className="block text-sm font-bold text-ink-900 leading-tight">
+                  {d.title}
+                </span>
+                <span className="mt-0.5 block text-[12px] text-ink-500 leading-snug">
+                  {d.description}
+                </span>
+              </span>
+              <span
+                className="self-center text-ink-300 text-base leading-none group-hover:text-brand-500 transition-colors"
+                aria-hidden="true"
+              >
+                ›
+              </span>
+            </Link>
+          ))}
+        </nav>
+
+        {/* Secondary "New to NEX?" card — points at the existing
+            /how-nex-works surface (six-step explanation). Styled as a
+            subtle tertiary row so it doesn't compete with the six
+            destinations above. */}
+        <Link
+          href="/how-nex-works"
+          data-nex-welcome-choice="How NEX Works"
+          className="group flex items-center gap-3 rounded-2xl bg-ink-900/85 backdrop-blur-sm text-white px-4 py-3 shadow-sm hover:bg-ink-900 active:scale-[0.99] transition"
+        >
+          <span
+            className="w-8 h-8 rounded-xl bg-white/10 grid place-items-center shrink-0"
+            aria-hidden="true"
+          >
+            <svg
+              width="18"
+              height="18"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <circle cx="12" cy="12" r="10" />
+              <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" />
+              <path d="M12 17h.01" />
+            </svg>
+          </span>
+          <span className="flex-1 min-w-0">
+            <span className="block text-sm font-bold leading-tight">
+              New to NEX?
+            </span>
+            <span className="mt-0.5 block text-[12px] text-white/70 leading-snug">
+              See how NEX works, discover the six steps and learn how
+              everything connects.
+            </span>
+          </span>
+          <span
+            className="self-center text-white/70 text-base leading-none group-hover:text-white transition-colors"
+            aria-hidden="true"
+          >
+            ›
+          </span>
+        </Link>
       </main>
 
       <footer

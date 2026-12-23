@@ -580,6 +580,15 @@ export interface Session {
   userId: string;
   createdAt: string;
   lastSeenAt: string;
+  /**
+   * Per-session persistent daily write-op counter (v5.2 §5). Guards
+   * against a single compromised guest session burning through the
+   * process-local in-memory rate limit by rotating request shape.
+   * `date` is a YYYY-MM-DD string in the server's UTC day; `count` is
+   * the number of mutating Link Page ops recorded that day. Reset
+   * lazily when `date` rolls over. Absent on legacy rows.
+   */
+  writeOpsBucket?: { date: string; count: number };
 }
 
 // ---------------------------------------------------------------------------
