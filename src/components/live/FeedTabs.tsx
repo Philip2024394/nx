@@ -1,11 +1,14 @@
 'use client';
 
 /**
- * NEX Live — tab switcher. For You · Subscribing · Matches.
+ * NEX Live — tab switcher. For You · Subscribing · Creator Hire.
  *
- * `matches` is rendered dimmed + non-interactive when the backend
- * reports `supported: false` on the feed endpoint. Owner-sealed: do
- * NOT fake Matches until a real matching system backs it.
+ * Owner-sealed 2026-12-23: the third tab is Creator Hire, replacing the
+ * previous "Matches" header. `creator_hire` is rendered dimmed +
+ * non-interactive when the backend reports `supported: false` on the feed
+ * endpoint. The owner-sealed "do NOT fake Matches" rule carries over —
+ * do NOT fake Creator Hire either; dim it until a real NEX Hire backend
+ * exists.
  */
 import { memo } from 'react';
 import type { FeedTab } from '@/lib/live/types';
@@ -13,16 +16,16 @@ import type { FeedTab } from '@/lib/live/types';
 interface Props {
   active: FeedTab;
   onChange: (tab: FeedTab) => void;
-  matchesSupported: boolean;
+  creatorHireSupported: boolean;
 }
 
 const TABS: Array<{ id: FeedTab; label: string }> = [
   { id: 'for_you', label: 'For You' },
   { id: 'subscribing', label: 'Subscribing' },
-  { id: 'matches', label: 'Matches' },
+  { id: 'creator_hire', label: 'Creator Hire' },
 ];
 
-function FeedTabsImpl({ active, onChange, matchesSupported }: Props) {
+function FeedTabsImpl({ active, onChange, creatorHireSupported }: Props) {
   return (
     <div
       role="tablist"
@@ -30,7 +33,7 @@ function FeedTabsImpl({ active, onChange, matchesSupported }: Props) {
       className="flex items-center justify-center gap-6 px-4 py-3"
     >
       {TABS.map((t) => {
-        const disabled = t.id === 'matches' && !matchesSupported;
+        const disabled = t.id === 'creator_hire' && !creatorHireSupported;
         const isActive = active === t.id;
         return (
           <button

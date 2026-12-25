@@ -93,15 +93,37 @@ export async function GET(req: Request) {
   if (!query) {
     return NextResponse.json({ error: 'creator_required' }, { status: 400 });
   }
-  const creator = query.startsWith('NX-') || query.length === 64 || query.length === 32
-    ? await getUser(query) ?? await getUserBySlug(query)
-    : await getUserBySlug(query);
-  if (!creator || creator.state !== 'claimed') {
+  // Primary path: resolve `query` via the identity/claim store (slug or
+  // NX-id → claimed NexUser). This is required for real creators whose
+  // userId we don't want to leak as a path parameter.
+  const identityCreator =
+    query.startsWith('NX-') || query.length === 64 || query.length === 32
+      ? (await getUser(query)) ?? (await getUserBySlug(query))
+      : await getUserBySlug(query);
+
+  // Fallback path: when the query does NOT resolve to a claimed identity
+  // but the Live store HAS published posts under that id, serve those.
+  // This is what lets the feed's Creator Post Explorer work for demo
+  // creators (whose posts are seeded in the Live store without an
+  // identity-claim record) and for any pre-claim authored content.
+  // Audience filtering below still enforces per-post visibility.
+  let resolvedUserId: string | null = null;
+  if (identityCreator && identityCreator.state === 'claimed') {
+    resolvedUserId = identityCreator.id;
+  } else {
+    const probe = await listPostsByCreator(query, { onlyPublished: true });
+    if (probe.length > 0) {
+      resolvedUserId = query;
+    }
+  }
+
+  if (!resolvedUserId) {
     return NextResponse.json({ error: 'creator_not_found' }, { status: 404 });
   }
+
   const viewer = await getVisitorOrNull();
-  const posts = await listPostsByCreator(creator.id, { onlyPublished: true });
-  const isOwner = viewer?.id === creator.id;
+  const posts = await listPostsByCreator(resolvedUserId, { onlyPublished: true });
+  const isOwner = viewer?.id === resolvedUserId;
   // Filter audience visibility.
   const visible = posts.filter((p) => {
     if (isOwner) return true;

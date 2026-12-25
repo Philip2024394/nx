@@ -1,13 +1,22 @@
 /**
- * GET /api/live/footer/placements
+ * GET /api/live/footer/placements?pageKey=<post-id>&pageCreatorUserId=<uid>
  *
- * Returns the composed footer slots for the current moment: paid first
- * (reads Batch C sponsorship store read-only), organic next, discovery
- * sentinel if the pool is empty.
+ * Returns the composed footer slot (one product) for the currently-viewed
+ * feed page. Owner-sealed 2026-12-23: ONE product per feed page, bound to
+ * the page, stays fixed while the viewer is on that page, swaps only on
+ * swipe to the next page.
  *
- * This endpoint is called by `FooterPlacementRail` on mount. It also
- * runs `rotateExpiredPlacements({now})` as an idempotent side effect so
- * the footer self-heals without needing a cron job.
+ * Page-based assignment (interim; Batch E owns the full pipeline):
+ *   - Build the combined pool from paid (first) + organic (next).
+ *   - Exclude products owned by the active page's creator (so creators
+ *     never unintentionally sponsor themselves).
+ *   - Deterministically pick one item from the pool using a cheap hash
+ *     of `pageKey`, so each page consistently shows a different product
+ *     and, where the pool is diverse enough, a different seller.
+ *   - No `pageKey` → fall back to the first eligible item (bootstrap).
+ *
+ * Idempotent side effect: `rotateExpiredPlacements({now})` self-heals
+ * expired/ineligible rows without a cron.
  */
 import { NextResponse } from 'next/server';
 
@@ -29,8 +38,18 @@ import { FooterDemoModeDisabledError } from '@/lib/live/footer/store';
 
 export const dynamic = 'force-dynamic';
 
-export async function GET() {
+/** Cheap deterministic positive-int hash over a string. */
+function hashString(s: string): number {
+  let h = 5381;
+  for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0;
+  return Math.abs(h);
+}
+
+export async function GET(req: Request) {
   try {
+    const url = new URL(req.url);
+    const pageKey = url.searchParams.get('pageKey');
+    const pageCreatorUserId = url.searchParams.get('pageCreatorUserId');
     const now = new Date();
 
     // 1) Read eligible pool.
@@ -82,16 +101,40 @@ export async function GET() {
       })
       .filter((x): x is NonNullable<typeof x> => x != null);
 
-    // 6) Compose.
-    const slots = composeFooterSlots({
+    // 6) Compose into the ordered pool (paid first, then organic).
+    const pool = composeFooterSlots({
       paid,
       organic,
-      maxSlots: FOOTER_MAX_SLOTS,
+      maxSlots: Math.max(paid.length + organic.length, 1),
     });
+
+    // 7) Page-based assignment — pick ONE slot for this feed page.
+    //    - Exclude slots owned by the active page's creator so a
+    //      creator doesn't inadvertently sponsor themselves.
+    //    - Deterministically hash `pageKey` to an index so the same
+    //      page always shows the same product and consecutive pages
+    //      show different products.
+    let selected: readonly typeof pool[number][];
+    if (pool.length === 1 && pool[0]?.kind === 'discovery') {
+      selected = pool;
+    } else {
+      const filtered = pool.filter((slot) => {
+        if (slot.kind === 'discovery') return false;
+        if (!pageCreatorUserId) return true;
+        return slot.card.shopUserId !== pageCreatorUserId;
+      });
+      const candidates = filtered.length > 0 ? filtered : pool;
+      if (pageKey && candidates.length > 0 && candidates[0]?.kind !== 'discovery') {
+        const idx = hashString(pageKey) % candidates.length;
+        selected = [candidates[idx]!];
+      } else {
+        selected = [candidates[0] ?? pool[0]!];
+      }
+    }
 
     return NextResponse.json({
       ok: true,
-      slots,
+      slots: selected,
       config: {
         maxSlots: FOOTER_MAX_SLOTS,
         visibleAtRestMobile: FOOTER_VISIBLE_AT_REST_MOBILE,

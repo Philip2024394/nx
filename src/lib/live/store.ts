@@ -422,6 +422,34 @@ export async function recordView(
   persistSoon();
 }
 
+/**
+ * Read-only: all `FeedView` rows attributed to posts owned by the
+ * given creator. Used by the Sponsor pitch dashboard's traffic graph
+ * (Phase 1 — owner-sealed 2026-12-24) to compute the honest daily
+ * unique viewers aggregate.
+ *
+ * Returns a shallow copy so the caller cannot mutate the in-memory
+ * singleton. No lifecycle filter here — the aggregator restricts by
+ * post-id set, and the caller decides which posts count.
+ */
+export async function listViewsForCreator(
+  creatorUserId: string,
+): Promise<readonly FeedView[]> {
+  const s = await load();
+  // Build the creator's post-id set first so we iterate views once.
+  const creatorPostIds = new Set<string>();
+  for (const post of Object.values(s.posts)) {
+    if (post.creatorUserId === creatorUserId) creatorPostIds.add(post.id);
+  }
+  const rows: FeedView[] = [];
+  for (const view of Object.values(s.views)) {
+    if (creatorPostIds.has(view.postId)) {
+      rows.push({ ...view });
+    }
+  }
+  return rows;
+}
+
 // ─── Follows (separate from contacts — Principle #2) ─────────────────────
 
 function followKey(followerUserId: string, creatorUserId: string): string {

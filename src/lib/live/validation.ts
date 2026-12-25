@@ -111,7 +111,7 @@ export const notInterestedSchema = z
     message: 'either targetUserId or postId is required',
   });
 
-export const feedTabSchema = z.enum(['for_you', 'subscribing', 'matches']);
+export const feedTabSchema = z.enum(['for_you', 'subscribing', 'creator_hire']);
 
 /** Hard invariant — text posts must have null media.src; video/image
  *  posts must have a non-null src. The schema.refine makes this

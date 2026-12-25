@@ -2,14 +2,16 @@ import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { getOrCreateVisitor } from '@/lib/session/session';
 import {
-  addMessage,
   areAcceptedContacts,
   findConversationBetween,
-  findOrCreateConversation,
   getConversation,
   getSubscription,
   getUser,
 } from '@/lib/data/store';
+import {
+  findOrCreateConversationTransactional,
+  insertMessageTransactional,
+} from '@/lib/chat/transactional';
 import { allow } from '@/lib/ratelimit';
 import { classifyAccount } from '@/lib/policy/account-class';
 import { authorizeWrite } from '@/lib/policy/storage-boundary';
@@ -125,11 +127,15 @@ export async function POST(req: Request) {
     }
   }
 
-  const conversation = await findOrCreateConversation(owner.id, visitor.id, body);
+  const conversation = await findOrCreateConversationTransactional(
+    owner.id,
+    visitor.id,
+    body,
+  );
   if (conversation.status === 'blocked' || conversation.status === 'declined') {
     return bad('conversation_closed', 403);
   }
-  const message = await addMessage(conversation.id, visitor.id, body);
+  const message = await insertMessageTransactional(conversation.id, visitor.id, body);
   return NextResponse.json({ conversation, message });
 }
 

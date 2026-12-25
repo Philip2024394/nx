@@ -47,6 +47,17 @@ const config: Config = {
       borderRadius: {
         xl2: '1.25rem',
       },
+      keyframes: {
+        // Sponsor composer "+ Add product" CTA pulsing glow — draws the
+        // eye to the primary action without touching button opacity.
+        'heartbeat-glow': {
+          '0%, 100%': { boxShadow: '0 0 0 0 rgba(255, 114, 0, 0.55)' },
+          '50%':      { boxShadow: '0 0 0 12px rgba(255, 114, 0, 0)' },
+        },
+      },
+      animation: {
+        'heartbeat-glow': 'heartbeat-glow 1.4s ease-in-out infinite',
+      },
     },
   },
   plugins: [],

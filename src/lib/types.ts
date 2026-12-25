@@ -366,6 +366,12 @@ export interface Product {
   /** Variants (colour/size/material/model/style/etc). Empty/absent → no picker. */
   variants?: ProductVariant[];
   /**
+   * Discriminates goods from creator-service listings (migration 0014).
+   * `undefined` is treated as `'good'` for backwards-compat. Services
+   * render the Creator Services container in the feed; goods do not.
+   */
+  productKind?: 'good' | 'creator_service';
+  /**
    * Whole-percent discount from the WHITELIST (`DISCOUNT_OPTIONS` in
    * `@/lib/promo/pricing`). Zero or absent means "no promotion".
    * The promotional price is NEVER stored — it is always derived
@@ -416,6 +422,16 @@ export interface ProductVariant {
   stockOverride?: number | null;
   stockStatusOverride?: StockStatus | null;
   sortOrder?: number;
+  /**
+   * Per-variant blurb (migration 0014). Used by creator-service packages
+   * to describe what's included in a given tier. Optional on goods.
+   */
+  description?: string;
+  /**
+   * Turnaround / delivery copy for creator-service packages
+   * (e.g. "5 business days"). Optional on goods.
+   */
+  turnaround?: string;
 }
 
 export interface VariantAttribute {

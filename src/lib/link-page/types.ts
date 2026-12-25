@@ -20,6 +20,11 @@
  *     collection, keyed off `pageId`.
  */
 
+import type { LinkPageBackground } from './backgrounds/types.ts';
+
+/** Re-export so existing import sites don't have to reach into backgrounds/. */
+export type { LinkPageBackground, LinkPageBackgroundKind } from './backgrounds/types.ts';
+
 /** Which preset category a link belongs to — drives icon selection. */
 export type LinkCategoryId =
   | 'website'
@@ -87,6 +92,11 @@ export interface LinkPage {
   avatarOverride: string | null;
   /** Theme selection. */
   theme: LinkPageTheme;
+  /** Background subsystem — see src/lib/link-page/backgrounds/. Stored
+   *  separately from the theme palette by design: background, palette
+   *  and content are three independent concerns. Absent on legacy rows
+   *  — the renderer treats missing as kind='none'. */
+  background?: LinkPageBackground;
   /** The ordered link list. */
   links: LinkEntry[];
   /** Publish state. */

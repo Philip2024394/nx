@@ -20,6 +20,52 @@ import type { LinkPageTheme } from './types.ts';
 
 export type LinkPageTier = 'free' | 'creator' | 'business' | 'pro';
 
+/**
+ * Visual design tokens — the shape, spacing and typography of the
+ * page. Palette is colour; design is form. Together they make each
+ * theme a distinct visual identity, not merely a palette swap.
+ *
+ * All fields are Tailwind utility classes so the renderer only has to
+ * compose strings — no inline style objects, no runtime style sheet.
+ */
+export interface LinkPageThemeDesign {
+  /** Font-family utility applied to the whole page. */
+  fontBody: string;
+  /** Font-family utility for the big header name. */
+  fontHeader: string;
+  /** Avatar container shape. */
+  avatarShape: string;
+  /** Avatar container size on the public page. */
+  avatarSize: string;
+  /** Button border-radius utility applied to every link. */
+  buttonRadius: string;
+  /** Default button style when a LinkEntry has no explicit style. */
+  defaultButtonStyle: 'filled' | 'outlined' | 'soft' | 'glass';
+  /** Header text alignment. */
+  headerAlign: 'center' | 'left';
+  /** Vertical gap between link buttons. */
+  linkGap: string;
+  /** Padding density on each link button. */
+  buttonPadding: string;
+  /** Font-size and weight on each link button label. */
+  buttonFontClasses: string;
+  /** Shadow treatment for buttons. */
+  buttonShadow: string;
+  /** Header padding-top. */
+  headerPadTop: string;
+  /** Display-name font size and weight. */
+  headerFontClasses: string;
+  /** Intro/body text size. */
+  introFontClasses: string;
+  /** Location label font classes. */
+  locationFontClasses: string;
+  /** Extra tracking/leading flavour on the display name. */
+  headerExtraClasses: string;
+  /** Optional decorative class applied to the whole page (e.g. subtle
+   *  grain overlay, gradient wash). Empty string = none. */
+  pageOverlayClasses: string;
+}
+
 export interface LinkPageThemeDefinition {
   id: string;
   label: string;
@@ -44,9 +90,50 @@ export interface LinkPageThemeDefinition {
     /** Avatar ring colour. */
     avatarRing: string;
   };
+  /** Visual design tokens — shape, typography, spacing. Optional so
+   *  pre-existing themes continue to work; the renderer substitutes
+   *  `DEFAULT_DESIGN` when absent. */
+  design?: LinkPageThemeDesign;
 }
 
-/** Sealed theme list. Order is the gallery render order. */
+/**
+ * Fallback design — "Minimal"-style neutral tokens. Used by the
+ * renderer whenever a theme omits `design`, so no theme ever renders
+ * without a complete token set. Keeping a single default also means
+ * future themes can opt in incrementally.
+ */
+export const DEFAULT_DESIGN: LinkPageThemeDesign = {
+  fontBody: 'font-sans',
+  fontHeader: 'font-sans',
+  avatarShape: 'rounded-full',
+  avatarSize: 'w-28 h-28',
+  buttonRadius: 'rounded-2xl',
+  defaultButtonStyle: 'filled',
+  headerAlign: 'center',
+  linkGap: 'gap-3',
+  buttonPadding: 'px-4 py-3.5',
+  buttonFontClasses: 'text-sm font-semibold',
+  buttonShadow: 'shadow-sm hover:shadow-md',
+  headerPadTop: 'pt-10',
+  headerFontClasses: 'text-2xl font-black',
+  introFontClasses: 'text-sm leading-relaxed',
+  locationFontClasses: 'text-xs font-medium tracking-wide',
+  headerExtraClasses: 'tracking-tight',
+  pageOverlayClasses: '',
+};
+
+/** Return the resolved design tokens for a theme — never undefined. */
+export function getThemeDesign(id: string): LinkPageThemeDesign {
+  return getThemeDefinition(id).design ?? DEFAULT_DESIGN;
+}
+
+/** Sealed theme list. Order is the gallery render order.
+ *
+ *  Each theme carries BOTH a palette (colour) and a design (form) so
+ *  selecting a theme produces a genuinely different-looking page, not
+ *  merely a recolouring. The design tokens are Tailwind utility
+ *  strings — the renderer only composes them, no runtime stylesheet.
+ */
 export const LINK_PAGE_THEMES: readonly LinkPageThemeDefinition[] = [
   {
     id: 'minimal',
@@ -62,6 +149,25 @@ export const LINK_PAGE_THEMES: readonly LinkPageThemeDefinition[] = [
       buttonSoft: 'bg-ink-100 text-ink-800 hover:bg-ink-200',
       buttonGlass: 'bg-white/70 backdrop-blur text-ink-800 border border-white/50',
       avatarRing: 'ring-ink-200',
+    },
+    design: {
+      fontBody: 'font-sans',
+      fontHeader: 'font-sans',
+      avatarShape: 'rounded-full',
+      avatarSize: 'w-24 h-24',
+      buttonRadius: 'rounded-full',
+      defaultButtonStyle: 'outlined',
+      headerAlign: 'center',
+      linkGap: 'gap-2',
+      buttonPadding: 'px-5 py-3',
+      buttonFontClasses: 'text-sm font-medium',
+      buttonShadow: 'shadow-none hover:shadow-sm',
+      headerPadTop: 'pt-10',
+      headerFontClasses: 'text-xl font-semibold',
+      introFontClasses: 'text-xs leading-relaxed',
+      locationFontClasses: 'text-[10px] font-medium tracking-wide',
+      headerExtraClasses: 'tracking-tight',
+      pageOverlayClasses: '',
     },
   },
   {
@@ -79,6 +185,25 @@ export const LINK_PAGE_THEMES: readonly LinkPageThemeDefinition[] = [
       buttonGlass: 'bg-white/60 backdrop-blur text-slate-800 border border-white/50',
       avatarRing: 'ring-slate-300',
     },
+    design: {
+      fontBody: 'font-sans',
+      fontHeader: 'font-sans',
+      avatarShape: 'rounded-2xl',
+      avatarSize: 'w-28 h-28',
+      buttonRadius: 'rounded-lg',
+      defaultButtonStyle: 'filled',
+      headerAlign: 'left',
+      linkGap: 'gap-2.5',
+      buttonPadding: 'px-4 py-3',
+      buttonFontClasses: 'text-sm font-semibold',
+      buttonShadow: 'shadow-sm hover:shadow-md',
+      headerPadTop: 'pt-8',
+      headerFontClasses: 'text-2xl font-black',
+      introFontClasses: 'text-sm leading-relaxed',
+      locationFontClasses: 'text-xs font-semibold uppercase tracking-wider',
+      headerExtraClasses: 'tracking-tight',
+      pageOverlayClasses: '',
+    },
   },
   {
     id: 'dark',
@@ -94,6 +219,25 @@ export const LINK_PAGE_THEMES: readonly LinkPageThemeDefinition[] = [
       buttonSoft: 'bg-neutral-800 text-neutral-100 hover:bg-neutral-700',
       buttonGlass: 'bg-neutral-50/10 backdrop-blur text-neutral-100 border border-neutral-50/20',
       avatarRing: 'ring-neutral-800',
+    },
+    design: {
+      fontBody: 'font-sans',
+      fontHeader: 'font-sans',
+      avatarShape: 'rounded-full',
+      avatarSize: 'w-28 h-28',
+      buttonRadius: 'rounded-full',
+      defaultButtonStyle: 'soft',
+      headerAlign: 'center',
+      linkGap: 'gap-3',
+      buttonPadding: 'px-5 py-3.5',
+      buttonFontClasses: 'text-sm font-bold uppercase tracking-wider',
+      buttonShadow: 'shadow-lg hover:shadow-xl',
+      headerPadTop: 'pt-12',
+      headerFontClasses: 'text-3xl font-black',
+      introFontClasses: 'text-sm leading-relaxed',
+      locationFontClasses: 'text-xs font-bold uppercase tracking-widest',
+      headerExtraClasses: 'tracking-tight',
+      pageOverlayClasses: '',
     },
   },
   {
@@ -111,6 +255,25 @@ export const LINK_PAGE_THEMES: readonly LinkPageThemeDefinition[] = [
       buttonGlass: 'bg-white/60 backdrop-blur text-amber-900 border border-white/50',
       avatarRing: 'ring-amber-300',
     },
+    design: {
+      fontBody: 'font-serif',
+      fontHeader: 'font-serif',
+      avatarShape: 'rounded-full',
+      avatarSize: 'w-28 h-28',
+      buttonRadius: 'rounded-none',
+      defaultButtonStyle: 'outlined',
+      headerAlign: 'center',
+      linkGap: 'gap-3',
+      buttonPadding: 'px-5 py-3.5',
+      buttonFontClasses: 'text-sm font-medium italic',
+      buttonShadow: 'shadow-none',
+      headerPadTop: 'pt-12',
+      headerFontClasses: 'text-3xl font-normal italic',
+      introFontClasses: 'text-sm italic leading-relaxed',
+      locationFontClasses: 'text-xs italic tracking-wide',
+      headerExtraClasses: 'tracking-wide',
+      pageOverlayClasses: '',
+    },
   },
   {
     id: 'colourful',
@@ -126,6 +289,25 @@ export const LINK_PAGE_THEMES: readonly LinkPageThemeDefinition[] = [
       buttonSoft: 'bg-white/20 text-white hover:bg-white/30',
       buttonGlass: 'bg-white/20 backdrop-blur text-white border border-white/40',
       avatarRing: 'ring-white/60',
+    },
+    design: {
+      fontBody: 'font-sans',
+      fontHeader: 'font-sans',
+      avatarShape: 'rounded-full',
+      avatarSize: 'w-28 h-28',
+      buttonRadius: 'rounded-full',
+      defaultButtonStyle: 'glass',
+      headerAlign: 'center',
+      linkGap: 'gap-3',
+      buttonPadding: 'px-5 py-3.5',
+      buttonFontClasses: 'text-sm font-black',
+      buttonShadow: 'shadow-xl hover:shadow-2xl',
+      headerPadTop: 'pt-10',
+      headerFontClasses: 'text-3xl font-black',
+      introFontClasses: 'text-sm font-semibold leading-relaxed',
+      locationFontClasses: 'text-xs font-bold tracking-wide',
+      headerExtraClasses: 'tracking-tight drop-shadow-lg',
+      pageOverlayClasses: '',
     },
   },
   {
@@ -143,6 +325,25 @@ export const LINK_PAGE_THEMES: readonly LinkPageThemeDefinition[] = [
       buttonGlass: 'bg-indigo-50/10 backdrop-blur text-indigo-100 border border-indigo-50/20',
       avatarRing: 'ring-fuchsia-500/60',
     },
+    design: {
+      fontBody: 'font-sans',
+      fontHeader: 'font-sans',
+      avatarShape: 'rounded-full',
+      avatarSize: 'w-28 h-28',
+      buttonRadius: 'rounded-2xl',
+      defaultButtonStyle: 'filled',
+      headerAlign: 'center',
+      linkGap: 'gap-3',
+      buttonPadding: 'px-4 py-3.5',
+      buttonFontClasses: 'text-sm font-bold',
+      buttonShadow: 'shadow-[0_8px_24px_-6px_rgba(217,70,239,0.35)] hover:shadow-[0_12px_32px_-6px_rgba(217,70,239,0.55)]',
+      headerPadTop: 'pt-10',
+      headerFontClasses: 'text-3xl font-black',
+      introFontClasses: 'text-sm leading-relaxed',
+      locationFontClasses: 'text-[10px] font-bold uppercase tracking-[0.25em]',
+      headerExtraClasses: 'tracking-tight',
+      pageOverlayClasses: '',
+    },
   },
   {
     id: 'music',
@@ -158,6 +359,25 @@ export const LINK_PAGE_THEMES: readonly LinkPageThemeDefinition[] = [
       buttonSoft: 'bg-pink-500/15 text-pink-100 hover:bg-pink-500/25',
       buttonGlass: 'bg-white/10 backdrop-blur text-white border border-white/20',
       avatarRing: 'ring-pink-500/70',
+    },
+    design: {
+      fontBody: 'font-mono',
+      fontHeader: 'font-mono',
+      avatarShape: 'rounded-none',
+      avatarSize: 'w-24 h-24',
+      buttonRadius: 'rounded-none',
+      defaultButtonStyle: 'outlined',
+      headerAlign: 'left',
+      linkGap: 'gap-2',
+      buttonPadding: 'px-4 py-3.5',
+      buttonFontClasses: 'text-xs font-bold uppercase tracking-[0.25em]',
+      buttonShadow: 'shadow-[0_0_20px_-4px_rgba(236,72,153,0.5)]',
+      headerPadTop: 'pt-10',
+      headerFontClasses: 'text-2xl font-black uppercase',
+      introFontClasses: 'text-xs leading-relaxed',
+      locationFontClasses: 'text-[10px] font-bold uppercase tracking-[0.3em]',
+      headerExtraClasses: 'tracking-[0.15em]',
+      pageOverlayClasses: '',
     },
   },
   {
@@ -175,6 +395,25 @@ export const LINK_PAGE_THEMES: readonly LinkPageThemeDefinition[] = [
       buttonGlass: 'bg-white/70 backdrop-blur text-blue-900 border border-white/50',
       avatarRing: 'ring-blue-200',
     },
+    design: {
+      fontBody: 'font-serif',
+      fontHeader: 'font-serif',
+      avatarShape: 'rounded-lg',
+      avatarSize: 'w-28 h-28',
+      buttonRadius: 'rounded-md',
+      defaultButtonStyle: 'filled',
+      headerAlign: 'left',
+      linkGap: 'gap-2.5',
+      buttonPadding: 'px-4 py-3',
+      buttonFontClasses: 'text-sm font-semibold',
+      buttonShadow: 'shadow-sm hover:shadow-md',
+      headerPadTop: 'pt-10',
+      headerFontClasses: 'text-2xl font-bold',
+      introFontClasses: 'text-sm leading-relaxed',
+      locationFontClasses: 'text-xs font-semibold uppercase tracking-wider',
+      headerExtraClasses: 'tracking-tight',
+      pageOverlayClasses: '',
+    },
   },
   {
     id: 'luxury',
@@ -190,6 +429,25 @@ export const LINK_PAGE_THEMES: readonly LinkPageThemeDefinition[] = [
       buttonSoft: 'bg-amber-300/10 text-amber-200 hover:bg-amber-300/20',
       buttonGlass: 'bg-amber-200/10 backdrop-blur text-amber-100 border border-amber-200/30',
       avatarRing: 'ring-amber-300/60',
+    },
+    design: {
+      fontBody: 'font-serif',
+      fontHeader: 'font-serif',
+      avatarShape: 'rounded-full',
+      avatarSize: 'w-28 h-28',
+      buttonRadius: 'rounded-none',
+      defaultButtonStyle: 'outlined',
+      headerAlign: 'center',
+      linkGap: 'gap-3.5',
+      buttonPadding: 'px-6 py-4',
+      buttonFontClasses: 'text-[11px] font-semibold uppercase tracking-[0.35em]',
+      buttonShadow: 'shadow-none',
+      headerPadTop: 'pt-14',
+      headerFontClasses: 'text-3xl font-light',
+      introFontClasses: 'text-xs italic leading-relaxed',
+      locationFontClasses: 'text-[10px] uppercase tracking-[0.4em]',
+      headerExtraClasses: 'tracking-[0.2em]',
+      pageOverlayClasses: '',
     },
   },
 ];

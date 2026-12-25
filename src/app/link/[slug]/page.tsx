@@ -26,6 +26,9 @@ import LinkPageView from '@/components/link-page/LinkPageView';
 import { getThemeDefinition, isThemeAllowed } from '@/lib/link-page/themes';
 import { linkPageTierForOwner } from '@/lib/link-page/entitlement';
 import { DEFAULT_LINK_PAGE_THEME_ID } from '@/lib/link-page/themes';
+import { getDefaultUploadAdapter } from '@/lib/link-page/backgrounds/uploads/adapter';
+import { getDefaultUploadLedger } from '@/lib/link-page/backgrounds/uploads/ledger';
+import { resolveUploadUrl } from '@/lib/link-page/backgrounds/uploads/service';
 
 export const dynamic = 'force-dynamic';
 
@@ -46,6 +49,17 @@ export default async function PublicLinkPage({ params }: { params: Params }) {
     .filter((l) => l.enabled)
     .sort((a, b) => a.order - b.order);
 
+  // Pre-resolve a signed URL when the owner's chosen background is a
+  // personal upload. For kind='library' / 'none' this stays null and the
+  // renderer uses the library/palette paths instead.
+  let uploadUrl: string | null = null;
+  if (page.background?.kind === 'upload' && page.background.ref) {
+    uploadUrl = await resolveUploadUrl(page.background.ref, {
+      adapter: getDefaultUploadAdapter(),
+      ledger: getDefaultUploadLedger(),
+    });
+  }
+
   return (
     <main>
       <h1 className="sr-only">{page.displayName} · NEX Link Page</h1>
@@ -55,6 +69,7 @@ export default async function PublicLinkPage({ params }: { params: Params }) {
           page={page}
           theme={theme}
           visibleLinks={visibleLinks}
+          uploadUrl={uploadUrl}
         />
       </PhoneFrame>
     </main>

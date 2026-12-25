@@ -226,10 +226,12 @@ export interface FeedTip {
   settledAt: string | null;
 }
 
-/** Which tab the viewer requested. `matches` is only returned when a
- *  working matching system exists — see owner directive 2026-12-22
- *  ("do NOT fake Matches"). */
-export type FeedTab = 'for_you' | 'subscribing' | 'matches';
+/** Which tab the viewer requested. `creator_hire` is only returned when a
+ *  working NEX Hire backend exists — see owner directive 2026-12-23
+ *  (header swap `matches` → `creator_hire`; "do NOT fake Matches" rule
+ *  carries over — do NOT fake Creator Hire either). Until the Hire feed
+ *  is real, the API returns `supported: false` and the UI dims the tab. */
+export type FeedTab = 'for_you' | 'subscribing' | 'creator_hire';
 
 /** The shape returned to the UI for one post. The `viewerState` block is
  *  per-request — it depends on who is asking. */

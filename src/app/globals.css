@@ -75,14 +75,12 @@ html, body {
 }
 
 body {
-  /* PNG fallback for browsers without image-set() support. Modern browsers
-   * override via the image-set() declaration below and fetch the WebP. */
+  /* Body background uses the PNG directly (no image-set WebP override) so
+   * the landing wallpaper stays decoupled from `/nex-wallpaper-phone.webp`,
+   * which is referenced by the Live-feed demo seed as a post poster. */
   background:
     url('/nex-wallpaper-phone.png') center / cover fixed no-repeat,
     #F7F8FA;
-  background-image:
-    image-set(url('/nex-wallpaper-phone.webp') type('image/webp'),
-              url('/nex-wallpaper-phone.png') type('image/png'));
   background-position: center;
   background-size: cover;
   background-attachment: fixed;
@@ -107,12 +105,12 @@ body {
  */
 @media (min-width: 768px) {
   body {
+    /* PNG-only (no image-set WebP override) so the landing wallpaper stays
+     * decoupled from `/nex-wallpaper.webp`, which the Live-feed demo seed
+     * references as a post media source. */
     background:
       url('/nex-wallpaper.png') center / cover fixed no-repeat,
       #F7F8FA;
-    background-image:
-      image-set(url('/nex-wallpaper.webp') type('image/webp'),
-                url('/nex-wallpaper.png') type('image/png'));
     background-position: center;
     background-size: cover;
     background-attachment: fixed;

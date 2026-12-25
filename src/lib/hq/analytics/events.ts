@@ -26,6 +26,19 @@ export const FUNNEL_EVENT_NAMES = [
   'vault_pin_setup_started',
   'vault_pin_setup_completed',
   'checkout_opened',
+  // ─────────────────────────────────────────────────────────────────
+  // Sponsor Pitch Dashboard — Phase 2 schema (owner-sealed 2026-12-24).
+  // Added for schema preparation ONLY. No code path emits these names
+  // in Phase 1; the DB CHECK constraint on `funnel_event.name`
+  // (migration 0008) must be extended in a Phase 2 migration BEFORE
+  // the ingestion endpoint is allowed to accept them. Keeping them in
+  // the allowlist here makes the client-side validator additive so
+  // the Phase 2 wiring is a one-step change — but DO NOT call
+  // `trackFunnelEvent` with these names until the migration lands.
+  'sponsor_pitch_opened',
+  'sponsor_pitch_duration_selected',
+  'sponsor_pitch_booking_continued',
+  // ─────────────────────────────────────────────────────────────────
 ] as const;
 
 export type FunnelEventName = typeof FUNNEL_EVENT_NAMES[number];
@@ -50,6 +63,17 @@ export const FUNNEL_CONTEXT_WHITELIST: Readonly<Record<FunnelEventName, readonly
   vault_pin_setup_started: [],
   vault_pin_setup_completed: [],
   checkout_opened: ['package_id'],
+  // Sponsor Pitch — Phase 2 schema only. Context keys are deliberately
+  // narrow: no creator PII, no rate numbers (the rate is band-derived
+  // and already known server-side), no post ids. `band` is one of the
+  // four discrete band labels. `duration_days` is an integer in
+  // [SPONSOR_DURATION_MIN_DAYS, SPONSOR_DURATION_MAX_DAYS] (owner-sealed
+  // 2026-12-24 — the retired month packages are replaced by a day-based
+  // stepper, so the context schema reports `duration_days` not
+  // `duration_months`).
+  sponsor_pitch_opened: ['band'],
+  sponsor_pitch_duration_selected: ['band', 'duration_days'],
+  sponsor_pitch_booking_continued: ['band', 'duration_days'],
 };
 
 const PATH_MAX = 200;

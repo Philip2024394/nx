@@ -3,14 +3,24 @@
 /**
  * NEX Live — right-rail action stack.
  *
- * Owner-sealed icon set: Tip £ · Heart · Comment · Share · More.
- * Every icon must be real + wired to accounts:
- *   - Tip   → POST /api/live/tip (Stripe Connect boundary; refuses create
- *             until wired; surfaces owner-facing disclosure).
- *   - Heart → POST /api/live/posts/[id]/like (persistent toggle).
+ * Owner-sealed icon set (updated 2026-12-23): Sponsor ★ · Heart ·
+ * Comment · Share · More. The former Tip £ slot is retired in favour of
+ * a Sponsor button that opens a centre pop-up explaining how to become
+ * a sponsor of the footer product shown beneath this creator.
+ *
+ *   - Sponsor → opens a centre dialog describing the footer sponsorship
+ *               opportunity + CTA deep-link to /live/sponsorship.
+ *   - Heart   → POST /api/live/posts/[id]/like (persistent toggle).
  *   - Comment → opens CommentsDrawer; POST /api/live/posts/[id]/comments.
- *   - Share → reuses Universal Share (destinations.ts) with a real post URL.
- *   - More  → MoreMenu: Save / Not interested / Report / Block / Hide.
+ *   - Share   → reuses Universal Share (destinations.ts) with a real
+ *               post URL.
+ *   - More    → MoreMenu: Save / Not interested / Report / Block / Hide.
+ *
+ * Why the Tip button was retired: payments (Stripe Connect) are still
+ * gated and the tipping prereqs are open. Rather than keep a dead-end
+ * button, the slot now drives owners toward the already-live commercial
+ * surface (Sponsorship). The `/api/live/tip` boundary remains in the
+ * codebase — the right-rail simply no longer calls it.
  *
  * Principle #2 reinforced: like / comment / share / save MUST NOT create
  * contacts. Only an accepted Connect request can.
@@ -18,6 +28,8 @@
 import { useState, useTransition } from 'react';
 import type { FeedPostView } from '@/lib/live/types';
 import { facebookPlan, whatsAppPlan, instagramPlan, tiktokPlan, canUseNativeShare } from '@/lib/share/destinations';
+import { FollowButton } from './FollowButton';
+import { PitchDashboard } from './sponsorship/PitchDashboard';
 
 interface Props {
   item: FeedPostView;
@@ -25,7 +37,6 @@ interface Props {
   onLiked?: (next: { liked: boolean; likeCount: number }) => void;
   onCommentClick: () => void;
   onMoreClick: () => void;
-  onTipDisclosure: (payload: { message: string; remaining: string[] }) => void;
 }
 
 function nFmt(n: number): string {
@@ -34,10 +45,11 @@ function nFmt(n: number): string {
   return `${(n / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`;
 }
 
-export function RightRail({ item, isClaimed, onLiked, onCommentClick, onMoreClick, onTipDisclosure }: Props) {
+export function RightRail({ item, isClaimed, onLiked, onCommentClick, onMoreClick }: Props) {
   const [liked, setLiked] = useState(item.viewerState.liked);
   const [likeCount, setLikeCount] = useState(item.post.likeCount);
   const [pending, startTransition] = useTransition();
+  const [sponsorInfoOpen, setSponsorInfoOpen] = useState(false);
 
   async function handleLike() {
     if (!isClaimed || pending) return;
@@ -92,40 +104,38 @@ export function RightRail({ item, isClaimed, onLiked, onCommentClick, onMoreClic
     void slug;
   }
 
-  async function handleTip() {
-    if (!isClaimed) return;
-    try {
-      const r = await fetch('/api/live/tip', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ creatorUserId: item.creator.userId }),
-      });
-      const j = await r.json();
-      if (r.status === 409 && j.error === 'tipping_not_configured') {
-        onTipDisclosure({ message: j.message, remaining: j.remaining ?? [] });
-        return;
-      }
-      // Any other response is an error path — surface a short disclosure.
-      onTipDisclosure({ message: 'Tipping is unavailable right now.', remaining: [] });
-    } catch {
-      onTipDisclosure({ message: 'Tipping is unavailable right now.', remaining: [] });
-    }
-  }
-
   return (
     <div className="pointer-events-auto flex flex-col items-center gap-5 text-white">
-      {/* Tip */}
+      {/* Sponsor — centre pop-up explaining how to sponsor the footer
+          product. Replaces the former Tip button (Stripe Connect still
+          gated). Icon: star-badge. */}
       <button
         type="button"
-        onClick={handleTip}
-        aria-label="Send a tip to the creator"
+        onClick={() => setSponsorInfoOpen(true)}
+        aria-label="Learn how to sponsor the product shown below"
+        aria-haspopup="dialog"
+        aria-expanded={sponsorInfoOpen}
         className="flex flex-col items-center gap-1 focus:outline-none focus:ring-2 focus:ring-white/60 rounded-full p-1"
       >
         <span className="flex h-11 w-11 items-center justify-center rounded-full bg-black/40 ring-1 ring-white/20 backdrop-blur">
-          <span aria-hidden className="text-lg font-semibold">£</span>
+          <svg viewBox="0 0 24 24" className="h-6 w-6 fill-white" aria-hidden>
+            <path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z" />
+          </svg>
         </span>
-        <span className="text-[11px] font-medium opacity-90">Tip</span>
+        <span className="text-[11px] font-medium opacity-90">Sponsor</span>
       </button>
+
+      {/* Follow — reusable, same backend consumed by the Sponsor pitch
+          dashboard. Rail variant: compact icon stack matching the other
+          icons in this column. Not gated by Stripe — follow is a free
+          action and the follow graph lives in the Live store only. */}
+      <FollowButton
+        creatorUserId={item.creator.userId}
+        initialFollowing={item.viewerState.following}
+        isClaimed={isClaimed}
+        variant="rail"
+        creatorLabel={item.creator.displayName}
+      />
 
       {/* Heart */}
       <button
@@ -189,6 +199,22 @@ export function RightRail({ item, isClaimed, onLiked, onCommentClick, onMoreClic
           </svg>
         </span>
       </button>
+
+      {/* Sponsor composer — single compact container with day-based
+          DurationStepper, live projected-unique-viewers + projected
+          cost, and an Add-product landscape picker over the existing
+          advertiser catalogue. Deep-links to
+          `/live/sponsorship/book/[creatorId]?days=N&advertiserId=X`
+          for the actual state-mutating booking flow. */}
+      <PitchDashboard
+        creatorUserId={item.creator.userId}
+        creatorDisplayName={item.creator.displayName}
+        creatorAvatarUrl={item.creator.profileImage ?? null}
+        initialFollowing={item.viewerState.following}
+        isClaimed={isClaimed}
+        open={sponsorInfoOpen}
+        onClose={() => setSponsorInfoOpen(false)}
+      />
     </div>
   );
 }

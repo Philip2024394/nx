@@ -123,7 +123,7 @@ test('notInterestedSchema requires either targetUserId or postId', () => {
 });
 
 test('feedTabSchema restricts to the three defined tabs', () => {
-  for (const tab of ['for_you', 'subscribing', 'matches'] as const) {
+  for (const tab of ['for_you', 'subscribing', 'creator_hire'] as const) {
     assert.doesNotThrow(() => feedTabSchema.parse(tab));
   }
   assert.throws(() => feedTabSchema.parse('trending'));

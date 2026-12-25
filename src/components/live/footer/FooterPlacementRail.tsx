@@ -8,10 +8,15 @@
  * of the Live chassis, NOT an advertisement component that only mounts
  * when a campaign exists).
  *
- * On mount it fetches `/api/live/footer/placements` which returns the
- * composed slot list (paid first, organic next, discovery sentinel if
- * both pools are empty). The rail re-fetches every 60 seconds so the
- * owner can observe expiries + rotations without a hard refresh.
+ * Owner-sealed 2026-12-23 page-binding: ONE product per feed page. The
+ * product stays fixed while the viewer is on that page and swaps only
+ * on swipe to the next page. The rail receives `pageKey` (the active
+ * post id) and `pageCreatorUserId` from the parent `FeedViewer` and
+ * re-fetches `/api/live/footer/placements` whenever those change, so
+ * each page shows a different product from a (preferably) different
+ * seller. The query string carries the current-page context so the
+ * server can honour the "different-product + different-category"
+ * exclusion when Batch E lands the full assignment pipeline.
  *
  * Height is fixed → feed overlays respect `h-[100dvh]` minus the rail's
  * `bottom: 0` presence. D6: footer is stable; feed adapts by placing
@@ -33,20 +38,37 @@ interface PlacementResponse {
   };
 }
 
+interface Props {
+  /** Stable id of the currently-active feed page (post id). The rail
+   *  re-fetches whenever this changes — one product per page. */
+  readonly pageKey: string | null;
+  /** The creator of the active page, forwarded to the placements API so
+   *  the server can bias away from the creator's own catalogue / the
+   *  same seller twice in a row when the Batch E assignment pipeline
+   *  arrives. */
+  readonly pageCreatorUserId: string | null;
+}
+
 const POLL_INTERVAL_MS = 60_000;
 
-export function FooterPlacementRail() {
+export function FooterPlacementRail({ pageKey, pageCreatorUserId }: Props) {
   const [slots, setSlots] = useState<readonly FooterSlot[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [fadeKey, setFadeKey] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
 
     async function pull(): Promise<void> {
       try {
-        const r = await fetch('/api/live/footer/placements', {
-          cache: 'no-store',
-        });
+        const params = new URLSearchParams();
+        if (pageKey) params.set('pageKey', pageKey);
+        if (pageCreatorUserId) params.set('pageCreatorUserId', pageCreatorUserId);
+        const qs = params.toString();
+        const r = await fetch(
+          `/api/live/footer/placements${qs ? `?${qs}` : ''}`,
+          { cache: 'no-store' },
+        );
         if (!r.ok) {
           // 403 (demo mode off) collapses the rail to the discovery state.
           if (cancelled) return;
@@ -57,6 +79,7 @@ export function FooterPlacementRail() {
         const body = (await r.json()) as PlacementResponse;
         if (cancelled) return;
         setSlots(body.slots ?? [{ kind: 'discovery' }]);
+        setFadeKey((k) => k + 1);
         setError(null);
       } catch (e) {
         if (cancelled) return;
@@ -73,7 +96,8 @@ export function FooterPlacementRail() {
       cancelled = true;
       clearInterval(timer);
     };
-  }, []);
+    // Re-run on page change: each feed page shows its own assigned product.
+  }, [pageKey, pageCreatorUserId]);
 
   if (!slots) {
     // Render a stable-size placeholder so the feed layout doesn't jump.
@@ -98,8 +122,10 @@ export function FooterPlacementRail() {
       aria-label="NEX Live footer — eligible Shop products and sponsors"
     >
       <div
-        className="flex gap-2 overflow-x-auto overflow-y-hidden snap-x snap-mandatory pb-1"
+        key={fadeKey}
+        className="flex gap-2 pb-1 animate-[fadeIn_200ms_ease-out]"
         role="list"
+        style={{ animation: 'nex-footer-fade 200ms ease-out' }}
       >
         {slots.map((slot, i) => {
           if (slot.kind === 'discovery') {
@@ -118,6 +144,12 @@ export function FooterPlacementRail() {
           );
         })}
       </div>
+      <style jsx global>{`
+        @keyframes nex-footer-fade {
+          from { opacity: 0; transform: translateY(2px); }
+          to   { opacity: 1; transform: translateY(0); }
+        }
+      `}</style>
       {error && (
         <div
           data-testid="footer-rail-error"

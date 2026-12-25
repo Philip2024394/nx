@@ -69,6 +69,14 @@ const nextConfig = {
           // Only same-origin API calls allowed. Service worker uses this
           // host origin; no third-party endpoints.
           "connect-src 'self'",
+          // Media: self + blob: (client-generated previews) + data: (small
+          // inline clips) + the Google Cloud public demo bucket used by the
+          // Live demo seed (Big Buck Bunny / Elephants Dream / Sintel).
+          // TODO(demo-hygiene): host demo videos locally under
+          // public/demo-seed/live/ and drop the external allowance — the
+          // owner-sealed "demo data must be isolated + unmistakable" rule
+          // (2026-12-23) wants no third-party demo dependencies.
+          "media-src 'self' blob: data: https://storage.googleapis.com",
           // No <frame>/<iframe> embedding into other sites — supersedes
           // the legacy X-Frame-Options: SAMEORIGIN header.
           "frame-ancestors 'self'",

@@ -14,24 +14,40 @@
  *
  * No tracker cookies; viewer identity comes from the existing session
  * cookie resolved server-side when the beacon lands.
+ *
+ * Design-token rendering (2026-12-24): the public page now consumes the
+ * theme's `design` tokens — font family, button radius, avatar shape,
+ * header alignment, spacing, button padding — so the design the owner
+ * saw in the editor preview is the design the public visitor sees. The
+ * editor preview and this component use the same two inputs (palette +
+ * design) so there is no editor/public divergence.
  */
 import { useEffect, useRef } from 'react';
 import Link from 'next/link';
 import type { LinkEntry, LinkPage } from '@/lib/link-page/types';
-import type { LinkPageThemeDefinition } from '@/lib/link-page/themes';
+import type { LinkPageThemeDefinition, LinkPageThemeDesign } from '@/lib/link-page/themes';
+import { DEFAULT_DESIGN } from '@/lib/link-page/themes';
 import { getLinkCategoryDefinition } from '@/lib/link-page/categories';
 import type { LinkCategoryId } from '@/lib/link-page/types';
+import { resolveBackground } from '@/lib/link-page/backgrounds/resolve';
 
 interface Props {
   slug: string;
   page: LinkPage;
   theme: LinkPageThemeDefinition;
   visibleLinks: readonly LinkEntry[];
+  /**
+   * Pre-resolved URL for a page whose background.kind='upload'. Null when
+   * the ref is unknown, the state is non-active, or the upload adapter
+   * is not yet provisioned — the renderer falls back to the palette.
+   */
+  uploadUrl?: string | null;
 }
 
 const beaconedPageviews = new Set<string>();
 
-export default function LinkPageView({ slug, page, theme, visibleLinks }: Props) {
+export default function LinkPageView({ slug, page, theme, visibleLinks, uploadUrl = null }: Props) {
+  const design = theme.design ?? DEFAULT_DESIGN;
   const didMount = useRef(false);
   useEffect(() => {
     if (didMount.current) return;
@@ -56,24 +72,35 @@ export default function LinkPageView({ slug, page, theme, visibleLinks }: Props)
     }).catch(() => { /* swallow */ });
   }
 
+  const headerAlignClass =
+    design.headerAlign === 'left'
+      ? 'items-start text-left'
+      : 'items-center text-center';
+
+  // Shared renderer: editor preview + public page use the same resolver.
+  const rendered = resolveBackground(page, {
+    uploadResolver: uploadUrl ? () => uploadUrl : undefined,
+  });
+  const bgClass = rendered.usedPaletteFallback ? theme.palette.background : '';
+
   return (
     <div
       data-testid="link-page-public"
       data-slug={slug}
-      className={`min-h-full w-full ${theme.palette.background} flex flex-col items-center`}
+      data-bg-fallback={rendered.usedPaletteFallback ? 'palette' : 'image'}
+      style={rendered.usedPaletteFallback ? undefined : rendered.style}
+      className={`relative min-h-full w-full ${bgClass} ${design.fontBody} flex flex-col items-center`}
     >
-      <div className="w-full max-w-md px-5 pt-10 pb-6 flex flex-col items-center">
-        {/*
-          Avatar ring is layered: an outer white halo (3px) sits inside
-          the theme's coloured ring so the avatar reads cleanly on any
-          background — from pure white 'minimal' to the near-black
-          'dark' and 'luxury' themes.
-        */}
-        <div className={`relative w-28 h-28 rounded-full ring-4 ${theme.palette.avatarRing} shadow-lg bg-white/5 overflow-hidden grid place-items-center`}>
+      {!rendered.usedPaletteFallback && rendered.scrimClass && (
+        <span
+          aria-hidden="true"
+          data-testid="link-page-public-scrim"
+          className={`pointer-events-none absolute inset-0 ${rendered.scrimClass}`}
+        />
+      )}
+      <div className={`relative w-full max-w-md px-5 ${design.headerPadTop} pb-6 flex flex-col ${headerAlignClass}`}>
+        <div className={`relative ${design.avatarSize} ${design.avatarShape} ring-4 ${theme.palette.avatarRing} shadow-lg bg-white/5 overflow-hidden grid place-items-center`}>
           {page.avatarOverride ? (
-            // We render as img (not next/image) because the avatar may be
-            // an off-site URL and this is a public-facing marketing page;
-            // keeping next/image out avoids a loader config dance.
             // eslint-disable-next-line @next/next/no-img-element
             <img
               src={page.avatarOverride}
@@ -84,36 +111,36 @@ export default function LinkPageView({ slug, page, theme, visibleLinks }: Props)
             />
           ) : (
             <span
-              className={`text-4xl font-black tracking-tight ${theme.palette.headerText}`}
+              className={`text-4xl font-black ${design.headerExtraClasses} ${theme.palette.headerText}`}
               aria-hidden="true"
             >
               {initials(page.displayName)}
             </span>
           )}
         </div>
-        <h2 className={`mt-5 text-2xl font-black tracking-tight text-center ${theme.palette.headerText}`}>
+        <h2 className={`mt-5 ${design.headerFontClasses} ${design.headerExtraClasses} ${design.fontHeader} ${theme.palette.headerText}`}>
           {page.displayName}
         </h2>
         {page.locationLabel && (
-          <p className={`mt-1 text-xs font-medium tracking-wide ${theme.palette.subtleText}`}>
+          <p className={`mt-1 ${design.locationFontClasses} ${theme.palette.subtleText}`}>
             {page.locationLabel}
           </p>
         )}
         {page.intro && (
-          <p className={`mt-3 text-center text-sm leading-relaxed max-w-xs ${theme.palette.subtleText}`}>
+          <p className={`mt-3 max-w-xs ${design.introFontClasses} ${theme.palette.subtleText}`}>
             {page.intro}
           </p>
         )}
       </div>
 
       <ul
-        className="w-full max-w-md px-5 pb-4 flex flex-col gap-3"
+        className={`relative w-full max-w-md px-5 pb-4 flex flex-col ${design.linkGap}`}
         role="list"
         aria-label="Links"
       >
         {visibleLinks.length === 0 && (
           <li>
-            <div className={`rounded-2xl border-2 border-dashed px-4 py-8 text-center ${theme.palette.subtleText} border-current/20`}>
+            <div className={`${design.buttonRadius} border-2 border-dashed px-4 py-8 text-center ${theme.palette.subtleText} border-current/20`}>
               <p className="text-sm font-semibold">Nothing here yet</p>
               <p className="mt-1 text-xs opacity-80">The owner hasn&apos;t added any links.</p>
             </div>
@@ -129,9 +156,9 @@ export default function LinkPageView({ slug, page, theme, visibleLinks }: Props)
               data-testid={`link-page-entry-${link.id}`}
               data-link-id={link.id}
               aria-label={`${link.title} — opens in a new tab`}
-              className={`group relative flex items-center gap-3 w-full px-4 py-3.5 rounded-2xl font-semibold text-sm transition-all duration-150 shadow-sm hover:shadow-md hover:-translate-y-0.5 active:translate-y-0 active:shadow-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-current ${buttonClass(theme, link.style)}`}
+              className={`group relative flex items-center gap-3 w-full ${design.buttonPadding} ${design.buttonRadius} ${design.buttonFontClasses} transition-all duration-150 ${design.buttonShadow} hover:-translate-y-0.5 active:translate-y-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-current ${buttonClass(theme, link.style ?? design.defaultButtonStyle)} ${rendered.buttonAdaptClass}`}
             >
-              <span className="flex-none grid place-items-center w-9 h-9 rounded-xl bg-current/10">
+              <span className={`flex-none grid place-items-center w-9 h-9 ${design.buttonRadius} bg-current/10`}>
                 <CategoryIcon category={link.category} />
               </span>
               <span className="flex-1 min-w-0 text-center truncate">{link.title}</span>
@@ -146,20 +173,20 @@ export default function LinkPageView({ slug, page, theme, visibleLinks }: Props)
       </ul>
 
       {page.description && (
-        <div className="w-full max-w-md px-5 pt-4">
-          <p className={`text-center text-xs leading-relaxed ${theme.palette.subtleText}`}>
+        <div className="relative w-full max-w-md px-5 pt-4">
+          <p className={`text-center ${design.introFontClasses} ${theme.palette.subtleText}`}>
             {page.description}
           </p>
         </div>
       )}
 
-      <footer className="w-full max-w-md px-5 pt-10 pb-8 flex flex-col items-center">
+      <footer className="relative w-full max-w-md px-5 pt-10 pb-8 flex flex-col items-center">
         <Link
           href="/"
           className={`text-[10px] font-bold uppercase tracking-[0.2em] ${theme.palette.subtleText} opacity-70 hover:opacity-100 transition-opacity`}
           data-testid="link-page-madewith"
         >
-          Made with NEX
+          Nexapp.id
         </Link>
       </footer>
     </div>
@@ -171,7 +198,7 @@ function initials(name: string): string {
   return parts.map((p) => p[0]?.toUpperCase() ?? '').join('') || 'N';
 }
 
-function buttonClass(theme: LinkPageThemeDefinition, style: LinkEntry['style']): string {
+function buttonClass(theme: LinkPageThemeDefinition, style: NonNullable<LinkEntry['style']> | LinkPageThemeDesign['defaultButtonStyle']): string {
   switch (style) {
     case 'outlined': return theme.palette.buttonOutlined;
     case 'soft':     return theme.palette.buttonSoft;

@@ -16,6 +16,7 @@ import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import type { FeedPostView } from '@/lib/live/types';
 import { RightRail } from './RightRail';
+import { CreatorPostExplorer } from './CreatorPostExplorer';
 
 interface Props {
   item: FeedPostView;
@@ -23,12 +24,15 @@ interface Props {
   isClaimed: boolean;
   onCommentClick: () => void;
   onMoreClick: () => void;
-  onTipDisclosure: (p: { message: string; remaining: string[] }) => void;
 }
 
-export function PostCard({ item, active, isClaimed, onCommentClick, onMoreClick, onTipDisclosure }: Props) {
+export function PostCard({ item, active, isClaimed, onCommentClick, onMoreClick }: Props) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [showCaption, setShowCaption] = useState(false);
+  // Creator Post Explorer — collapsed by default (owner-sealed
+  // 2026-12-24) so the feed stays visually clean. Expands inline
+  // beneath the creator identity line via an animated chevron.
+  const [explorerOpen, setExplorerOpen] = useState(false);
 
   useEffect(() => {
     const v = videoRef.current;
@@ -84,30 +88,68 @@ export function PostCard({ item, active, isClaimed, onCommentClick, onMoreClick,
       {/* Scrim for legibility */}
       <div className="pointer-events-none absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-black/70 via-black/30 to-transparent" />
 
-      {/* Bottom-left: identity + caption + music */}
-      <div className="absolute bottom-4 left-4 right-20 flex flex-col gap-2">
-        <Link
-          href={creatorHref}
-          prefetch={false}
-          className="group flex items-center gap-2 text-white hover:opacity-90"
-        >
-          {item.creator.profileImage ? (
-            /* eslint-disable-next-line @next/next/no-img-element */
-            <img
-              src={item.creator.profileImage}
-              alt=""
-              className="h-10 w-10 rounded-full border border-white/40 object-cover"
-            />
-          ) : (
-            <span className="flex h-10 w-10 items-center justify-center rounded-full border border-white/40 bg-black/40 text-sm font-semibold">
-              {item.creator.displayName.slice(0, 1).toUpperCase()}
-            </span>
-          )}
-          <div className="flex flex-col text-sm leading-tight">
-            <span className="font-semibold">{item.creator.displayName}</span>
-            {item.creator.tagline && <span className="text-xs text-white/80">{item.creator.tagline}</span>}
-          </div>
-        </Link>
+      {/* Bottom-left: identity + caption + music.
+          Owner-sealed 2026-12-23: creator avatar + displayName MUST remain
+          in the FOREGROUND above the footer product card. The footer rail
+          is pinned to the bottom ~88px, so identity sits at bottom-24
+          (~96px) to clear it with margin. z-20 keeps it above the footer
+          rail's z-10 stack. */}
+      <div className="absolute bottom-24 left-4 right-20 z-20 flex flex-col gap-2">
+        <div className="flex items-center gap-2">
+          <Link
+            href={creatorHref}
+            prefetch={false}
+            className="group flex items-center gap-2 text-white hover:opacity-90"
+          >
+            {item.creator.profileImage ? (
+              /* eslint-disable-next-line @next/next/no-img-element */
+              <img
+                src={item.creator.profileImage}
+                alt=""
+                className="h-10 w-10 rounded-full border border-white/40 object-cover"
+              />
+            ) : (
+              <span className="flex h-10 w-10 items-center justify-center rounded-full border border-white/40 bg-black/40 text-sm font-semibold">
+                {item.creator.displayName.slice(0, 1).toUpperCase()}
+              </span>
+            )}
+            <div className="flex flex-col text-sm leading-tight">
+              <span className="font-semibold">{item.creator.displayName}</span>
+              {item.creator.tagline && <span className="text-xs text-white/80">{item.creator.tagline}</span>}
+            </div>
+          </Link>
+          {/* Creator Post Explorer toggle — animated chevron. Collapsed
+              by default. Positioned immediately alongside the name so
+              the affordance is obvious without competing with the
+              right-rail actions. */}
+          <button
+            type="button"
+            onClick={() => setExplorerOpen((v) => !v)}
+            aria-expanded={explorerOpen}
+            aria-controls={`creator-explorer-${item.post.id}`}
+            aria-label={explorerOpen ? `Hide more posts from ${item.creator.displayName}` : `Show more posts from ${item.creator.displayName}`}
+            data-testid="creator-explorer-toggle"
+            data-state={explorerOpen ? 'expanded' : 'collapsed'}
+            className="flex h-7 w-7 items-center justify-center rounded-full bg-black/40 text-white ring-1 ring-white/20 backdrop-blur hover:bg-black/60 focus:outline-none focus:ring-2 focus:ring-white/70"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              className={`h-4 w-4 fill-current transition-transform duration-200 ${explorerOpen ? 'rotate-180' : ''}`}
+              aria-hidden
+            >
+              <path d="M12 8l-6 6h12l-6-6z" />
+            </svg>
+          </button>
+        </div>
+
+        {/* Expanded strip — slides in beneath the creator identity. */}
+        <div id={`creator-explorer-${item.post.id}`}>
+          <CreatorPostExplorer
+            creatorUserId={item.creator.userId}
+            excludePostId={item.post.id}
+            expanded={explorerOpen}
+          />
+        </div>
 
         {item.post.caption && item.post.kind !== 'text' && (
           <button
@@ -128,14 +170,15 @@ export function PostCard({ item, active, isClaimed, onCommentClick, onMoreClick,
         )}
       </div>
 
-      {/* Bottom-right: right-rail */}
-      <div className="absolute bottom-6 right-2 flex flex-col items-center">
+      {/* Bottom-right: right-rail. Raised above the footer rail (which
+          occupies the bottom ~88px) so action buttons stay reachable and
+          the creator identity never competes with the product card. */}
+      <div className="absolute bottom-24 right-2 z-20 flex flex-col items-center">
         <RightRail
           item={item}
           isClaimed={isClaimed}
           onCommentClick={onCommentClick}
           onMoreClick={onMoreClick}
-          onTipDisclosure={onTipDisclosure}
         />
       </div>
     </section>

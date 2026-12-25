@@ -33,6 +33,8 @@ import type {
   LinkPageEventKind,
   LinkPageStats,
 } from './types.ts';
+import type { LinkPageBackground } from './backgrounds/types.ts';
+import { DEFAULT_BACKGROUND } from './backgrounds/types.ts';
 import { DEFAULT_LINK_PAGE_THEME_ID, toStoredTheme } from './themes.ts';
 
 interface LinkPageStore {
@@ -275,6 +277,7 @@ export function getOrCreateLinkPage(input: CreateLinkPageInput): LinkPage {
     locationLabel: null,
     avatarOverride: null,
     theme: toStoredTheme(DEFAULT_LINK_PAGE_THEME_ID),
+    background: { ...DEFAULT_BACKGROUND },
     links: [],
     published: false,
     publishedAt: null,
@@ -296,6 +299,7 @@ export interface UpdateLinkPagePatch {
   locationLabel?: string | null;
   avatarOverride?: string | null;
   themeId?: string;
+  background?: LinkPageBackground;
 }
 
 /** Patch header/profile fields. Returns the updated page. */
@@ -312,6 +316,7 @@ export function updateLinkPage(
   if (patch.locationLabel !== undefined) page.locationLabel = patch.locationLabel;
   if (patch.avatarOverride !== undefined) page.avatarOverride = patch.avatarOverride;
   if (patch.themeId !== undefined) page.theme = toStoredTheme(patch.themeId);
+  if (patch.background !== undefined) page.background = patch.background;
   page.updatedAt = new Date().toISOString();
   persistSoon();
   return page;

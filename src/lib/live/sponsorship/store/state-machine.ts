@@ -19,9 +19,12 @@
 
 import {
   BAND_MONTHLY_RATE,
-  EARLY_BIRD_LOCK_DAYS,
   MAX_ACTIVE_SPONSORS_PER_CREATOR,
   MAX_SHOP_SHELF_SLOTS,
+  SPONSOR_CURRENT_RATE_CARD,
+  SPONSOR_DURATION_DEFAULT_DAYS,
+  SPONSOR_DURATION_MAX_DAYS,
+  SPONSOR_DURATION_MIN_DAYS,
   type SponsorshipBandId,
 } from '../config.ts';
 import { computeBand } from '../bands.ts';
@@ -34,6 +37,8 @@ import type {
   RenewalOffer,
   ShopShelfCampaign,
   SponsorshipCampaign,
+  SponsorshipDurationDays,
+  SponsorshipDurationMonths,
 } from '../types.ts';
 import type { SponsorshipStore } from './persistence.ts';
 import { newDemoId, stampDemo } from './demo-guard.ts';
@@ -174,6 +179,44 @@ export interface DraftEarlyBirdInput {
   readonly featuredProductId: string;
   readonly creatorId: string;
   readonly creatorMetrics: PerformanceMetrics;
+  /** Owner-sealed 2026-12-24 (revised): authoritative duration unit.
+   *  Any integer in [SPONSOR_DURATION_MIN_DAYS, SPONSOR_DURATION_MAX_DAYS].
+   *  Precedence: if present, overrides any legacy `durationMonths`. */
+  readonly durationDays?: SponsorshipDurationDays;
+  /** Legacy input — accepted for back-compat with pre-day-based callers.
+   *  Converted to days by `× DAYS_PER_MONTH`. New callers MUST use
+   *  `durationDays`. */
+  readonly durationMonths?: SponsorshipDurationMonths;
+}
+
+/** Days-per-month constant used for the LEGACY `durationMonths → days`
+ *  conversion. Flat 30 so lock expiry stays deterministic. */
+export const DAYS_PER_MONTH = 30;
+
+function resolveDurationDays(input: DraftEarlyBirdInput): number {
+  if (input.durationDays !== undefined) {
+    const d = Math.floor(input.durationDays);
+    if (!Number.isFinite(d)) return SPONSOR_DURATION_DEFAULT_DAYS;
+    if (d < SPONSOR_DURATION_MIN_DAYS) return SPONSOR_DURATION_MIN_DAYS;
+    if (d > SPONSOR_DURATION_MAX_DAYS) return SPONSOR_DURATION_MAX_DAYS;
+    return d;
+  }
+  if (input.durationMonths !== undefined) {
+    // Legacy path: 1/2/3 months → 30/60/90 days.
+    return input.durationMonths * DAYS_PER_MONTH;
+  }
+  return SPONSOR_DURATION_DEFAULT_DAYS;
+}
+
+function legacyMonthsFromDays(days: number): SponsorshipDurationMonths | undefined {
+  // Courtesy back-fill: if days is exactly 30/60/90, also record the
+  // legacy field so older readers that still look for durationMonths
+  // continue to work. Anything else (e.g. 45 days) has no legacy
+  // representation — leave durationMonths undefined.
+  if (days === 30) return 1;
+  if (days === 60) return 2;
+  if (days === 90) return 3;
+  return undefined;
 }
 
 export function createEarlyBirdDraft(
@@ -182,8 +225,10 @@ export function createEarlyBirdDraft(
   nowIso: string = new Date().toISOString(),
 ): EarlyBirdCreatorCampaign {
   const { band, monthlyRate } = computeBand(input.creatorMetrics);
+  const durationDays = resolveDurationDays(input);
+  const legacyMonths = legacyMonthsFromDays(durationDays);
   const lockExpiresAt = new Date(
-    new Date(nowIso).getTime() + EARLY_BIRD_LOCK_DAYS * 86_400_000,
+    new Date(nowIso).getTime() + durationDays * 86_400_000,
   ).toISOString();
 
   const record: EarlyBirdCreatorCampaign = stampDemo({
@@ -196,6 +241,9 @@ export function createEarlyBirdDraft(
     createdAt: nowIso,
     status: 'draft' as const,
     creatorBandAtConfirm: band,
+    durationDays,
+    lockedRateCardVersion: SPONSOR_CURRENT_RATE_CARD.version,
+    ...(legacyMonths !== undefined ? { durationMonths: legacyMonths } : {}),
     lock: {
       lockedAt: nowIso,
       lockExpiresAt,

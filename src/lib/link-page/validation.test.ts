@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  validateAvatarOverride,
   validateDescription,
   validateDisplayName,
   validateIntro,
@@ -83,4 +84,46 @@ test('validateLocationLabel accepts empty as null', () => {
   const r = validateLocationLabel('');
   assert.equal(r.ok, true);
   if (r.ok) assert.equal(r.value, null);
+});
+
+test('validateAvatarOverride clears on empty / null / undefined', () => {
+  for (const v of [null, undefined, '', '   ']) {
+    const r = validateAvatarOverride(v);
+    assert.equal(r.ok, true, `expected clear for ${JSON.stringify(v)}`);
+    if (r.ok) assert.equal(r.value, null);
+  }
+});
+
+test('validateAvatarOverride accepts https url', () => {
+  const r = validateAvatarOverride('https://cdn.example.com/avatar.png');
+  assert.equal(r.ok, true);
+});
+
+test('validateAvatarOverride rejects non-http(s) scheme', () => {
+  const r = validateAvatarOverride('javascript:alert(1)');
+  assert.equal(r.ok, false);
+});
+
+test('validateAvatarOverride accepts well-formed png data URL', () => {
+  const r = validateAvatarOverride('data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAA');
+  assert.equal(r.ok, true);
+});
+
+test('validateAvatarOverride accepts jpeg + webp data URLs', () => {
+  assert.equal(validateAvatarOverride('data:image/jpeg;base64,/9j/4AAQSkZJRg==').ok, true);
+  assert.equal(validateAvatarOverride('data:image/jpg;base64,/9j/4AAQSkZJRg==').ok, true);
+  assert.equal(validateAvatarOverride('data:image/webp;base64,UklGRh4AAABXRUJQVlA4IA==').ok, true);
+});
+
+test('validateAvatarOverride rejects unsupported data URL mime', () => {
+  const r = validateAvatarOverride('data:image/gif;base64,R0lGODlhAQABAAAAACw=');
+  assert.equal(r.ok, false);
+  if (!r.ok) assert.equal(r.reason, 'avatar_dataurl_invalid');
+});
+
+test('validateAvatarOverride rejects data URL above cap', () => {
+  const huge = 'data:image/png;base64,' + 'A'.repeat(260_000);
+  const r = validateAvatarOverride(huge);
+  assert.equal(r.ok, false);
+  if (!r.ok) assert.equal(r.reason, 'avatar_too_large');
 });

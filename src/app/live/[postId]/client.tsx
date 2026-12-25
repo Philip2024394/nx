@@ -2,14 +2,23 @@
 
 /**
  * Deep-link client — wraps a single PostCard with the same comment /
- * more / tip-disclosure UX as the feed. Separate from FeedViewer so we
- * don't fetch a page of posts just to show one.
+ * more UX as the feed. Separate from FeedViewer so we don't fetch a page
+ * of posts just to show one. The right-rail's former Tip button is now
+ * a Sponsor button owned by RightRail itself (owner-sealed 2026-12-23),
+ * so no tip-disclosure plumbing is required here.
+ *
+ * Owner-sealed 2026-12-24: the deep-link page is a Live feed page and
+ * therefore MUST mount the FooterPlacementRail — the 2026-12-23 page-
+ * binding rule requires one product footer on every feed page. The rail
+ * is passed the current post id as `pageKey` so the footer resolves the
+ * same way it would in the main feed.
  */
 import { useState } from 'react';
 import type { FeedPostView } from '@/lib/live/types';
 import { PostCard } from '@/components/live/PostCard';
 import { CommentsDrawer } from '@/components/live/CommentsDrawer';
 import { MoreMenu } from '@/components/live/MoreMenu';
+import { FooterPlacementRail } from '@/components/live/footer/FooterPlacementRail';
 
 interface Props {
   initial: FeedPostView;
@@ -21,7 +30,6 @@ export function DeepLinkClient({ initial, isClaimed, viewerUserId }: Props) {
   const [item, setItem] = useState(initial);
   const [commentsOpen, setCommentsOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
-  const [tipNotice, setTipNotice] = useState<{ message: string; remaining: string[] } | null>(null);
 
   function patch(p: Partial<FeedPostView['viewerState']>) {
     setItem((prev) => ({ ...prev, viewerState: { ...prev.viewerState, ...p } }));
@@ -35,7 +43,11 @@ export function DeepLinkClient({ initial, isClaimed, viewerUserId }: Props) {
         isClaimed={isClaimed}
         onCommentClick={() => setCommentsOpen(true)}
         onMoreClick={() => setMoreOpen(true)}
-        onTipDisclosure={setTipNotice}
+      />
+
+      <FooterPlacementRail
+        pageKey={item.post.id}
+        pageCreatorUserId={item.creator.userId}
       />
 
       {commentsOpen && (
@@ -60,18 +72,6 @@ export function DeepLinkClient({ initial, isClaimed, viewerUserId }: Props) {
         />
       )}
 
-      {tipNotice && (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center sm:justify-center" role="dialog">
-          <button type="button" aria-label="Dismiss" onClick={() => setTipNotice(null)} className="absolute inset-0 bg-black/50" />
-          <div className="relative z-10 w-full rounded-t-2xl bg-white p-5 text-gray-900 shadow-2xl sm:max-w-md sm:rounded-2xl">
-            <h3 className="text-base font-semibold">Tipping isn&apos;t available yet</h3>
-            <p className="mt-2 text-sm text-gray-700">{tipNotice.message}</p>
-            <div className="mt-4 flex justify-end">
-              <button type="button" onClick={() => setTipNotice(null)} className="rounded-full bg-gray-900 px-4 py-2 text-sm font-semibold text-white">Got it</button>
-            </div>
-          </div>
-        </div>
-      )}
     </>
   );
 }

@@ -1,12 +1,14 @@
 /**
- * GET /api/live/feed?tab=for_you|subscribing|matches&limit=&before=
+ * GET /api/live/feed?tab=for_you|subscribing|creator_hire&limit=&before=
  *
  * Returns one page of FeedPostView rows for the requested tab.
- * - for_you     — public discovery feed, excludes blocked + not-interested.
- * - subscribing — posts from creators the viewer follows.
- * - matches     — only enabled when a matching system backs it. Until then
- *                 returns `{ ok: true, items: [], supported: false }` per
- *                 the owner directive (do NOT fake Matches).
+ * - for_you      — public discovery feed, excludes blocked + not-interested.
+ * - subscribing  — posts from creators the viewer follows.
+ * - creator_hire — only enabled when NEX Hire backs it. Until then
+ *                  returns `{ ok: true, items: [], supported: false }` per
+ *                  the owner directive 2026-12-23 (header swap replaces
+ *                  Matches with Creator Hire; the "do NOT fake Matches"
+ *                  rule carries over — do NOT fake Creator Hire either).
  *
  * Viewer identity is server-resolved from the session cookie; `viewerState`
  * is empty for guests. Discovery is open to guests (Principle #1 — public
@@ -49,9 +51,10 @@ export async function GET(req: Request) {
     if (!viewerId) return NextResponse.json({ error: 'not_authenticated' }, { status: 401 });
     posts = await listSubscribingFeed(viewerId, { limit, before });
   } else {
-    // 'matches' — owner directive: do NOT fake Matches until a matching
-    // system exists. Return empty + supported=false so the UI can show
-    // the right state.
+    // 'creator_hire' — owner directive 2026-12-23: do NOT fake Creator
+    // Hire until a real NEX Hire backend exists (rule inherited from the
+    // "do NOT fake Matches" seal). Return empty + supported=false so the
+    // UI can dim the tab.
     supported = false;
   }
 

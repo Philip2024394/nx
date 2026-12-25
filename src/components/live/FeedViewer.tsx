@@ -7,7 +7,10 @@
  *   - Full-height items; smooth swipe up/down (CSS scroll-snap).
  *   - Only one item is the "active" one (plays video, fires view ping).
  *   - Loading more pages via infinite scroll when within 2 items of end.
- *   - Tab switcher for For You / Subscribing / Matches sits above the feed.
+ *   - Tab switcher for For You / Subscribing / Creator Hire sits above the
+ *     feed (owner-sealed 2026-12-23: Creator Hire replaces the prior
+ *     Matches tab; same "do NOT fake" rule applies — dim until the Hire
+ *     backend is real).
  *
  * Principle #3: feed quality over gesture. We rely on native scroll-snap
  * so touch, trackpad and keyboard all behave correctly without custom
@@ -20,6 +23,7 @@ import { PostCard } from './PostCard';
 import { CommentsDrawer } from './CommentsDrawer';
 import { MoreMenu } from './MoreMenu';
 import { FooterPlacementRail } from './footer/FooterPlacementRail';
+import { SponsorConfirmedBanner } from './sponsorship/SponsorConfirmedBanner';
 
 interface Props {
   initialTab?: FeedTab;
@@ -30,15 +34,13 @@ interface Props {
 export function FeedViewer({ initialTab = 'for_you', isClaimed, viewerUserId }: Props) {
   const [tab, setTab] = useState<FeedTab>(initialTab);
   const [items, setItems] = useState<FeedPostView[]>([]);
-  const [matchesSupported, setMatchesSupported] = useState(true);
+  const [creatorHireSupported, setCreatorHireSupported] = useState(true);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [end, setEnd] = useState(false);
   const [activeIdx, setActiveIdx] = useState(0);
   const [commentsFor, setCommentsFor] = useState<string | null>(null);
   const [moreFor, setMoreFor] = useState<string | null>(null);
-  const [tipNotice, setTipNotice] = useState<{ message: string; remaining: string[] } | null>(null);
-
   const scrollerRef = useRef<HTMLDivElement | null>(null);
   const viewedSetRef = useRef<Set<string>>(new Set());
 
@@ -50,7 +52,7 @@ export function FeedViewer({ initialTab = 'for_you', isClaimed, viewerUserId }: 
       const r = await fetch(`/api/live/feed?${params.toString()}`);
       const j = await r.json();
       if (!r.ok || !j.ok) throw new Error(j.error ?? 'feed_failed');
-      setMatchesSupported(j.supported !== false || targetTab !== 'matches');
+      setCreatorHireSupported(j.supported !== false || targetTab !== 'creator_hire');
       setItems((prev) => before ? [...prev, ...j.items] : j.items);
       if ((j.items as FeedPostView[]).length < 10) setEnd(true);
     } catch (e) {
@@ -118,20 +120,26 @@ export function FeedViewer({ initialTab = 'for_you', isClaimed, viewerUserId }: 
   return (
     <div className="fixed inset-0 bg-black text-white">
       <header className="absolute top-0 left-0 right-0 z-20 bg-gradient-to-b from-black/60 to-transparent">
-        <FeedTabs active={tab} onChange={setTab} matchesSupported={matchesSupported} />
+        <FeedTabs active={tab} onChange={setTab} creatorHireSupported={creatorHireSupported} />
       </header>
+
+      {/* Sponsor DEMO confirmation banner — renders only when the page
+          is loaded with the `?sponsorConfirmed=…` query the BookingFlow
+          writes on the compound-confirmed branch. Dismissible; scoped
+          to this feed screen only; renders no fabricated metrics. */}
+      <SponsorConfirmedBanner />
 
       <div
         ref={scrollerRef}
-        className="h-[100dvh] w-full snap-y snap-mandatory overflow-y-scroll overscroll-y-contain"
+        className="h-[100dvh] w-full snap-y snap-mandatory overflow-y-scroll overscroll-y-contain [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"
         aria-roledescription="carousel"
         aria-label={`NEX Live ${tab.replace('_', ' ')} feed`}
       >
-        {tab === 'matches' && !matchesSupported ? (
+        {tab === 'creator_hire' && !creatorHireSupported ? (
           <div className="flex h-full flex-col items-center justify-center gap-3 px-6 text-center">
-            <h2 className="text-xl font-semibold">Matches coming later</h2>
+            <h2 className="text-xl font-semibold">Creator Hire coming later</h2>
             <p className="max-w-sm text-sm text-white/70">
-              This tab lights up when a working matching system is in place. We won&apos;t fake it.
+              This tab lights up when NEX Hire is live. We won&apos;t fake it.
             </p>
           </div>
         ) : (
@@ -143,7 +151,6 @@ export function FeedViewer({ initialTab = 'for_you', isClaimed, viewerUserId }: 
                 isClaimed={isClaimed}
                 onCommentClick={() => setCommentsFor(it.post.id)}
                 onMoreClick={() => setMoreFor(it.post.id)}
-                onTipDisclosure={setTipNotice}
               />
             </div>
           ))
@@ -154,7 +161,7 @@ export function FeedViewer({ initialTab = 'for_you', isClaimed, viewerUserId }: 
         {end && items.length > 0 && (
           <div className="flex h-32 items-center justify-center text-sm text-white/60">You&apos;re all caught up.</div>
         )}
-        {!loading && items.length === 0 && tab !== 'matches' && (
+        {!loading && items.length === 0 && tab !== 'creator_hire' && (
           <div className="flex h-full flex-col items-center justify-center gap-2 px-6 text-center">
             <h2 className="text-xl font-semibold">Nothing to show yet</h2>
             <p className="max-w-sm text-sm text-white/70">
@@ -204,30 +211,17 @@ export function FeedViewer({ initialTab = 'for_you', isClaimed, viewerUserId }: 
         );
       })()}
 
-      {/* Permanent footer rail — paid + organic + discovery (Batch D). */}
-      <FooterPlacementRail />
-
-      {/* Tipping disclosure */}
-      {tipNotice && (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center sm:justify-center" role="dialog" aria-label="Tipping not configured">
-          <button type="button" aria-label="Dismiss" onClick={() => setTipNotice(null)} className="absolute inset-0 bg-black/50" />
-          <div className="relative z-10 w-full rounded-t-2xl bg-white p-5 text-gray-900 shadow-2xl sm:max-w-md sm:rounded-2xl">
-            <h3 className="text-base font-semibold">Tipping isn&apos;t available yet</h3>
-            <p className="mt-2 text-sm text-gray-700">{tipNotice.message}</p>
-            {tipNotice.remaining.length > 0 && (
-              <details className="mt-3">
-                <summary className="cursor-pointer text-xs font-semibold text-gray-500">What&apos;s needed</summary>
-                <ul className="mt-2 list-disc pl-5 text-xs text-gray-600">
-                  {tipNotice.remaining.map((r) => <li key={r}>{r}</li>)}
-                </ul>
-              </details>
-            )}
-            <div className="mt-4 flex justify-end">
-              <button type="button" onClick={() => setTipNotice(null)} className="rounded-full bg-gray-900 px-4 py-2 text-sm font-semibold text-white">Got it</button>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* Permanent footer rail — bound to the currently-active page per
+          owner-sealed 2026-12-23: ONE product per feed page, stays fixed
+          while the viewer is on that page, swaps only on swipe to the
+          next page. Passing activeIdx + the active post's creator makes
+          the rail re-assign on page change. Full page-binding wiring
+          (category-exclusion, fair-exposure recency, impression schema =
+          per-page-view) is the Batch E scope; this wires the signal. */}
+      <FooterPlacementRail
+        pageKey={items[activeIdx]?.post.id ?? null}
+        pageCreatorUserId={items[activeIdx]?.creator.userId ?? null}
+      />
     </div>
   );
 }

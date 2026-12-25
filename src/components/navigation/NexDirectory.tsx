@@ -38,7 +38,8 @@ export default function NexDirectory({ has, onOpenCategory, title = 'NEX directo
   const categories = visibleCategoriesFor(has);
   return (
     <div
-      className="px-3 py-3"
+      className="px-3 py-3 bg-cover bg-center bg-no-repeat"
+      style={{ backgroundImage: "url('/nex-directory-bg.png')" }}
       data-testid="nex-directory"
       aria-label={title}
     >

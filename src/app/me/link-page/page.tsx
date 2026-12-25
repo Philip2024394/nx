@@ -12,14 +12,21 @@
  * the raw record to the client editor. Everything mutating happens
  * through the API routes.
  *
- * Mobile-first: wrapped in PhoneFrame on desktop per the NX rule
- * (every NX screen renders inside the iPhone chassis on desktop).
+ * Layout: owner-directed 2026-12-24. On desktop the editor renders its
+ * own hero band (iPhone preview on the left, action buttons on the
+ * right) and lays the remaining edit sections below. The page shell no
+ * longer wraps the whole editor in PhoneFrame — the editor owns the
+ * chassis placement so the preview can live beside the controls.
  */
 import { getOrCreateVisitor } from '@/lib/session/session';
 import { ensureLoaded, getOrCreateLinkPage } from '@/lib/link-page/store';
 import { linkPageTierForOwner } from '@/lib/link-page/entitlement';
-import PhoneFrame from '@/components/PhoneFrame';
 import LinkPageEditor from '@/components/link-page/LinkPageEditor';
+import {
+  isBackgroundLibraryEnabled,
+  isBackgroundOwnerPreviewEnabled,
+} from '@/lib/link-page/backgrounds/flag';
+import { ownerPreviewCatalogue, publicCatalogue } from '@/lib/link-page/backgrounds/catalogue';
 
 export const dynamic = 'force-dynamic';
 
@@ -32,17 +39,26 @@ export default async function LinkPageEditorPage() {
   });
   const tier = linkPageTierForOwner(me.id);
   const isGuest = me.state !== 'claimed';
+
+  // Pending-licence rows are only visible to the OWNER'S editor when both
+  // the background feature AND the owner-preview env flag are enabled.
+  // The public Link Page always uses publicCatalogue() — it is NEVER reached
+  // from this server component's props.
+  const bgEnabled = isBackgroundLibraryEnabled();
+  const previewEnabled = bgEnabled && isBackgroundOwnerPreviewEnabled();
+  const editorCatalogue = previewEnabled ? ownerPreviewCatalogue() : publicCatalogue();
+
   return (
     <main>
       <h1 className="sr-only">Edit your NEX Link Page</h1>
-      <PhoneFrame ariaLabel="Edit your NEX Link Page">
-        <LinkPageEditor
-          initialPage={page}
-          ownerSlug={me.slug ?? null}
-          ownerTier={tier}
-          isGuest={isGuest}
-        />
-      </PhoneFrame>
+      <LinkPageEditor
+        initialPage={page}
+        ownerSlug={me.slug ?? null}
+        ownerTier={tier}
+        isGuest={isGuest}
+        backgroundCatalogue={editorCatalogue}
+        backgroundPreviewActive={previewEnabled}
+      />
     </main>
   );
 }

@@ -51,9 +51,63 @@ export const FREE_DISCOVERY_DAYS = 7;
 // Commitment + inventory rules.
 // ---------------------------------------------------------------------------
 
-/** Early Bird commitment duration — single 90-day locked commitment. */
+/** Early Bird commitment duration — single 90-day locked commitment.
+ *  Legacy constants: retained for back-compat with records written before
+ *  the 2026-12-24 day-based sponsor-duration seal. The active UI no
+ *  longer offers month packages; new bookings use `durationDays` and
+ *  the SPONSOR_DURATION_* range below. */
 export const EARLY_BIRD_LOCK_MONTHS = 3;
 export const EARLY_BIRD_LOCK_DAYS = 90;
+
+/**
+ * Day-based sponsor-duration range (owner-sealed 2026-12-24).
+ *
+ * The pitch dashboard renders a +/- stepper bounded by these values.
+ * The booking path accepts any integer in `[MIN, MAX]` inclusive. The
+ * legacy 90-day lock remains valid — it is simply `durationDays = 90`
+ * now, no longer gated behind a month package.
+ */
+export const SPONSOR_DURATION_MIN_DAYS = 1;
+export const SPONSOR_DURATION_MAX_DAYS = 365;
+export const SPONSOR_DURATION_DEFAULT_DAYS = 30;
+
+/**
+ * Sponsor pricing rate card (owner-sealed 2026-12-24).
+ *
+ * Projected cost for `N` verified unique viewers over the booked window:
+ *
+ *   cost = baseUsd + blockUsd × (ceil(N / blockSize) - 1)
+ *
+ * Minimum charge `minUsd` applies when `N < blockSize`. The marginal
+ * price per additional block never drops below `floorPerBlockUsd`.
+ *
+ * The rate card is VERSIONED: the version string is recorded onto every
+ * confirmed campaign so a future rate change does not retroactively
+ * re-price locked bookings. The pitch dashboard labels the number as
+ * "Projected unique viewers" because the underlying aggregator counts
+ * daily unique viewers per creator (`DailyViewPoint.uniqueViews`), not
+ * verified interactions. Callers MUST NOT re-label this estimate as
+ * "interactions" unless the signal set is extended to match.
+ */
+export interface SponsorRateCard {
+  readonly version: string;
+  readonly baseUsd: number;
+  readonly blockUsd: number;
+  readonly blockSize: number;
+  readonly minUsd: number;
+  readonly floorPerBlockUsd: number;
+}
+
+export const SPONSOR_RATE_CARD_V1: SponsorRateCard = {
+  version: 'v1-2026-12-24',
+  baseUsd: 10,
+  blockUsd: 5,
+  blockSize: 100,
+  minUsd: 10,
+  floorPerBlockUsd: 5,
+};
+
+export const SPONSOR_CURRENT_RATE_CARD: SponsorRateCard = SPONSOR_RATE_CARD_V1;
 
 /** Maximum concurrent sponsors per post (research-mandate seal). */
 export const MAX_SPONSORS_PER_POST = 3;

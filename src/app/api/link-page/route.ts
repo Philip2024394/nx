@@ -32,11 +32,16 @@ import {
   updateLinkPage,
 } from '@/lib/link-page/store';
 import {
+  validateAvatarOverride,
+  validateBackgroundChoice,
   validateDescription,
   validateDisplayName,
   validateIntro,
   validateLocationLabel,
 } from '@/lib/link-page/validation';
+import { isBackgroundLibraryEnabled } from '@/lib/link-page/backgrounds/flag';
+import { markReplaced } from '@/lib/link-page/backgrounds/uploads/lifecycle';
+import { getDefaultUploadLedger } from '@/lib/link-page/backgrounds/uploads/ledger';
 import { getThemeDefinition, isThemeAllowed } from '@/lib/link-page/themes';
 import { linkPageTierForOwner } from '@/lib/link-page/entitlement';
 import { getSession } from '@/lib/data/store';
@@ -115,6 +120,19 @@ export async function PATCH(req: Request) {
     if (!r.ok) return NextResponse.json({ error: r.reason }, { status: 400 });
     patch.locationLabel = r.value;
   }
+  if ('avatarOverride' in body) {
+    const r = validateAvatarOverride(body.avatarOverride);
+    if (!r.ok) return NextResponse.json({ error: r.reason }, { status: 400 });
+    patch.avatarOverride = r.value;
+  }
+  if ('background' in body) {
+    if (!isBackgroundLibraryEnabled()) {
+      return NextResponse.json({ error: 'background_feature_disabled' }, { status: 403 });
+    }
+    const r = validateBackgroundChoice(body.background);
+    if (!r.ok) return NextResponse.json({ error: r.reason }, { status: 400 });
+    patch.background = r.value;
+  }
   if ('themeId' in body) {
     if (typeof body.themeId !== 'string') {
       return NextResponse.json({ error: 'theme_invalid' }, { status: 400 });
@@ -148,6 +166,21 @@ export async function PATCH(req: Request) {
       { error: 'stale_write', currentSeq: seqResult.current, page: echo },
       { status: 409 },
     );
+  }
+
+  // Upload lifecycle: if the previous background was an upload and the
+  // owner is swapping to a different ref (or removing it), flip the
+  // previous ledger row to 'replaced' so no orphan accumulates.
+  if (patch.background !== undefined) {
+    const prev = getLinkPageByOwner(me.id);
+    const prevBg = prev?.background;
+    const nextBg = patch.background;
+    if (
+      prevBg?.kind === 'upload' && prevBg.ref &&
+      (nextBg.kind !== 'upload' || nextBg.ref !== prevBg.ref)
+    ) {
+      markReplaced(me.id, prevBg.ref, getDefaultUploadLedger());
+    }
   }
 
   const updated = updateLinkPage(me.id, patch);

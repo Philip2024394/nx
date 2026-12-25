@@ -20,6 +20,11 @@ import { availabilityForCreator } from '@/lib/live/sponsorship/demo/availability
 import { listDemoAdvertisers } from '@/lib/live/sponsorship/demo/catalog';
 import { ensureDemoSeed } from '@/lib/live/sponsorship/store/demo-bootstrap';
 import { BookingFlow } from '@/components/live/sponsorship/BookingFlow';
+import {
+  SPONSOR_DURATION_DEFAULT_DAYS,
+  SPONSOR_DURATION_MAX_DAYS,
+  SPONSOR_DURATION_MIN_DAYS,
+} from '@/lib/live/sponsorship/config';
 
 export const dynamic = 'force-dynamic';
 
@@ -29,12 +34,50 @@ export const metadata: Metadata = {
 
 interface Props {
   readonly params: Promise<{ creatorId: string }>;
+  readonly searchParams: Promise<Record<string, string | string[] | undefined>>;
+}
+
+/**
+ * Parse `?days=N` from the deep-link URL. Any value outside
+ * `[SPONSOR_DURATION_MIN_DAYS, SPONSOR_DURATION_MAX_DAYS]` or that fails
+ * integer parsing silently clamps / falls back to the default — this
+ * mirrors the state-machine's `resolveDurationDays` resolver so the
+ * UI and the server never disagree on the duration that will actually
+ * be written.
+ */
+function parseDaysSearchParam(raw: string | string[] | undefined): number {
+  const value = Array.isArray(raw) ? raw[0] : raw;
+  if (value === undefined) return SPONSOR_DURATION_DEFAULT_DAYS;
+  const n = Number.parseInt(value, 10);
+  if (!Number.isFinite(n)) return SPONSOR_DURATION_DEFAULT_DAYS;
+  if (n < SPONSOR_DURATION_MIN_DAYS) return SPONSOR_DURATION_MIN_DAYS;
+  if (n > SPONSOR_DURATION_MAX_DAYS) return SPONSOR_DURATION_MAX_DAYS;
+  return n;
+}
+
+/**
+ * Parse `?advertiserId=X` from the deep-link URL. Returns a string only
+ * if it matches one of the catalogue advertiser ids — this means the
+ * composer's selection cannot "silently fall back" to a different
+ * advertiser-product pairing on the booking page. If the id is missing,
+ * invalid or unknown, we return null and the booking page falls back to
+ * the existing `<select>` behaviour (first catalogue entry).
+ */
+function parseAdvertiserIdSearchParam(
+  raw: string | string[] | undefined,
+  known: readonly { id: string }[],
+): string | null {
+  const value = Array.isArray(raw) ? raw[0] : raw;
+  if (!value) return null;
+  return known.some((a) => a.id === value) ? value : null;
 }
 
 export default async function BookCreatorSponsorshipPage(
   props: Props,
 ) {
   const { creatorId } = await props.params;
+  const sp = await props.searchParams;
+  const durationDays = parseDaysSearchParam(sp.days);
 
   if (!isDemoEnabled()) {
     return (
@@ -51,6 +94,10 @@ export default async function BookCreatorSponsorshipPage(
   const availability = await availabilityForCreator(creatorId);
   if (!availability) notFound();
   const advertisers = await listDemoAdvertisers();
+  const preselectedAdvertiserId = parseAdvertiserIdSearchParam(
+    sp.advertiserId,
+    advertisers,
+  );
 
   return (
     <SponsorshipPageShell
@@ -106,6 +153,8 @@ export default async function BookCreatorSponsorshipPage(
         creatorId={creatorId}
         initialAvailability={availability}
         advertisers={advertisers}
+        durationDays={durationDays}
+        preselectedAdvertiserId={preselectedAdvertiserId}
       />
     </SponsorshipPageShell>
   );

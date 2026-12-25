@@ -37,6 +37,7 @@ import path from 'node:path';
 
 import type {
   SponsorshipCampaign,
+  EarlyBirdCreatorCampaign,
   DemoAdvertiserBusiness,
   DemoFeaturedProduct,
   RenewalOffer,
@@ -108,6 +109,55 @@ function emitStartupBannerOnce(): void {
 let mem: SponsorshipStore | null = null;
 let loadPromise: Promise<SponsorshipStore> | null = null;
 
+/**
+ * Legacy-record migrator — runs on load.
+ *
+ * Owner-sealed 2026-12-24 (two-phase):
+ *
+ *   (phase A, retained) `durationMonths` is additive. Any existing
+ *   `early_bird_creator` record that pre-dates this field reads back
+ *   with `durationMonths: 3`, preserving the original 90-day Early
+ *   Bird behaviour.
+ *
+ *   (phase B, new) `durationDays` is now the authoritative duration
+ *   unit. Records without it get it derived from `durationMonths × 30`.
+ *   `lockedRateCardVersion` is back-filled to the current rate-card
+ *   version on legacy records so downstream readers never see an
+ *   undefined version.
+ *
+ * The migration is pure (no mutation of the input record).
+ */
+function migrateCampaignOnLoad(record: SponsorshipCampaign): SponsorshipCampaign {
+  if (record.kind !== 'early_bird_creator') return record;
+  // Narrow to a loosely-typed shape since the on-disk record may
+  // pre-date either field.
+  const loose = record as EarlyBirdCreatorCampaign & {
+    durationMonths?: unknown;
+    durationDays?: unknown;
+    lockedRateCardVersion?: unknown;
+  };
+  const monthsPresent = typeof loose.durationMonths === 'number';
+  const daysPresent = typeof loose.durationDays === 'number';
+  const versionPresent = typeof loose.lockedRateCardVersion === 'string';
+  if (monthsPresent && daysPresent && versionPresent) return record;
+
+  const monthsForBackfill = monthsPresent
+    ? (loose.durationMonths as 1 | 2 | 3)
+    : 3;
+  const daysForBackfill = daysPresent
+    ? (loose.durationDays as number)
+    : monthsForBackfill * 30;
+
+  return {
+    ...record,
+    durationMonths: monthsForBackfill,
+    durationDays: daysForBackfill,
+    lockedRateCardVersion: versionPresent
+      ? (loose.lockedRateCardVersion as string)
+      : 'legacy-pre-2026-12-24',
+  };
+}
+
 async function load(): Promise<SponsorshipStore> {
   emitStartupBannerOnce();
   if (mem) return mem;
@@ -116,14 +166,19 @@ async function load(): Promise<SponsorshipStore> {
     try {
       const raw = await fs.readFile(resolveSponsorshipDataFile(), 'utf8');
       const parsed = JSON.parse(raw) as Partial<SponsorshipStore>;
+      const rawCampaigns = (parsed.campaigns ?? {}) as Record<
+        string,
+        SponsorshipCampaign
+      >;
+      const campaigns: Record<string, SponsorshipCampaign> = {};
+      for (const [id, record] of Object.entries(rawCampaigns)) {
+        campaigns[id] = migrateCampaignOnLoad(record);
+      }
       mem = {
         schemaVersion: 1,
         advertisers: parsed.advertisers ?? {},
         featuredProducts: parsed.featuredProducts ?? {},
-        campaigns: (parsed.campaigns ?? {}) as Record<
-          string,
-          SponsorshipCampaign
-        >,
+        campaigns,
         renewalOffers: parsed.renewalOffers ?? {},
       };
     } catch {
@@ -189,6 +244,21 @@ export async function readSnapshot(): Promise<SponsorshipStore> {
 
 export function __resetInMemoryForTests(): void {
   mem = emptyStore();
+  loadPromise = null;
+  writeChain = Promise.resolve();
+  bannerEmitted = false;
+}
+
+/**
+ * Test-only: drop the in-memory cache entirely so the next `load()`
+ * re-reads from the sidecar file on disk. Distinct from
+ * `__resetInMemoryForTests` (which seeds an empty store); this one is
+ * used by the legacy-persistence back-compat test which has to prove
+ * the migrator runs on records that originate from disk, not from the
+ * state machine.
+ */
+export function __invalidateForFileReloadInTests(): void {
+  mem = null;
   loadPromise = null;
   writeChain = Promise.resolve();
   bannerEmitted = false;

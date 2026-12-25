@@ -15,14 +15,26 @@
  *  belongs to the PLACEMENT CYCLE, not to each view. Views do not reset it. */
 export const ORGANIC_WINDOW_DAYS = 7;
 
-/** Maximum footer slots — matches the owner-sealed 2026-12-22 shelf cap. */
-export const FOOTER_MAX_SLOTS = 6;
+/**
+ * Maximum footer slots.
+ *
+ * Owner-sealed 2026-12-23 (supersedes the 2026-12-22 6-card shelf): the
+ * footer shows ONE product at a time (shop-window pattern, not ad-feed).
+ * No horizontal scroll bar, no second peeking card. Paid is fixed for the
+ * campaign; organic rotates on page swipe / page view. Full page-binding
+ * + impression + category-exclusion wiring is Batch E; this constant
+ * retirement is the interim fix for the visible duplicate-card + side
+ * scroll complaint (2026-12-23).
+ */
+export const FOOTER_MAX_SLOTS = 1;
 
-/** Cards rendered without horizontal scroll on mobile widths (390 / 360). */
-export const FOOTER_VISIBLE_AT_REST_MOBILE = 2;
+/** Cards rendered without horizontal scroll on mobile widths (390 / 360).
+ *  Single-product rotation (2026-12-23) → always 1. */
+export const FOOTER_VISIBLE_AT_REST_MOBILE = 1;
 
-/** Cards rendered without horizontal scroll on desktop widths (≥ 1024). */
-export const FOOTER_VISIBLE_AT_REST_DESKTOP = 3;
+/** Cards rendered without horizontal scroll on desktop widths (≥ 1024).
+ *  Single-product rotation (2026-12-23) → always 1. */
+export const FOOTER_VISIBLE_AT_REST_DESKTOP = 1;
 
 /**
  * Fair-exposure cooldown — the minimum time that must elapse between

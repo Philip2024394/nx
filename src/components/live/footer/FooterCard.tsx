@@ -38,7 +38,7 @@ export function FooterCard({ card, variant, testId }: Props) {
       data-variant={variant}
       data-product-id={card.productId}
       data-shop-id={card.shopUserId}
-      className="flex min-w-[42%] flex-shrink-0 snap-start rounded-lg bg-white/10 p-2 shadow-sm backdrop-blur-sm transition-transform hover:scale-[1.01] focus:outline-none focus:ring-2 focus:ring-white/40 sm:min-w-[32%]"
+      className="flex w-full min-w-0 flex-1 rounded-lg bg-white/10 p-2 shadow-sm backdrop-blur-sm transition-opacity duration-200 hover:bg-white/15 focus:outline-none focus:ring-2 focus:ring-white/40"
       aria-label={`${card.name} — ${card.shopDisplayName}`}
     >
       <div

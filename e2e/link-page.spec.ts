@@ -139,16 +139,26 @@ async function attachSessionCookie(apiCtx: APIRequestContext, browserCtx: Browse
 /* ────────────────────────────────────────────────────────────────── */
 
 test.describe('NEX Link Page — authentication', () => {
-  test('(c) guest at /me/link-page lands on editor with claim banner (v5.2 Create-First)', async ({ browser }) => {
+  test('(c) guest at /me/link-page lands on editor with no claim nag (v5.2 Create-First)', async ({ browser }) => {
     // v5.2 doctrine: the editor is a creative surface open to guests.
     // Identity gates belong on publish, not on entering the editor.
+    // Owner directive 2026-12-24: the header "Publish" / "Claim &
+    // publish" button was replaced by a single "Create page" CTA that
+    // opens a full-screen preview; the claim gate still fires from
+    // inside that preview's Publish button.
     const ctx = await browser.newContext();
     try {
       const page = await ctx.newPage();
       await page.goto('/me/link-page', { waitUntil: 'domcontentloaded' });
       await expect(page).toHaveURL(/\/me\/link-page$/);
       await expect(page.getByTestId('link-page-editor')).toBeVisible();
-      await expect(page.getByTestId('link-page-guest-banner')).toBeVisible();
+      // Regression guard: the amber guest banner must stay removed.
+      await expect(page.getByTestId('link-page-guest-banner')).toHaveCount(0);
+      // Regression guard: the pre-publish "Claim your NEX ID" pending
+      // banner was removed in 2026-12-24 — no nag.
+      await expect(page.getByTestId('link-page-public-url-pending')).toHaveCount(0);
+      // The new primary CTA is "Create page".
+      await expect(page.getByTestId('link-page-create-page')).toHaveText('Create page');
     } finally {
       await ctx.close();
     }
@@ -172,7 +182,9 @@ test.describe('NEX Link Page — editor + publish flow (claimed owner)', () => {
       // (b) Editor renders for a claimed owner.
       await page.goto(`${BASE()}/me/link-page`, { waitUntil: 'domcontentloaded' });
       await expect(page.getByTestId('link-page-editor')).toBeVisible();
-      await expect(page.getByTestId('link-page-status-pill')).toContainText(/draft/i);
+      // Owner directive 2026-12-24: Draft/Live pill removed from the
+      // header. Draft state is shown by the dashed draft URL banner.
+      await expect(page.getByTestId('link-page-public-url-draft')).toBeVisible();
 
       // (d) Add a link via API (UI add path is exercised by §7-n viewport tests).
       const l1 = await addLink(api, { title: 'Owner shop', url: 'https://example.com/shop' });
@@ -211,9 +223,10 @@ test.describe('NEX Link Page — editor + publish flow (claimed owner)', () => {
       const pubStatus = await publish(api);
       expect(pubStatus, `publish returned ${pubStatus}`).toBeLessThan(400);
       await page.reload({ waitUntil: 'domcontentloaded' });
-      await expect(page.getByTestId('link-page-status-pill')).toContainText(/live/i);
+      // Owner directive 2026-12-24: Live pill + "View live" button were
+      // removed from the header. The live public URL banner remains the
+      // authoritative signal that the page is published.
       await expect(page.getByTestId('link-page-public-url')).toBeVisible();
-      await expect(page.getByTestId('link-page-view-live')).toBeVisible();
 
       // (i) Public page renders the saved links.
       const publicPage = await browserCtx.newPage();

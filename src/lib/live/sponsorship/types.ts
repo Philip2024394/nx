@@ -157,7 +157,38 @@ export interface ShopShelfCampaign extends CampaignBase {
   readonly monthlyPrice: number;
 }
 
-/** Creator Sponsorship — paid 90-day locked commitment, banded pricing. */
+/**
+ * Legacy sponsorship-duration unit.
+ *
+ * Owner-sealed 2026-12-24 (revised): the active UI is day-based (see
+ * `SponsorshipDurationDays`). This type is retained ONLY for back-compat
+ * with persisted records written before the day-based seal — the
+ * state-machine still accepts it as a legacy input and the on-disk
+ * migrator preserves the field. New callers MUST pass `durationDays`.
+ *
+ * Do not re-introduce month-based UI. See
+ * `src/components/live/sponsorship/DurationStepper.tsx`.
+ */
+export type SponsorshipDurationMonths = 1 | 2 | 3;
+
+/**
+ * Supported sponsorship booking duration in days (owner-sealed 2026-12-24).
+ *
+ * Any integer in `[SPONSOR_DURATION_MIN_DAYS, SPONSOR_DURATION_MAX_DAYS]`.
+ * The 90-day Early Bird lock remains valid — it is `durationDays = 90`.
+ */
+export type SponsorshipDurationDays = number;
+
+/** Creator Sponsorship — paid locked commitment, banded pricing. The
+ *  lock window is `durationDays` days. The 90-day commitment that used
+ *  to be the sealed "3-month" package is now simply `durationDays: 90`.
+ *
+ *  `durationMonths` is retained OPTIONALLY on new records only when the
+ *  booking happens to land on a multiple of 30 days AND equals one of
+ *  the legacy 1/2/3 month values — this is a transition courtesy and
+ *  MUST NOT be read as the active duration unit. Always prefer
+ *  `durationDays`. See `persistence.ts` migrator for back-compat read
+ *  rules. */
 export interface EarlyBirdCreatorCampaign extends CampaignBase {
   readonly kind: 'early_bird_creator';
   readonly creatorId: CreatorId;
@@ -165,6 +196,15 @@ export interface EarlyBirdCreatorCampaign extends CampaignBase {
   /** Snapshot of the creator's band + score at confirmation. Reporting
    *  only — price is driven by `lock.lockedMonthlyRate`. */
   readonly creatorBandAtConfirm: SponsorshipBandId;
+  /** Owner-sealed 2026-12-24 (revised): authoritative duration unit. */
+  readonly durationDays: SponsorshipDurationDays;
+  /** Rate-card version frozen at booking (owner-sealed 2026-12-24). */
+  readonly lockedRateCardVersion: string;
+  /** Legacy field — present on records written before the day-based
+   *  seal, and on new records only when `durationDays` is a multiple of
+   *  30 and equals 30/60/90. Optional so new 1-365 day records remain
+   *  valid without it. */
+  readonly durationMonths?: SponsorshipDurationMonths;
 }
 
 /** Free Discovery — unpaid 7-day Shop promotion for new shops. */
