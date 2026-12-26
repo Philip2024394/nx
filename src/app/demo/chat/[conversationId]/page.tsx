@@ -27,9 +27,9 @@ export default async function ChatDemoPage({
       <header className="sticky top-0 z-20 border-b border-ink-100 bg-white">
         <div className="mx-auto flex max-w-xl items-center gap-3 px-4 py-3">
           <Link
-            href="/demo/creator-services"
+            href="/"
             className="rounded-full p-1.5 text-ink-500 hover:bg-ink-100"
-            aria-label="Back to feed"
+            aria-label="Back to NEX directory"
           >
             <svg viewBox="0 0 24 24" className="h-5 w-5 fill-current" aria-hidden>
               <path d="M15.4 7.4L14 6l-6 6 6 6 1.4-1.4L10.8 12z" />
