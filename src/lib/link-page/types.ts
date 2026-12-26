@@ -63,6 +63,15 @@ export interface LinkEntry {
   updatedAt: string;
 }
 
+/** Allowed values for `LinkPage.fontFamily` — small, sealed set so the
+ *  renderer can map each to a Tailwind font-family utility without having
+ *  to trust arbitrary input. */
+export type LinkPageFontFamily = 'sans' | 'serif' | 'mono' | 'display';
+
+/** Allowed values for `LinkPage.fontScale` — relative type-scale buckets
+ *  the renderer maps to text-size utility sets. */
+export type LinkPageFontScale = 'xs' | 'sm' | 'md' | 'lg' | 'xl';
+
 export interface LinkPageTheme {
   /** Sealed catalogue id — see src/lib/link-page/themes.ts. */
   id: string;
@@ -97,6 +106,16 @@ export interface LinkPage {
    *  and content are three independent concerns. Absent on legacy rows
    *  — the renderer treats missing as kind='none'. */
   background?: LinkPageBackground;
+  /** Owner-chosen typography override. When present it overrides the
+   *  theme's `fontBody` / `fontHeader` tokens at render time on both the
+   *  editor preview AND the public page. Owner directive 2026-12-26 —
+   *  "user has the option to select font and size". Null / absent means
+   *  the theme's own font tokens win. */
+  fontFamily?: LinkPageFontFamily | null;
+  /** Owner-chosen type-scale override. When present, the renderer applies
+   *  a size multiplier to the header/body text. Null / absent means the
+   *  theme's own size tokens win. */
+  fontScale?: LinkPageFontScale | null;
   /** The ordered link list. */
   links: LinkEntry[];
   /** Publish state. */

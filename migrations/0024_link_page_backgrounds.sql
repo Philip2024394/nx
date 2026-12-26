@@ -34,13 +34,13 @@
 -- =============================================================================
 
 alter table link_pages
-  add column if not exists background_kind        text check (background_kind in ('none', 'library', 'upload')),
+  add column if not exists background_kind        text check (background_kind in ('none', 'library', 'upload', 'color')),
   add column if not exists background_ref         text,
   add column if not exists background_position_x  smallint check (background_position_x between 0 and 100),
   add column if not exists background_position_y  smallint check (background_position_y between 0 and 100);
 
-comment on column link_pages.background_kind       is 'One of none | library | upload. Null = legacy row, treated as none.';
-comment on column link_pages.background_ref        is 'Library catalogue id OR link_page_uploads.id when kind=upload.';
+comment on column link_pages.background_kind       is 'One of none | library | upload | color. Null = legacy row, treated as none.';
+comment on column link_pages.background_ref        is 'Library catalogue id, link_page_uploads.id (kind=upload), or 6 lowercase hex chars (kind=color).';
 comment on column link_pages.background_position_x is 'Focal point X% in [0,100]. Defaults to 50 at write time.';
 comment on column link_pages.background_position_y is 'Focal point Y% in [0,100]. Defaults to 50 at write time.';
 

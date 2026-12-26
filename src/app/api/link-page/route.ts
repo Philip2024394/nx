@@ -36,6 +36,8 @@ import {
   validateBackgroundChoice,
   validateDescription,
   validateDisplayName,
+  validateFontFamily,
+  validateFontScale,
   validateIntro,
   validateLocationLabel,
 } from '@/lib/link-page/validation';
@@ -132,6 +134,16 @@ export async function PATCH(req: Request) {
     const r = validateBackgroundChoice(body.background);
     if (!r.ok) return NextResponse.json({ error: r.reason }, { status: 400 });
     patch.background = r.value;
+  }
+  if ('fontFamily' in body) {
+    const r = validateFontFamily(body.fontFamily);
+    if (!r.ok) return NextResponse.json({ error: r.reason }, { status: 400 });
+    patch.fontFamily = r.value;
+  }
+  if ('fontScale' in body) {
+    const r = validateFontScale(body.fontScale);
+    if (!r.ok) return NextResponse.json({ error: r.reason }, { status: 400 });
+    patch.fontScale = r.value;
   }
   if ('themeId' in body) {
     if (typeof body.themeId !== 'string') {

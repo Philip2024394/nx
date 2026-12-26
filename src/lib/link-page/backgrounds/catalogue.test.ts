@@ -39,8 +39,6 @@ test('catalogue ids are unique', () => {
 test('publicCatalogue filters out pending-licence rows', () => {
   const pub = publicCatalogue();
   const counts = catalogueLicenceCounts();
-  // All current rows ship pending until the owner confirms licence; the
-  // public catalogue must therefore be empty right now.
   assert.equal(
     pub.length,
     counts['nex-owned'] + counts['nex-licensed'],
@@ -66,14 +64,19 @@ test('getLibraryBackground returns null for unknown ids', () => {
   assert.equal(getLibraryBackground('does-not-exist'), null);
 });
 
-test('today, no row ships with confirmed licence — all pending', () => {
-  // The owner has NOT yet confirmed licensing. This test deliberately
-  // fails if someone flips a licence without the owner's authorisation.
-  // When the owner authorises specific slugs, update this test to match.
+test('owner-sealed licence state (2026-12-26): 97 nex-owned, 0 pending', () => {
+  // Owner authorised the 97-row library (70 library + 10 ireland + 17
+  // wallpapers) on 2026-12-26, backed by Supabase public bucket
+  // `link-page-library` on the canonical NX project
+  // `yhjbhovxzjpfsdktqenb`. CLAUDE.md § 8 seals the project ref; the
+  // Stage 1 visual asset audit at
+  // test-results/background-audit/STAGE1-REPORT.md recorded the
+  // approvals for these specific rows. This test fails if someone adds
+  // an unapproved row (pending) or flips a licence outside that scope.
   const counts = catalogueLicenceCounts();
-  assert.equal(counts['nex-owned'], 0, 'no row may be nex-owned without owner authorisation');
-  assert.equal(counts['nex-licensed'], 0, 'no row may be nex-licensed without owner authorisation');
-  assert.ok(counts.pending > 0);
+  assert.equal(counts['nex-owned'], 97, 'exactly 97 rows were sealed as nex-owned');
+  assert.equal(counts['nex-licensed'], 0, 'no row may be nex-licensed without a separate owner authorisation');
+  assert.equal(counts.pending, 0, 'no pending rows permitted under current seal');
 });
 
 /* ---- ownerPreviewCatalogue + collections ---- */
@@ -95,10 +98,12 @@ test('ownerPreviewCatalogue does not mutate publicCatalogue filtering', () => {
   assert.equal(before, after, 'calling the preview catalogue must not change the public filter');
 });
 
-test('BACKGROUND_COLLECTIONS exposes the 10 owner-requested options in order', () => {
+test('BACKGROUND_COLLECTIONS exposes the 11 owner-requested options in order', () => {
+  // Owner directive 2026-12-26 added 'colors' as a second entry so the
+  // "solid colour" option sits alongside 'All' at the top of the picker.
   const ids = BACKGROUND_COLLECTIONS.map((c) => c.id);
   assert.deepEqual(ids, [
-    'all', 'nature', 'city', 'abstract', 'lifestyle', 'business',
+    'all', 'colors', 'nature', 'city', 'abstract', 'lifestyle', 'business',
     'seasonal', 'ireland', 'wallpapers', 'uploads',
   ]);
 });

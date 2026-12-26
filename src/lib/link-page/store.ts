@@ -34,6 +34,7 @@ import type {
   LinkPageStats,
 } from './types.ts';
 import type { LinkPageBackground } from './backgrounds/types.ts';
+import type { LinkPageFontFamily, LinkPageFontScale } from './types.ts';
 import { DEFAULT_BACKGROUND } from './backgrounds/types.ts';
 import { DEFAULT_LINK_PAGE_THEME_ID, toStoredTheme } from './themes.ts';
 
@@ -300,6 +301,8 @@ export interface UpdateLinkPagePatch {
   avatarOverride?: string | null;
   themeId?: string;
   background?: LinkPageBackground;
+  fontFamily?: LinkPageFontFamily | null;
+  fontScale?: LinkPageFontScale | null;
 }
 
 /** Patch header/profile fields. Returns the updated page. */
@@ -317,6 +320,8 @@ export function updateLinkPage(
   if (patch.avatarOverride !== undefined) page.avatarOverride = patch.avatarOverride;
   if (patch.themeId !== undefined) page.theme = toStoredTheme(patch.themeId);
   if (patch.background !== undefined) page.background = patch.background;
+  if (patch.fontFamily !== undefined) page.fontFamily = patch.fontFamily;
+  if (patch.fontScale !== undefined) page.fontScale = patch.fontScale;
   page.updatedAt = new Date().toISOString();
   persistSoon();
   return page;

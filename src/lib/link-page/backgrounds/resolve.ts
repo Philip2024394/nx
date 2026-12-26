@@ -120,6 +120,17 @@ export function resolveBackground(
     // caller injects it via an overloaded path in a later slice. For
     // v1, uploads fall into the defensive medium tier.
     luminance = null;
+  } else if (bg.kind === 'color') {
+    // Solid colour: ref is 6 lowercase hex chars (no `#` prefix per
+    // validation.BG_REF_PATTERN). No image, no scrim; buttons are
+    // readable because the owner picked the colour.
+    if (!/^[0-9a-f]{6}$/.test(bg.ref)) return paletteFallback();
+    return {
+      style: { backgroundColor: `#${bg.ref}` },
+      scrimClass: '',
+      buttonAdaptClass: '',
+      usedPaletteFallback: false,
+    };
   } else {
     return paletteFallback();
   }

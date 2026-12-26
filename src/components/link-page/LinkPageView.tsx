@@ -26,7 +26,7 @@ import { useEffect, useRef } from 'react';
 import Link from 'next/link';
 import type { LinkEntry, LinkPage } from '@/lib/link-page/types';
 import type { LinkPageThemeDefinition, LinkPageThemeDesign } from '@/lib/link-page/themes';
-import { DEFAULT_DESIGN } from '@/lib/link-page/themes';
+import { DEFAULT_DESIGN, applyPageDesignOverrides } from '@/lib/link-page/themes';
 import { getLinkCategoryDefinition } from '@/lib/link-page/categories';
 import type { LinkCategoryId } from '@/lib/link-page/types';
 import { resolveBackground } from '@/lib/link-page/backgrounds/resolve';
@@ -47,7 +47,7 @@ interface Props {
 const beaconedPageviews = new Set<string>();
 
 export default function LinkPageView({ slug, page, theme, visibleLinks, uploadUrl = null }: Props) {
-  const design = theme.design ?? DEFAULT_DESIGN;
+  const design = applyPageDesignOverrides(theme.design ?? DEFAULT_DESIGN, page);
   const didMount = useRef(false);
   useEffect(() => {
     if (didMount.current) return;

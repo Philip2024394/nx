@@ -83,3 +83,29 @@ test('validateBackgroundChoice: boundary positions 0 and 100 accepted', () => {
   const r = validateBackgroundChoice({ kind: 'library', ref: 'ok', positionX: 0, positionY: 100 });
   assert.equal(r.ok, true);
 });
+
+test('validateBackgroundChoice: accepts well-formed color (6 lowercase hex)', () => {
+  const r = validateBackgroundChoice({ kind: 'color', ref: 'f5f1e8', positionX: 50, positionY: 50 });
+  assert.equal(r.ok, true);
+  if (r.ok) {
+    assert.equal(r.value.kind, 'color');
+    assert.equal(r.value.ref, 'f5f1e8');
+  }
+});
+
+test('validateBackgroundChoice: rejects color with # prefix (would break BG_REF_PATTERN)', () => {
+  const r = validateBackgroundChoice({ kind: 'color', ref: '#f5f1e8', positionX: 50, positionY: 50 });
+  assert.equal(r.ok, false);
+});
+
+test('validateBackgroundChoice: rejects color with wrong length', () => {
+  const short = validateBackgroundChoice({ kind: 'color', ref: 'f5f', positionX: 50, positionY: 50 });
+  assert.equal(short.ok, false);
+  const long = validateBackgroundChoice({ kind: 'color', ref: 'f5f1e8aa', positionX: 50, positionY: 50 });
+  assert.equal(long.ok, false);
+});
+
+test('validateBackgroundChoice: rejects uppercase hex color (lowercase required)', () => {
+  const r = validateBackgroundChoice({ kind: 'color', ref: 'F5F1E8', positionX: 50, positionY: 50 });
+  assert.equal(r.ok, false);
+});

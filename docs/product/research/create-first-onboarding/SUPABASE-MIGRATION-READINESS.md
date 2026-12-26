@@ -20,6 +20,8 @@ This document is **research only.** It cites source paths. It proposes a SQL mig
 
 The owner's standing rule stands: *"Do not describe multiple independent database requests as atomic."* This document names the exact boundary between atomic and non-atomic and refuses to blur it.
 
+> **Canonical project resolution (added 2026-12-26).** This document was originally authored before the NX Supabase project identity was sealed. It named `ijvqdvsvwtwxzcqmoqit` as the canonical NX project at §§ 1.1, 7.3, and 10 (REMAINING-1). Those references were **incorrect for NX**: `ijvqdvsvwtwxzcqmoqit` is the sealed **nexapp production** project (nexapp CLAUDE.md § 8.a) and may not be used from NX. The canonical NX project is `yhjbhovxzjpfsdktqenb`, bound 2026-12-17 and sealed in `D:/nx/CLAUDE.md` § 8. The inline references below have been updated accordingly. See `D:/nx/CLAUDE.md` § 8.c for the full resolution audit.
+
 ---
 
 ## 1. Honest state of the Supabase gate — **NOT READY**
@@ -29,7 +31,7 @@ The Supabase gate referenced in code (`src/lib/data/store.ts:2-12`) is **archite
 ### 1.1 Evidence of intent
 
 - **SDK installed:** `package.json:18` — `"@supabase/supabase-js": "^2.120.1"`. Dependency is pinned; nothing imports it from production write paths.
-- **Env template:** `.env.example:10-25` — `NEX_SUPABASE_URL`, `NEX_SUPABASE_ANON_KEY`, `NEX_SUPABASE_SERVICE_ROLE`, `NEX_SUPABASE_PROJECT_REF` all commented out. Canonical project ref `ijvqdvsvwtwxzcqmoqit.supabase.co` is documented; the legacy `msdonkkechxzgagyguoe` ref is blacklisted.
+- **Env template:** `.env.example:10-25` — `NEX_SUPABASE_URL`, `NEX_SUPABASE_ANON_KEY`, `NEX_SUPABASE_SERVICE_ROLE`, `NEX_SUPABASE_PROJECT_REF` all commented out. Canonical NX project ref `yhjbhovxzjpfsdktqenb.supabase.co` is documented (see `CLAUDE.md` § 8 for the 2026-12-26 resolution audit). The nexapp production ref `ijvqdvsvwtwxzcqmoqit` is not for NX use; the legacy `msdonkkechxzgagyguoe` ref is permanently blacklisted.
 - **Service-role admin client:** `src/lib/server/supabase-admin.ts:18-50` — service-role client builder with a server-only import guard. Not imported by any Creator / Chat / Shop / Live / Hire route.
 - **Entitlement reads:** `src/lib/server/entitlement-resolver.ts:85-88` — the ONLY live Supabase query in the product path (`admin().from('entitlement_grants').select(...)`). This is a read, not a write, and it has a code fallback.
 - **HQ adapter stub:** `src/lib/hq/db/supabase-adapter.ts:25` — a scaffold adapter for HQ admin repositories. Not wired to any route. `src/lib/hq/README.md:8-16` confirms the HQ subsystem is pure TypeScript with zero Supabase today, awaiting canonical project ref reconciliation.
@@ -379,7 +381,7 @@ The export is likely to surface the dangling QuoteRequest `messageId` cases (§6
 
 ### 7.3 Env separation
 
-Export tool must only read `data/store.json`. It must not write to any Supabase project. It must honour `src/lib/supabase/env.ts:38-56` isolation if it ever gains write capability. Canonical project ref remains `ijvqdvsvwtwxzcqmoqit`. Legacy ref `msdonkkechxzgagyguoe` remains blacklisted.
+Export tool must only read `data/store.json`. It must not write to any Supabase project. It must honour `src/lib/supabase/env.ts:38-56` isolation if it ever gains write capability. Canonical NX project ref is `yhjbhovxzjpfsdktqenb` (per `CLAUDE.md` § 8). The nexapp production ref `ijvqdvsvwtwxzcqmoqit` must not be bound from NX. Legacy ref `msdonkkechxzgagyguoe` remains blacklisted.
 
 ---
 
@@ -461,7 +463,7 @@ Tests must be executable against a disposable Postgres instance (local Docker Po
 
 ### REMAINING (needed before Hire v1 can honestly claim atomicity)
 
-1. **Owner approval to bind a live Supabase project** to the canonical ref `ijvqdvsvwtwxzcqmoqit`.
+1. **Owner approval to bind a live Supabase project** to the canonical NX ref `yhjbhovxzjpfsdktqenb` (binding authorised 2026-12-17 per `CLAUDE.md` § 8.a; service-role supplied 2026-12-21).
 2. **New migration file** `migrations/0014_hire_enquiries.sql` adding `hire_enquiries`, `product_variants` columns (`description`, `turnaround`, `deleted_at`), `products` columns (`product_kind`, `deleted_at`, `spec`), `messages` columns (`kind`, `hire_enquiry_id`, `reply_to_message_id`, `deleted_at`, `deleted_by_user_id`), and `message_reactions` table.
 3. **New migration file** `migrations/0015_rpc_create_hire_enquiry.sql` containing the function in §3.
 4. **New migration file** `migrations/0016_quote_requests.sql` adding `quote_requests` table and `create_quote_request()` RPC mirroring §3.

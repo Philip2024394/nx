@@ -6,17 +6,21 @@
  *   - Background    = photograph or wallpaper behind the page (per-page).
  *   - Content       = profile, links, description, avatar (per-page).
  *
- * A background is one of three kinds:
+ * A background is one of four kinds:
  *   - 'none'   → no custom background. Renderer falls back to the theme's
  *                palette.background class (existing behaviour preserved).
  *   - 'library'→ a curated catalogue asset. `ref` is the catalogue id.
  *   - 'upload' → an owner-uploaded personal image. `ref` is the upload row id.
+ *   - 'color'  → a flat solid colour. `ref` is 6 lowercase hex chars
+ *                (no `#` prefix, to satisfy the alphanumeric ref pattern).
+ *                Owner directive 2026-12-26 — "user must have option
+ *                backgrounds just standard color option".
  *
  * Positioning uses a focal-point percentage (background-size: cover +
  * background-position: X% Y%). No crop box, no zoom — simple by design.
  */
 
-export type LinkPageBackgroundKind = 'none' | 'library' | 'upload';
+export type LinkPageBackgroundKind = 'none' | 'library' | 'upload' | 'color';
 
 export interface LinkPageBackground {
   /** Which background shape is stored. */
@@ -58,9 +62,9 @@ export interface LibraryBackground {
   name: string;
   /** Picker category chip. */
   category: LibraryBackgroundCategory;
-  /** Thumbnail URL for the picker grid. Placeholder until bucket uploads complete. */
+  /** Thumbnail URL for the picker grid — Supabase public bucket. */
   thumb: string;
-  /** Full-resolution URL used when the owner applies the background. */
+  /** Full-resolution URL used when the owner applies the background — Supabase public bucket. */
   full: string;
   /**
    * Provenance block — never shown in the picker, surfaced in admin/debug
@@ -68,7 +72,7 @@ export interface LibraryBackground {
    */
   source: {
     originalFilename: string;
-    originalBucket: 'library' | 'library-preview' | 'ireland' | 'wallpapers';
+    originalBucket: 'library' | 'ireland' | 'wallpapers';
     sourceRelPath: string;
     sha256: string;
   };
@@ -101,6 +105,7 @@ export interface RenderedBackground {
     backgroundPosition?: string;
     backgroundSize?: string;
     backgroundRepeat?: string;
+    backgroundColor?: string;
   };
   /** Inline Tailwind class applied to the scrim overlay layer. Empty = no scrim. */
   scrimClass: string;

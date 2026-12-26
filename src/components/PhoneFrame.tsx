@@ -36,28 +36,77 @@ import type { ReactNode } from 'react';
 export default function PhoneFrame({
   children,
   ariaLabel: _ariaLabel,
+  transparentInner = false,
+  forceChrome = false,
 }: {
   children: ReactNode;
   ariaLabel?: string;
+  /**
+   * When true, the inner panel is transparent (no `bg-white/60 backdrop-blur-sm`).
+   * Set this when the child renders its own full-bleed background image so
+   * the frosted-glass layer does not wash out the preview. Owner directive
+   * 2026-12-26 — "selected background should show full height and width in
+   * phone".
+   */
+  transparentInner?: boolean;
+  /**
+   * When true, the iPhone chassis + chrome render at every viewport size
+   * instead of being hidden on mobile. Set this for editor preview surfaces
+   * where the frame itself is the presentation device. Owner directive
+   * 2026-12-26 — "add iphone frame for perfect presentation".
+   */
+  forceChrome?: boolean;
 }) {
+  const chromeVis = forceChrome ? '' : 'hidden sm:block';
+  const chassis = forceChrome
+    ? 'rounded-[2.4rem] bg-ink-900 p-[7px] shadow-[0_30px_80px_-20px_rgba(10,11,16,0.45),0_12px_32px_-12px_rgba(255,114,0,0.15)] my-6'
+    : 'sm:rounded-[2.4rem] sm:bg-ink-900 sm:p-[7px] sm:my-10 sm:shadow-[0_30px_80px_-20px_rgba(10,11,16,0.45),0_12px_32px_-12px_rgba(255,114,0,0.15)]';
+  // In forceChrome mode, lock to a real iPhone-family aspect ratio
+  // (9:19.5, matching iPhone 14/15 Pro) so the phone preview is a
+  // faithful presentation device. `overflow-hidden` means the preview
+  // is exactly ONE screen — no scrolling, long content clipped. Owner
+  // directive 2026-12-26: "one screen size — user sees exactly their
+  // links page screen". The child's background covers the entire inner
+  // panel (absolute inset-0) so the image goes edge-to-edge including
+  // behind the status-bar area under the dynamic island; content gets
+  // a top safe-area of 36px to clear the island.
+  const innerRound = forceChrome
+    ? 'relative rounded-[2rem] overflow-hidden aspect-[9/19.5]'
+    : 'sm:rounded-[2rem] sm:overflow-hidden sm:min-h-[760px]';
+  const innerBg = transparentInner ? '' : 'bg-white/60 backdrop-blur-sm';
+  const width = forceChrome ? 'w-[380px] max-w-full' : 'w-full sm:w-[380px]';
   return (
-    <div
-      className="relative mx-auto w-full sm:w-[380px] sm:my-10 sm:rounded-[2.4rem] sm:bg-ink-900 sm:p-[7px] sm:shadow-[0_30px_80px_-20px_rgba(10,11,16,0.45),0_12px_32px_-12px_rgba(255,114,0,0.15)]"
-    >
-      {/* iPhone side buttons — device chrome, not NEX chrome. Hidden
-          on mobile per owner directive: redundant on a device that
-          IS a phone. */}
-      <div className="hidden sm:block absolute left-[-3px] top-24 w-[3px] h-10 rounded-l bg-ink-800" aria-hidden="true" />
-      <div className="hidden sm:block absolute left-[-3px] top-40 w-[3px] h-16 rounded-l bg-ink-800" aria-hidden="true" />
-      <div className="hidden sm:block absolute right-[-3px] top-32 w-[3px] h-14 rounded-r bg-ink-800" aria-hidden="true" />
+    <div className={`relative mx-auto ${width} ${chassis}`}>
+      {/* iPhone side buttons — device chrome, not NEX chrome. */}
+      <div className={`${chromeVis} absolute left-[-3px] top-24 w-[3px] h-10 rounded-l bg-ink-800`} aria-hidden="true" />
+      <div className={`${chromeVis} absolute left-[-3px] top-40 w-[3px] h-16 rounded-l bg-ink-800`} aria-hidden="true" />
+      <div className={`${chromeVis} absolute right-[-3px] top-32 w-[3px] h-14 rounded-r bg-ink-800`} aria-hidden="true" />
 
-      <div className="relative sm:rounded-[2rem] sm:overflow-hidden sm:min-h-[760px] bg-white/60 backdrop-blur-sm">
-        {/* iPhone dynamic island — device chrome. Hidden on mobile. */}
+      <div className={`${innerRound} ${innerBg}`}>
+        {forceChrome ? (
+          // Edge-to-edge canvas: the child's background covers the full
+          // phone screen (width + height), and the LinkPage content is
+          // painted into the same rect. `overflow-hidden` enforces the
+          // one-screen rule — content taller than 9:19.5 is clipped at
+          // the bottom rather than scrolling. The island sits ABOVE
+          // this layer on z-30; the child's own header padding clears
+          // the ~30px status-bar band so the avatar is never covered.
+          <div className="absolute inset-0 overflow-hidden flex flex-col">
+            {children}
+          </div>
+        ) : (
+          children
+        )}
+        {/* iPhone dynamic island — device chrome. Rendered AFTER the
+            background layer so it paints on top of the image, matching
+            a real iPhone where the hardware camera cutout sits over the
+            wallpaper. Owner directive 2026-12-26 — "the ear piece of
+            the phone must not cover the container area". The LinkPage
+            content's own `headerPadTop` clears this 24px band. */}
         <div
-          className="hidden sm:block absolute top-2 left-1/2 -translate-x-1/2 z-30 w-[88px] h-[22px] rounded-full bg-ink-900"
+          className={`${chromeVis} absolute top-2 left-1/2 -translate-x-1/2 z-30 w-[88px] h-[22px] rounded-full bg-ink-900`}
           aria-hidden="true"
         />
-        {children}
       </div>
     </div>
   );

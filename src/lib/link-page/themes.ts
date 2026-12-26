@@ -16,7 +16,7 @@
  * fall back to the default theme when a locked theme is rendered —
  * we never leak a premium theme on a page whose owner has lapsed.
  */
-import type { LinkPageTheme } from './types.ts';
+import type { LinkPage, LinkPageFontFamily, LinkPageFontScale, LinkPageTheme } from './types.ts';
 
 export type LinkPageTier = 'free' | 'creator' | 'business' | 'pro';
 
@@ -126,6 +126,107 @@ export const DEFAULT_DESIGN: LinkPageThemeDesign = {
 export function getThemeDesign(id: string): LinkPageThemeDesign {
   return getThemeDefinition(id).design ?? DEFAULT_DESIGN;
 }
+
+/**
+ * Apply owner-chosen overrides (`page.fontFamily` and `page.fontScale`) on
+ * top of a theme's design tokens. Null / undefined overrides leave the
+ * theme's own tokens untouched, so a page that has never used the font
+ * picker renders identically to how it did before this feature shipped.
+ *
+ * Owner directive 2026-12-26 — "user has the option to select font and
+ * size". Editor preview and public page both call this so the owner sees
+ * exactly what the visitor will see.
+ */
+const FONT_FAMILY_CLASS: Record<LinkPageFontFamily, string> = {
+  sans:    'font-sans',
+  serif:   'font-serif',
+  mono:    'font-mono',
+  // 'display' is a sealed alias we keep pointing at the sans stack until
+  // a dedicated display face is wired in; keeping the enum stable means
+  // existing pages don't need to migrate when that happens.
+  display: 'font-sans',
+};
+
+const FONT_SCALE_TOKENS: Record<LinkPageFontScale, {
+  headerFontClasses: string;
+  introFontClasses: string;
+  buttonFontClasses: string;
+  locationFontClasses: string;
+}> = {
+  xs: {
+    headerFontClasses:   'text-lg font-black',
+    introFontClasses:    'text-[11px] leading-relaxed',
+    buttonFontClasses:   'text-[11px] font-semibold',
+    locationFontClasses: 'text-[10px] font-medium tracking-wide',
+  },
+  sm: {
+    headerFontClasses:   'text-xl font-black',
+    introFontClasses:    'text-xs leading-relaxed',
+    buttonFontClasses:   'text-xs font-semibold',
+    locationFontClasses: 'text-[11px] font-medium tracking-wide',
+  },
+  md: {
+    headerFontClasses:   'text-2xl font-black',
+    introFontClasses:    'text-sm leading-relaxed',
+    buttonFontClasses:   'text-sm font-semibold',
+    locationFontClasses: 'text-xs font-medium tracking-wide',
+  },
+  lg: {
+    headerFontClasses:   'text-3xl font-black',
+    introFontClasses:    'text-base leading-relaxed',
+    buttonFontClasses:   'text-base font-semibold',
+    locationFontClasses: 'text-sm font-medium tracking-wide',
+  },
+  xl: {
+    headerFontClasses:   'text-4xl font-black',
+    introFontClasses:    'text-lg leading-relaxed',
+    buttonFontClasses:   'text-lg font-semibold',
+    locationFontClasses: 'text-base font-medium tracking-wide',
+  },
+};
+
+export function applyPageDesignOverrides(
+  base: LinkPageThemeDesign,
+  page: Pick<LinkPage, 'fontFamily' | 'fontScale'>,
+): LinkPageThemeDesign {
+  const fam = page.fontFamily ?? null;
+  const scale = page.fontScale ?? null;
+  if (!fam && !scale) return base;
+  const famClass = fam ? FONT_FAMILY_CLASS[fam] : null;
+  const scaleTokens = scale ? FONT_SCALE_TOKENS[scale] : null;
+  return {
+    ...base,
+    fontBody:   famClass   ?? base.fontBody,
+    fontHeader: famClass   ?? base.fontHeader,
+    headerFontClasses:   scaleTokens?.headerFontClasses   ?? base.headerFontClasses,
+    introFontClasses:    scaleTokens?.introFontClasses    ?? base.introFontClasses,
+    buttonFontClasses:   scaleTokens?.buttonFontClasses   ?? base.buttonFontClasses,
+    locationFontClasses: scaleTokens?.locationFontClasses ?? base.locationFontClasses,
+  };
+}
+
+/** Sealed list of selectable font families — keyed by `LinkPageFontFamily`. */
+export const LINK_PAGE_FONT_FAMILY_OPTIONS: ReadonlyArray<{
+  id: LinkPageFontFamily;
+  label: string;
+}> = [
+  { id: 'sans',    label: 'Sans' },
+  { id: 'serif',   label: 'Serif' },
+  { id: 'mono',    label: 'Mono' },
+  { id: 'display', label: 'Display' },
+];
+
+/** Sealed list of selectable font sizes — keyed by `LinkPageFontScale`. */
+export const LINK_PAGE_FONT_SCALE_OPTIONS: ReadonlyArray<{
+  id: LinkPageFontScale;
+  label: string;
+}> = [
+  { id: 'xs', label: 'XS' },
+  { id: 'sm', label: 'S' },
+  { id: 'md', label: 'M' },
+  { id: 'lg', label: 'L' },
+  { id: 'xl', label: 'XL' },
+];
 
 /** Sealed theme list. Order is the gallery render order.
  *

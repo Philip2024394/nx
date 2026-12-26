@@ -16,7 +16,7 @@
  * runtime dependency — the codebase already avoids pulling zod into
  * places that don't need it.
  */
-import type { LinkCategoryId, LinkButtonStyle } from './types.ts';
+import type { LinkCategoryId, LinkButtonStyle, LinkPageFontFamily, LinkPageFontScale } from './types.ts';
 import type { LinkPageBackground, LinkPageBackgroundKind } from './backgrounds/types.ts';
 
 export type ValidationResult<T> =
@@ -195,7 +195,8 @@ export function validateAvatarOverride(raw: unknown): ValidationResult<string | 
  */
 const BG_REF_MAX = 120;
 const BG_REF_PATTERN = /^[A-Za-z0-9_\-]+$/;
-const BG_KINDS: readonly LinkPageBackgroundKind[] = ['none', 'library', 'upload'];
+const BG_COLOR_PATTERN = /^[0-9a-f]{6}$/;
+const BG_KINDS: readonly LinkPageBackgroundKind[] = ['none', 'library', 'upload', 'color'];
 
 export function validateBackgroundChoice(raw: unknown): ValidationResult<LinkPageBackground> {
   if (raw === null || raw === undefined) {
@@ -217,6 +218,9 @@ export function validateBackgroundChoice(raw: unknown): ValidationResult<LinkPag
   if (refRaw.length > BG_REF_MAX || !BG_REF_PATTERN.test(refRaw)) {
     return { ok: false, reason: 'background_ref_invalid' };
   }
+  if (kind === 'color' && !BG_COLOR_PATTERN.test(refRaw)) {
+    return { ok: false, reason: 'background_ref_invalid' };
+  }
   const x = r.positionX;
   const y = r.positionY;
   if (typeof x !== 'number' || !Number.isFinite(x) || x < 0 || x > 100) {
@@ -227,8 +231,39 @@ export function validateBackgroundChoice(raw: unknown): ValidationResult<LinkPag
   }
   return {
     ok: true,
-    value: { kind: kind as 'library' | 'upload', ref: refRaw, positionX: x, positionY: y },
+    value: { kind: kind as 'library' | 'upload' | 'color', ref: refRaw, positionX: x, positionY: y },
   };
+}
+
+/**
+ * Validate an owner-chosen font-family override.
+ *
+ * Accepts:
+ *   - null / undefined / '' → clear override (theme wins)
+ *   - one of the sealed `LinkPageFontFamily` ids
+ *
+ * Owner directive 2026-12-26 — "user has the option to select font".
+ * Enum-only so the renderer can map to a known Tailwind utility safely.
+ */
+const LINK_PAGE_FONT_FAMILIES: readonly LinkPageFontFamily[] = ['sans', 'serif', 'mono', 'display'];
+const LINK_PAGE_FONT_SCALES: readonly LinkPageFontScale[] = ['xs', 'sm', 'md', 'lg', 'xl'];
+
+export function validateFontFamily(raw: unknown): ValidationResult<LinkPageFontFamily | null> {
+  if (raw === null || raw === undefined || raw === '') return { ok: true, value: null };
+  if (typeof raw !== 'string') return { ok: false, reason: 'font_family_invalid' };
+  if (!(LINK_PAGE_FONT_FAMILIES as readonly string[]).includes(raw)) {
+    return { ok: false, reason: 'font_family_invalid' };
+  }
+  return { ok: true, value: raw as LinkPageFontFamily };
+}
+
+export function validateFontScale(raw: unknown): ValidationResult<LinkPageFontScale | null> {
+  if (raw === null || raw === undefined || raw === '') return { ok: true, value: null };
+  if (typeof raw !== 'string') return { ok: false, reason: 'font_scale_invalid' };
+  if (!(LINK_PAGE_FONT_SCALES as readonly string[]).includes(raw)) {
+    return { ok: false, reason: 'font_scale_invalid' };
+  }
+  return { ok: true, value: raw as LinkPageFontScale };
 }
 
 export const LINK_PAGE_LIMITS = {

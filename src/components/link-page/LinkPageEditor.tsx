@@ -40,7 +40,11 @@ import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { LinkEntry, LinkPage } from '@/lib/link-page/types';
 import type { LinkPageTier, LinkPageThemeDefinition, LinkPageThemeDesign } from '@/lib/link-page/themes';
-import { LINK_PAGE_THEMES, isThemeAllowed, getThemeDefinition, DEFAULT_DESIGN } from '@/lib/link-page/themes';
+import {
+  LINK_PAGE_THEMES, isThemeAllowed, getThemeDefinition, DEFAULT_DESIGN,
+  applyPageDesignOverrides,
+  LINK_PAGE_FONT_FAMILY_OPTIONS, LINK_PAGE_FONT_SCALE_OPTIONS,
+} from '@/lib/link-page/themes';
 import { LINK_CATEGORIES, getLinkCategoryDefinition } from '@/lib/link-page/categories';
 import type { LinkCategoryId, LinkPageBackground } from '@/lib/link-page/types';
 import { validateLinkUrl } from '@/lib/link-page/validation';
@@ -341,7 +345,10 @@ export default function LinkPageEditor({
   const publicUrl = ownerSlug ? `/link/${encodeURIComponent(ownerSlug)}` : null;
   const activeThemeId = previewThemeId ?? page.theme.id;
   const previewTheme = getThemeDefinition(activeThemeId);
-  const previewDesign = previewTheme.design ?? DEFAULT_DESIGN;
+  // Owner directive 2026-12-26: apply the page's font + size overrides on
+  // top of the theme's own tokens so the preview shows exactly what the
+  // public page will render after the next save.
+  const previewDesign = applyPageDesignOverrides(previewTheme.design ?? DEFAULT_DESIGN, page);
   const visibleLinks = page.links.filter((l) => l.enabled);
 
   return (
@@ -385,7 +392,11 @@ export default function LinkPageEditor({
         {/* Phone preview — dominant centre element. */}
         <div className="flex justify-center lg:sticky lg:top-20 lg:self-start">
           <div className="w-full max-w-[400px]">
-            <PhoneFrame ariaLabel="Live preview of your NEX Link Page">
+            <PhoneFrame
+              ariaLabel="Live preview of your NEX Link Page"
+              forceChrome
+              transparentInner
+            >
               <LivePreview
                 page={page}
                 theme={previewTheme}
@@ -422,6 +433,8 @@ export default function LinkPageEditor({
                     void patchHeader({ themeId: t.id });
                   }
                 }}
+                onPickFontFamily={(value) => { void patchHeader({ fontFamily: value }); }}
+                onPickFontScale={(value) => { void patchHeader({ fontScale: value }); }}
               />
             )}
             {activeSection === 'backgrounds' && (
@@ -663,22 +676,36 @@ function ToolbarTabs({ active, onChange }: { active: ToolbarSection; onChange: (
  * -------------------------------------------------------------------------- */
 
 function DesignPanel({
+  page,
   ownerTier,
   activeThemeId,
   onPickTheme,
+  onPickFontFamily,
+  onPickFontScale,
 }: {
   page: LinkPage;
   ownerTier: LinkPageTier;
   activeThemeId: string;
   onPickTheme: (theme: LinkPageThemeDefinition) => void;
+  /** null clears the override so the theme's own fontBody wins. */
+  onPickFontFamily: (value: NonNullable<LinkPage['fontFamily']> | null) => void;
+  /** null clears the override so the theme's own size tokens win. */
+  onPickFontScale: (value: NonNullable<LinkPage['fontScale']> | null) => void;
 }) {
+  const activeFamily = page.fontFamily ?? null;
+  const activeScale = page.fontScale ?? null;
   return (
     <div>
       <SectionLabel>Theme</SectionLabel>
       <p className="text-[11px] text-ink-500 mb-3">
         Each theme is a complete design — background, typography, button shape and spacing all change together.
       </p>
-      <div className="grid grid-cols-2 gap-2" data-testid="link-page-theme-grid">
+      {/* Owner directive 2026-12-26: themes render as round buttons
+          carrying the theme's own palette, with the name + description
+          printed directly underneath. No border card, no container
+          chrome — just the swatch and the text, the same visual pattern
+          as the solid-colour grid. */}
+      <div className="grid grid-cols-3 gap-3" data-testid="link-page-theme-grid">
         {LINK_PAGE_THEMES.map((t) => {
           const locked = !isThemeAllowed(t.id, ownerTier);
           const selected = activeThemeId === t.id;
@@ -688,22 +715,94 @@ function DesignPanel({
               type="button"
               onClick={() => onPickTheme(t)}
               data-testid={`link-page-theme-${t.id}`}
-              className={`text-left px-3 py-2.5 rounded-xl border text-xs font-semibold transition
-                ${selected ? 'border-brand-500 ring-2 ring-brand-500/40 bg-brand-50/50' : 'border-ink-200 bg-white hover:border-brand-300'}
-                ${locked ? 'opacity-80' : ''}`}
+              title={t.label}
+              className="group flex flex-col items-center gap-1.5 focus:outline-none"
             >
-              <span className="flex items-center gap-1.5">
-                <ThemeSwatch theme={t} />
-                <span className="flex-1 min-w-0 truncate">{t.label}</span>
-                {locked && <span aria-hidden="true" title={`Requires ${t.tierRequired}`} className="flex-none">🔒</span>}
+              <span
+                aria-hidden="true"
+                className={`relative block w-12 h-12 rounded-full ring-1 transition ${t.palette.background}
+                  ${selected
+                    ? 'ring-2 ring-brand-500 shadow-md'
+                    : 'ring-ink-200 group-hover:ring-brand-300'}`}
+              >
+                {locked && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute inset-0 grid place-items-center text-sm"
+                  >
+                    🔒
+                  </span>
+                )}
+                {selected && !locked && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute -top-0.5 -right-0.5 w-3.5 h-3.5 rounded-full bg-white text-brand-600 grid place-items-center text-[8px] font-black shadow"
+                  >
+                    ✓
+                  </span>
+                )}
               </span>
-              <span className="block text-[10px] font-normal text-ink-500 mt-1 line-clamp-2">
+              <span
+                className={`text-xs font-semibold leading-tight text-center
+                  ${selected ? 'text-brand-700' : 'text-ink-800 group-hover:text-ink-900'}`}
+              >
+                {t.label}
+              </span>
+              <span className="text-[10px] font-normal text-ink-500 leading-snug text-center line-clamp-2">
                 {locked ? `Requires ${t.tierRequired} · preview only` : t.description}
               </span>
             </button>
           );
         })}
       </div>
+      {/* Owner directive 2026-12-26: font and size are dropdown menus.
+          "Theme" is the no-override value — the theme's own fontBody /
+          size tokens win. Picking any other value persists the choice
+          via patchHeader so the public page renders with the override. */}
+      <div className="mt-4 grid grid-cols-2 gap-2">
+        <label className="block">
+          <span className="block text-[10px] font-bold uppercase tracking-wider text-ink-700 mb-1">
+            Font
+          </span>
+          <select
+            data-testid="link-page-font-family"
+            value={activeFamily ?? ''}
+            onChange={(e) => {
+              const v = e.target.value;
+              onPickFontFamily(v === '' ? null : (v as NonNullable<LinkPage['fontFamily']>));
+            }}
+            aria-label="Font family"
+            className="w-full px-2 py-2 rounded-lg border border-ink-200 bg-white text-xs font-semibold text-ink-800 focus:outline-none focus:ring-2 focus:ring-orange-400"
+          >
+            <option value="">Theme</option>
+            {LINK_PAGE_FONT_FAMILY_OPTIONS.map((opt) => (
+              <option key={opt.id} value={opt.id}>{opt.label}</option>
+            ))}
+          </select>
+        </label>
+
+        <label className="block">
+          <span className="block text-[10px] font-bold uppercase tracking-wider text-ink-700 mb-1">
+            Size
+          </span>
+          <select
+            data-testid="link-page-font-scale"
+            value={activeScale ?? ''}
+            onChange={(e) => {
+              const v = e.target.value;
+              onPickFontScale(v === '' ? null : (v as NonNullable<LinkPage['fontScale']>));
+            }}
+            aria-label="Font size"
+            className="w-full px-2 py-2 rounded-lg border border-ink-200 bg-white text-xs font-semibold text-ink-800 focus:outline-none focus:ring-2 focus:ring-orange-400"
+          >
+            <option value="">Theme</option>
+            {LINK_PAGE_FONT_SCALE_OPTIONS.map((opt) => (
+              <option key={opt.id} value={opt.id}>{opt.label}</option>
+            ))}
+          </select>
+        </label>
+      </div>
+
       <p className="mt-4 text-[10px] text-ink-400 leading-relaxed">
         Custom accent/text colour pickers and background-media upload are
         reserved for a separate release — no new storage or migration this round.
@@ -712,14 +811,6 @@ function DesignPanel({
   );
 }
 
-function ThemeSwatch({ theme }: { theme: LinkPageThemeDefinition }) {
-  return (
-    <span
-      aria-hidden="true"
-      className={`flex-none w-5 h-5 rounded-full ring-1 ring-ink-200 ${theme.palette.background}`}
-    />
-  );
-}
 
 /* -------------------------------------------------------------------------- *
  *  Backgrounds panel — library dropdown + landscape thumbnails + staged
@@ -773,7 +864,16 @@ function BackgroundsPanel({
   // What the user has in front of them in the picker.
   const effective: LinkPageBackground = staged ?? committed;
 
-  const [collection, setCollection] = useState<BackgroundCollection>('all');
+  // Owner directive 2026-12-26: dropdown opens on business so the owner
+  // sees the most workplace-ready images first. Browsers can switch to
+  // any other collection, including 'all', via the select above.
+  const [collection, setCollection] = useState<BackgroundCollection>('business');
+  // Pagination inside a single collection — 10 per page, Prev/Next below
+  // the grid. Owner directive 2026-12-26: "the library will show 10 and
+  // then have next or previous page to view next backgrounds".
+  const PAGE_SIZE = 10;
+  const [page1Based, setPage1Based] = useState(1);
+  useEffect(() => { setPage1Based(1); }, [collection]);
   const [uploadBusy, setUploadBusy] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const uploadInputRef = useRef<HTMLInputElement | null>(null);
@@ -828,72 +928,41 @@ function BackgroundsPanel({
   const activeUploadRef = effective.kind === 'upload' ? effective.ref : null;
   const hasStaged = staged !== null;
 
-  function stageLibrary(row: PublicLibraryBackground) {
-    // Preserve prior focal point when swapping within the same kind,
-    // so the owner's position isn't reset by a browse click.
-    const pos = effective.kind === 'library'
-      ? { x: effective.positionX, y: effective.positionY }
-      : { x: 50, y: 50 };
-    onStage({ kind: 'library', ref: row.id, positionX: pos.x, positionY: pos.y });
-  }
-
-  function stageUpload(item: UploadItem) {
-    const pos = effective.kind === 'upload' && effective.ref === item.ref
-      ? { x: effective.positionX, y: effective.positionY }
-      : { x: 50, y: 50 };
-    onStage(
-      { kind: 'upload', ref: item.ref, positionX: pos.x, positionY: pos.y },
-      item.url,
-    );
-  }
-
-  function setPos(axis: 'x' | 'y', value: number) {
-    if (effective.kind === 'none' || effective.ref === null) return;
-    const next: LinkPageBackground = {
-      kind: effective.kind,
-      ref: effective.ref,
-      positionX: axis === 'x' ? value : effective.positionX,
-      positionY: axis === 'y' ? value : effective.positionY,
+  // Owner directive 2026-12-26: no Apply/Cancel/Position controls.
+  // A thumbnail click immediately stages for an instant preview and
+  // persists to the server in the same gesture.
+  async function pickLibrary(row: PublicLibraryBackground) {
+    const bg: LinkPageBackground = {
+      kind: 'library',
+      ref: row.id,
+      positionX: 50,
+      positionY: 50,
     };
-    // Position changes are always staged (so Apply/Cancel still own
-    // commit semantics). If nothing was staged yet, stage the committed
-    // row so the position tweak doesn't jump back on Cancel.
-    onStage(next);
+    onStage(bg);
+    await onApply(bg, null);
   }
 
-  function dragTo(clientX: number, clientY: number, bounds: DOMRect) {
-    const xPct = ((clientX - bounds.left) / bounds.width) * 100;
-    const yPct = ((clientY - bounds.top) / bounds.height) * 100;
-    const x = Math.max(0, Math.min(100, Math.round(xPct)));
-    const y = Math.max(0, Math.min(100, Math.round(yPct)));
-    if (effective.kind === 'none' || effective.ref === null) return;
-    onStage({
-      kind: effective.kind,
-      ref: effective.ref,
-      positionX: x,
-      positionY: y,
-    });
+  async function pickUpload(item: UploadItem) {
+    const bg: LinkPageBackground = {
+      kind: 'upload',
+      ref: item.ref,
+      positionX: 50,
+      positionY: 50,
+    };
+    onStage(bg, item.url);
+    await onApply(bg, item.url);
   }
 
-  async function apply() {
-    if (!hasStaged) return;
-    const stagedUploadUrl = staged && staged.kind === 'upload' && staged.ref
-      ? uploadsForCurrentView.find((u) => u.ref === staged.ref)?.url ?? null
-      : null;
-    await onApply(staged, stagedUploadUrl);
-  }
-
-  async function remove() {
-    // Remove operates on the committed state and persists immediately.
-    // Any staged selection is discarded.
-    await onApply({ kind: 'none', ref: null, positionX: 50, positionY: 50 });
-  }
-
-  function change() {
-    // Open the dropdown's picker view without losing the staged selection.
-    // In practice this just resets the collection to "all" so the owner
-    // can start browsing again; the staged selection is preserved.
-    setCollection('all');
+  async function pickColor(hex6: string) {
+    // Six lowercase hex chars, no `#` prefix — matches BG_REF_PATTERN.
+    const bg: LinkPageBackground = {
+      kind: 'color',
+      ref: hex6,
+      positionX: 50,
+      positionY: 50,
+    };
+    onStage(bg);
+    await onApply(bg, null);
   }
 
   async function handleUpload(e: React.ChangeEvent<HTMLInputElement>) {
@@ -987,9 +1056,14 @@ function BackgroundsPanel({
         <MyUploadsGrid
           items={uploadsForCurrentView}
           activeRef={activeUploadRef}
-          onPick={stageUpload}
+          onPick={pickUpload}
           error={uploadsError}
           loading={uploads === null}
+        />
+      ) : collection === 'colors' ? (
+        <SolidColorGrid
+          activeHex={effective.kind === 'color' ? effective.ref : null}
+          onPick={pickColor}
         />
       ) : filteredLibrary.length === 0 ? (
         <div
@@ -1006,148 +1080,90 @@ function BackgroundsPanel({
           </p>
         </div>
       ) : (
-        <div
-          data-testid="link-page-bg-grid"
-          className="grid grid-cols-2 gap-2"
-        >
-          {filteredLibrary.map((row) => {
-            const selected = activeLibraryId === row.id;
-            return (
-              <button
-                key={row.id}
-                type="button"
-                onClick={() => stageLibrary(row)}
-                data-testid={`link-page-bg-thumb-${row.id}`}
-                aria-pressed={selected}
-                className={`group relative aspect-[16/10] overflow-hidden rounded-lg ring-2 transition
-                  ${selected
-                    ? 'ring-orange-500 shadow-md'
-                    : 'ring-transparent hover:ring-orange-300'}`}
-                title={row.name}
+        (() => {
+          const totalPages = Math.max(1, Math.ceil(filteredLibrary.length / PAGE_SIZE));
+          const currentPage = Math.min(page1Based, totalPages);
+          const start = (currentPage - 1) * PAGE_SIZE;
+          const pageRows = filteredLibrary.slice(start, start + PAGE_SIZE);
+          return (
+            <>
+              <div
+                data-testid="link-page-bg-grid"
+                className="grid grid-cols-2 gap-2"
               >
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={row.thumb}
-                  alt={row.name}
-                  loading="lazy"
-                  decoding="async"
-                  className="absolute inset-0 w-full h-full object-cover"
-                />
-                <span className="absolute left-0 right-0 bottom-0 px-1.5 py-1 bg-gradient-to-t from-black/60 to-transparent text-[9px] font-semibold text-white truncate">
-                  {row.name}
-                </span>
-                {selected && (
-                  <span
-                    aria-hidden="true"
-                    className="absolute top-1 right-1 w-5 h-5 rounded-full bg-white text-orange-600 grid place-items-center text-[10px] font-black shadow"
+                {pageRows.map((row) => {
+                  const selected = activeLibraryId === row.id;
+                  return (
+                    <button
+                      key={row.id}
+                      type="button"
+                      onClick={() => { void pickLibrary(row); }}
+                      data-testid={`link-page-bg-thumb-${row.id}`}
+                      aria-pressed={selected}
+                      className={`group relative aspect-[16/10] overflow-hidden rounded-lg ring-2 transition
+                        ${selected
+                          ? 'ring-orange-500 shadow-md'
+                          : 'ring-transparent hover:ring-orange-300'}`}
+                      title={row.name}
+                    >
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={row.thumb}
+                        alt={row.name}
+                        loading="lazy"
+                        decoding="async"
+                        className="absolute inset-0 w-full h-full object-cover"
+                      />
+                      <span className="absolute left-0 right-0 bottom-0 px-1.5 py-1 bg-gradient-to-t from-black/60 to-transparent text-[9px] font-semibold text-white truncate">
+                        {row.name}
+                      </span>
+                      {selected && (
+                        <span
+                          aria-hidden="true"
+                          className="absolute top-1 right-1 w-5 h-5 rounded-full bg-white text-orange-600 grid place-items-center text-[10px] font-black shadow"
+                        >
+                          ✓
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+              {totalPages > 1 && (
+                <div
+                  data-testid="link-page-bg-pager"
+                  className="mt-3 flex items-center justify-between"
+                >
+                  <button
+                    type="button"
+                    data-testid="link-page-bg-prev"
+                    onClick={() => setPage1Based((p) => Math.max(1, p - 1))}
+                    disabled={currentPage <= 1}
+                    className="px-3 py-1.5 rounded-lg border border-ink-200 text-[11px] font-semibold text-ink-800 bg-white disabled:opacity-40 disabled:cursor-not-allowed hover:bg-ink-50"
                   >
-                    ✓
+                    ← Previous
+                  </button>
+                  <span
+                    data-testid="link-page-bg-page-indicator"
+                    className="text-[10px] font-semibold text-ink-600"
+                  >
+                    Page {currentPage} of {totalPages}
                   </span>
-                )}
-              </button>
-            );
-          })}
-        </div>
+                  <button
+                    type="button"
+                    data-testid="link-page-bg-next"
+                    onClick={() => setPage1Based((p) => Math.min(totalPages, p + 1))}
+                    disabled={currentPage >= totalPages}
+                    className="px-3 py-1.5 rounded-lg border border-ink-200 text-[11px] font-semibold text-ink-800 bg-white disabled:opacity-40 disabled:cursor-not-allowed hover:bg-ink-50"
+                  >
+                    Next →
+                  </button>
+                </div>
+              )}
+            </>
+          );
+        })()
       )}
-
-      {/* Position controls — visible whenever a background is staged OR committed. */}
-      {effective.kind !== 'none' && effective.ref !== null && (
-        <div
-          data-testid="link-page-bg-controls"
-          className="mt-4 rounded-xl border border-ink-200 bg-white p-3 space-y-3"
-        >
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-ink-700">
-              Position
-            </span>
-            <span className="text-[9px] font-bold uppercase tracking-widest text-ink-400">
-              Drag the dot
-            </span>
-          </div>
-
-          <DraggableMinimap
-            positionX={effective.positionX}
-            positionY={effective.positionY}
-            onDrag={dragTo}
-          />
-
-          <label className="block">
-            <span className="flex items-center justify-between text-[10px] font-semibold text-ink-600">
-              <span>Horizontal</span><span>{Math.round(effective.positionX)}%</span>
-            </span>
-            <input
-              type="range"
-              min={0}
-              max={100}
-              step={1}
-              value={effective.positionX}
-              onChange={(e) => setPos('x', Number(e.target.value))}
-              data-testid="link-page-bg-pos-x"
-              className="mt-1 w-full accent-orange-500"
-              aria-label="Background horizontal position"
-            />
-          </label>
-
-          <label className="block">
-            <span className="flex items-center justify-between text-[10px] font-semibold text-ink-600">
-              <span>Vertical</span><span>{Math.round(effective.positionY)}%</span>
-            </span>
-            <input
-              type="range"
-              min={0}
-              max={100}
-              step={1}
-              value={effective.positionY}
-              onChange={(e) => setPos('y', Number(e.target.value))}
-              data-testid="link-page-bg-pos-y"
-              className="mt-1 w-full accent-orange-500"
-              aria-label="Background vertical position"
-            />
-          </label>
-        </div>
-      )}
-
-      {/* Apply / Cancel / Change / Remove action bar. */}
-      <div
-        data-testid="link-page-bg-actions"
-        className="mt-4 flex flex-wrap gap-2"
-      >
-        <button
-          type="button"
-          onClick={() => { void apply(); }}
-          disabled={!hasStaged}
-          data-testid="link-page-bg-apply"
-          className="flex-1 min-w-[88px] px-3 py-2 rounded-lg bg-orange-500 text-white text-xs font-bold uppercase tracking-wider hover:bg-orange-600 active:bg-orange-700 disabled:opacity-40 disabled:hover:bg-orange-500 transition-colors"
-        >
-          Apply
-        </button>
-        <button
-          type="button"
-          onClick={onCancel}
-          disabled={!hasStaged}
-          data-testid="link-page-bg-cancel"
-          className="flex-1 min-w-[88px] px-3 py-2 rounded-lg bg-white border border-ink-300 text-ink-700 text-xs font-bold uppercase tracking-wider hover:bg-ink-50 disabled:opacity-40"
-        >
-          Cancel
-        </button>
-        <button
-          type="button"
-          onClick={change}
-          data-testid="link-page-bg-change"
-          className="flex-1 min-w-[88px] px-3 py-2 rounded-lg bg-white border border-ink-300 text-ink-700 text-xs font-bold uppercase tracking-wider hover:bg-ink-50"
-        >
-          Change
-        </button>
-        <button
-          type="button"
-          onClick={() => { void remove(); }}
-          disabled={committed.kind === 'none'}
-          data-testid="link-page-bg-remove"
-          className="flex-1 min-w-[88px] px-3 py-2 rounded-lg bg-white border border-ink-300 text-ink-700 text-xs font-bold uppercase tracking-wider hover:bg-red-50 hover:text-red-600 hover:border-red-200 disabled:opacity-40"
-        >
-          Remove
-        </button>
-      </div>
 
       {/* Upload affordance — part of My Uploads but always reachable. */}
       <div className="mt-4 rounded-xl border border-ink-200 bg-white p-3">
@@ -1280,59 +1296,95 @@ function MyUploadsGrid({
   );
 }
 
-function DraggableMinimap({
-  positionX,
-  positionY,
-  onDrag,
+/**
+ * SolidColorGrid — swatch palette picker for the 'Solid colours'
+ * collection. Owner directive 2026-12-26: "user must have option
+ * backgrounds just standard color option" + "we can fit more colors".
+ * No `#` prefix on stored refs — the resolver prepends it at render
+ * time. All entries are 6 lowercase hex chars; validator enforces.
+ */
+const SOLID_COLOR_SWATCHES: ReadonlyArray<{ hex6: string; label: string }> = [
+  // Neutrals / warm
+  { hex6: 'ffffff', label: 'White' },
+  { hex6: 'f5f1e8', label: 'Warm sand' },
+  { hex6: 'e8ddc0', label: 'Cream' },
+  { hex6: 'd6cfc0', label: 'Linen' },
+  { hex6: '94a3b8', label: 'Pebble' },
+  { hex6: '334155', label: 'Slate' },
+  { hex6: '0b0e1a', label: 'Ink' },
+  { hex6: '000000', label: 'Black' },
+  // Warm / brand
+  { hex6: 'ff7200', label: 'NX orange' },
+  { hex6: 'ffc107', label: 'Amber' },
+  { hex6: 'fde68a', label: 'Butter' },
+  { hex6: 'ff4e50', label: 'Rose' },
+  { hex6: 'be123c', label: 'Crimson' },
+  { hex6: 'f472b6', label: 'Pink' },
+  { hex6: 'a855f7', label: 'Purple' },
+  { hex6: '6366f1', label: 'Indigo' },
+  // Cool
+  { hex6: '60a5fa', label: 'Sky' },
+  { hex6: '1d4ed8', label: 'Blue' },
+  { hex6: '0e7490', label: 'Deep teal' },
+  { hex6: '1fb6a8', label: 'Teal' },
+  { hex6: '7adfbb', label: 'Mint' },
+  { hex6: '22c55e', label: 'Green' },
+  { hex6: '365314', label: 'Olive' },
+  { hex6: '713f12', label: 'Bronze' },
+];
+
+function SolidColorGrid({
+  activeHex,
+  onPick,
 }: {
-  positionX: number;
-  positionY: number;
-  onDrag: (clientX: number, clientY: number, bounds: DOMRect) => void;
+  activeHex: string | null;
+  onPick: (hex6: string) => void | Promise<void>;
 }) {
-  const ref = useRef<HTMLDivElement | null>(null);
-  const [dragging, setDragging] = useState(false);
-
-  function begin(e: React.PointerEvent<HTMLDivElement>) {
-    const el = ref.current;
-    if (!el) return;
-    el.setPointerCapture(e.pointerId);
-    setDragging(true);
-    const bounds = el.getBoundingClientRect();
-    onDrag(e.clientX, e.clientY, bounds);
-  }
-  function move(e: React.PointerEvent<HTMLDivElement>) {
-    if (!dragging) return;
-    const el = ref.current;
-    if (!el) return;
-    const bounds = el.getBoundingClientRect();
-    onDrag(e.clientX, e.clientY, bounds);
-  }
-  function end(e: React.PointerEvent<HTMLDivElement>) {
-    const el = ref.current;
-    if (el && el.hasPointerCapture(e.pointerId)) el.releasePointerCapture(e.pointerId);
-    setDragging(false);
-  }
-
-  const x = Math.max(0, Math.min(100, positionX));
-  const y = Math.max(0, Math.min(100, positionY));
+  // Owner directive 2026-12-26: each swatch is a round button showing
+  // the page colour, with the colour name printed underneath.
   return (
     <div
-      ref={ref}
-      data-testid="link-page-bg-minimap"
-      onPointerDown={begin}
-      onPointerMove={move}
-      onPointerUp={end}
-      onPointerCancel={end}
-      className={`relative w-full aspect-[16/9] rounded-md bg-gradient-to-br from-ink-200 to-ink-300 overflow-hidden touch-none select-none
-        ${dragging ? 'cursor-grabbing' : 'cursor-grab'}`}
-      role="slider"
-      aria-label="Background focal point"
-      aria-valuetext={`${Math.round(x)}%, ${Math.round(y)}%`}
+      data-testid="link-page-bg-colors"
+      className="grid grid-cols-4 gap-2"
     >
-      <span
-        className="pointer-events-none absolute w-4 h-4 -translate-x-1/2 -translate-y-1/2 rounded-full bg-orange-500 ring-2 ring-white shadow"
-        style={{ left: `${x}%`, top: `${y}%` }}
-      />
+      {SOLID_COLOR_SWATCHES.map((s) => {
+        const selected = activeHex === s.hex6;
+        return (
+          <button
+            key={s.hex6}
+            type="button"
+            onClick={() => { void onPick(s.hex6); }}
+            data-testid={`link-page-bg-color-${s.hex6}`}
+            aria-pressed={selected}
+            title={s.label}
+            className="group flex flex-col items-center gap-1 focus:outline-none"
+          >
+            <span
+              aria-hidden="true"
+              className={`relative block w-10 h-10 rounded-full ring-1 transition
+                ${selected
+                  ? 'ring-2 ring-orange-500 shadow-md'
+                  : 'ring-ink-200 group-hover:ring-orange-300'}`}
+              style={{ backgroundColor: `#${s.hex6}` }}
+            >
+              {selected && (
+                <span
+                  aria-hidden="true"
+                  className="absolute -top-0.5 -right-0.5 w-3.5 h-3.5 rounded-full bg-white text-orange-600 grid place-items-center text-[8px] font-black shadow"
+                >
+                  ✓
+                </span>
+              )}
+            </span>
+            <span
+              className={`text-[10px] font-semibold leading-tight text-center truncate max-w-full
+                ${selected ? 'text-orange-700' : 'text-ink-700 group-hover:text-ink-900'}`}
+            >
+              {s.label}
+            </span>
+          </button>
+        );
+      })}
     </div>
   );
 }
