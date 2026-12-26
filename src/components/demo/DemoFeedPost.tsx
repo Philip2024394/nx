@@ -3,18 +3,26 @@
 /**
  * DemoFeedPost — a single feed card for the Creator Services demo.
  *
- * Layout (owner directive 2026-12-25): video post AT THE TOP, Creator
- * Services container directly UNDERNEATH it. Multiple cards stack in a
- * vertical scroll. This is deliberately NOT the fullscreen TikTok-style
- * /live feed — the owner wants to see the service relationship to the
- * video at a glance, without having to pull up a sheet.
+ * Owner-authorised layout late 2026-12-26: full-viewport, TikTok-style.
+ *   - The video (or image) fills the entire viewport — full height AND
+ *     width, no card border, no aspect-ratio box.
+ *   - Identity overlays the TOP of the video, padded clear of the
+ *     iPhone/Android earpiece via `env(safe-area-inset-top)`.
+ *   - Service description overlays over the video, immediately above
+ *     the gig container.
+ *   - Gig container (`CreatorFooterCard`, tinted-black variant) sits
+ *     as a bottom overlay on the SAME post — ★ rating · Available ·
+ *     Hire price · Hire button · "More from this creator" expand.
  *
- * Auto-play: the video starts playing (muted, looped) the first time the
- * card enters the viewport. Pauses when leaves.
+ * Auto-play: starts the video (muted, looped) the first time the post
+ * enters the viewport; pauses when it leaves. Each post snaps to full
+ * viewport so only one plays at a time.
  */
 import { useEffect, useRef, useState } from 'react';
 import type { DemoCreatorService } from '@/lib/demo/creator-services';
-import { CreatorServicesContainer } from './CreatorServicesContainer';
+import { CreatorFooterCard } from './CreatorFooterCard';
+import { CreatorTrustRail } from './CreatorTrustRail';
+import { CreatorTrustPanel, type TrustView } from './CreatorTrustPanel';
 
 interface Props {
   service: DemoCreatorService;
@@ -22,12 +30,12 @@ interface Props {
 
 export function DemoFeedPost({ service }: Props) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
-  const cardRef = useRef<HTMLDivElement | null>(null);
-  const [showCaption, setShowCaption] = useState(false);
-  const [muted, setMuted] = useState(true);
+  const sectionRef = useRef<HTMLElement | null>(null);
+  const [trustView, setTrustView] = useState<TrustView | null>(null);
+  const [footerExpanded, setFooterExpanded] = useState(false);
 
   useEffect(() => {
-    const el = cardRef.current;
+    const el = sectionRef.current;
     const v = videoRef.current;
     if (!el || !v) return;
     const io = new IntersectionObserver(
@@ -46,110 +54,133 @@ export function DemoFeedPost({ service }: Props) {
     return () => io.disconnect();
   }, []);
 
-  const { creator, feedPost } = service;
+  const { creator, feedPost, product } = service;
 
   return (
-    <article
-      ref={cardRef}
+    <section
+      ref={sectionRef}
       data-testid="demo-feed-post"
-      className="overflow-hidden rounded-2xl border border-ink-100 bg-white shadow-[0_1px_2px_rgba(10,11,16,0.06),0_8px_24px_rgba(10,11,16,0.06)]"
+      className="relative h-[100dvh] w-full snap-start overflow-hidden bg-black text-white"
+      style={{ backgroundColor: feedPost.backgroundColor }}
+      aria-label={`${creator.displayName} — ${product.name}`}
     >
-      {/* Creator identity strip */}
-      <header className="flex items-center gap-3 px-4 py-3">
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img
-          src={creator.profileImage}
-          alt=""
-          className="h-10 w-10 rounded-full border border-ink-100 object-cover"
-        />
+      {/* Media — full-bleed, behind everything */}
+      <video
+        ref={videoRef}
+        src={feedPost.videoSrc}
+        poster={feedPost.posterSrc}
+        className="absolute inset-0 h-full w-full object-cover"
+        playsInline
+        autoPlay
+        loop
+        preload="auto"
+        aria-label={feedPost.caption}
+      />
+
+      {/* TOP OVERLAY — identity, earpiece-safe. `pr-16` leaves room for
+          the right-side trust rail so identity text never crosses it. */}
+      <div
+        data-testid="creator-identity-overlay"
+        className="absolute inset-x-0 top-0 z-10 flex items-start gap-3 bg-gradient-to-b from-black/60 via-black/30 to-transparent px-4 pb-6 pr-16"
+        style={{
+          paddingTop: 'max(0.75rem, env(safe-area-inset-top))',
+        }}
+      >
+        {/* Square profile w/ online rim-pulse (green heartbeat) */}
+        <div
+          className={[
+            'flex-none rounded-md p-[2px]',
+            creator.online ? 'bg-emerald-500 rim-pulse' : 'bg-white/30',
+          ].join(' ')}
+          aria-label={creator.online ? 'Online' : 'Offline'}
+        >
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={creator.profileImage}
+            alt=""
+            className="h-11 w-11 rounded-[4px] object-cover"
+          />
+        </div>
+
         <div className="min-w-0 flex-1">
-          <div className="truncate text-sm font-semibold text-ink-900">
+          <div className="truncate text-sm font-semibold text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.6)]">
             {creator.displayName}
           </div>
-          <div className="flex items-center gap-1.5 text-xs text-ink-500">
-            <span>{creator.handle}</span>
-            <span aria-hidden>·</span>
-            <span>{creator.tagline}</span>
+          <div className="mt-1 flex items-center gap-1.5">
+            {/* Dark-red map-pin heartbeat */}
+            <span
+              className="map-pin-pulse inline-flex h-5 w-5 flex-none items-center justify-center rounded-full bg-red-700 text-white"
+              aria-hidden
+            >
+              <svg viewBox="0 0 24 24" className="h-3 w-3 fill-current">
+                <path d="M12 2a7 7 0 0 0-7 7c0 5.25 7 13 7 13s7-7.75 7-13a7 7 0 0 0-7-7zm0 9.5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5z" />
+              </svg>
+            </span>
+            <span className="truncate text-xs font-medium text-white/90 drop-shadow-[0_1px_2px_rgba(0,0,0,0.6)]">
+              {creator.country}
+            </span>
           </div>
         </div>
-        <button
-          type="button"
-          className="rounded-full border border-ink-200 px-3 py-1 text-xs font-semibold text-ink-700 hover:bg-ink-50"
-        >
-          Follow
-        </button>
-      </header>
+      </div>
 
-      {/* Video — the main attraction */}
+      {/* RIGHT-SIDE TRUST RAIL — Back + Performance/Reviews/Delivery/
+          Trust/Projects/About buttons. Each opens a popup over the
+          feed without navigating away. Hidden while the footer's
+          "More from this creator" panel is expanded so the rail
+          doesn't fight the expanded gig list for the same screen. */}
+      {!footerExpanded && <CreatorTrustRail onOpen={(v) => setTrustView(v)} />}
+
+      {/* Mid-overlay — social counters, sitting over the gig
+          description text in the bottom overlay stack. */}
+      <div className="pointer-events-none absolute bottom-[210px] left-3 z-20 flex items-center gap-2 text-[11px] font-medium text-white">
+        <span className="rounded-full bg-black/55 px-2 py-0.5 backdrop-blur-sm">
+          ♥ {feedPost.likeCount.toLocaleString('en-US')}
+        </span>
+        <span className="rounded-full bg-black/55 px-2 py-0.5 backdrop-blur-sm">
+          💬 {feedPost.commentCount.toLocaleString('en-US')}
+        </span>
+        <span className="rounded-full bg-black/55 px-2 py-0.5 backdrop-blur-sm">
+          👁 {feedPost.viewCount.toLocaleString('en-US')}
+        </span>
+      </div>
+
+      {/* BOTTOM STACK — description overlay + tinted-black gig
+          container, pinned to the bottom of the post. */}
       <div
-        className="relative bg-ink-900"
-        style={{ aspectRatio: '9 / 14' }}
+        className="absolute inset-x-0 bottom-0 z-10"
+        style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
       >
-        <video
-          ref={videoRef}
-          src={feedPost.videoSrc}
-          poster={feedPost.posterSrc}
-          className="absolute inset-0 h-full w-full object-cover"
-          playsInline
-          autoPlay
-          muted={muted}
-          loop
-          preload="auto"
-          aria-label={feedPost.caption}
-        />
-        {/* Mute toggle */}
-        <button
-          type="button"
-          onClick={() => setMuted((m) => !m)}
-          aria-label={muted ? 'Unmute video' : 'Mute video'}
-          className="absolute bottom-3 right-3 flex h-9 w-9 items-center justify-center rounded-full bg-black/60 text-white backdrop-blur-sm hover:bg-black/80"
+        {/* Description overlay sits immediately above the tinted
+            container, so both read as one visual stack on top of the
+            video. */}
+        <div
+          data-testid="creator-description-overlay"
+          className="bg-gradient-to-t from-black/70 via-black/35 to-transparent px-4 pb-3 pt-10"
         >
-          {muted ? (
-            <svg viewBox="0 0 24 24" className="h-4 w-4 fill-current" aria-hidden>
-              <path d="M3.63 3.63L2.22 5.05 6.17 9H3v6h4l5 5v-6.17l4.95 4.95a7.4 7.4 0 0 1-2.04 1.02l1.52 1.52a9.3 9.3 0 0 0 2.02-1.1l1.15 1.15 1.41-1.41L3.63 3.63zM19 12c0 .94-.2 1.83-.55 2.64l1.5 1.5A8.95 8.95 0 0 0 21 12c0-4.28-2.99-7.86-7-8.77v2.06c2.89.86 5 3.54 5 6.71zM16.5 12A4.5 4.5 0 0 0 14 7.97v1.79l2.48 2.48c.01-.08.02-.16.02-.24zM12 4L9.91 6.09 12 8.18V4z" />
-            </svg>
-          ) : (
-            <svg viewBox="0 0 24 24" className="h-4 w-4 fill-current" aria-hidden>
-              <path d="M3 10v4h4l5 5V5L7 10H3zm13.5 2A4.5 4.5 0 0 0 14 7.97v8.05A4.5 4.5 0 0 0 16.5 12zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z" />
-            </svg>
-          )}
-        </button>
+          <p className="line-clamp-2 text-sm font-medium leading-snug text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.65)]">
+            {product.description}
+          </p>
+        </div>
 
-        {/* Social proof strip (bottom-left overlay) */}
-        <div className="pointer-events-none absolute bottom-3 left-3 flex items-center gap-3 text-[11px] font-medium text-white">
-          <span className="rounded-full bg-black/55 px-2 py-0.5 backdrop-blur-sm">
-            ♥ {feedPost.likeCount.toLocaleString('en-US')}
-          </span>
-          <span className="rounded-full bg-black/55 px-2 py-0.5 backdrop-blur-sm">
-            💬 {feedPost.commentCount.toLocaleString('en-US')}
-          </span>
-          <span className="rounded-full bg-black/55 px-2 py-0.5 backdrop-blur-sm">
-            👁 {feedPost.viewCount.toLocaleString('en-US')}
-          </span>
+        {/* Tinted-black gig container — inset from screen edges and the
+            bottom safe-area so the card floats rather than hugging. */}
+        <div className="px-3 pb-3">
+          <CreatorFooterCard
+            service={service}
+            onExpandedChange={setFooterExpanded}
+          />
         </div>
       </div>
 
-      {/* Caption */}
-      <div className="px-4 pt-3">
-        <button
-          type="button"
-          onClick={() => setShowCaption((s) => !s)}
-          className="w-full text-left text-sm leading-snug text-ink-800 focus:outline-none"
-          aria-expanded={showCaption}
-        >
-          <span className={showCaption ? '' : 'line-clamp-2'}>{feedPost.caption}</span>
-          {feedPost.caption.length > 100 && (
-            <span className="ml-1 text-xs font-semibold text-ink-500">
-              {showCaption ? ' Show less' : ' Show more'}
-            </span>
-          )}
-        </button>
-      </div>
-
-      {/* Creator Services container — directly underneath the video */}
-      <div className="px-4 pb-4">
-        <CreatorServicesContainer service={service} />
-      </div>
-    </article>
+      {/* Trust & performance popup — opens over the feed, closes back
+          to the feed. No navigation. */}
+      {trustView && (
+        <CreatorTrustPanel
+          creator={creator}
+          view={trustView}
+          onClose={() => setTrustView(null)}
+        />
+      )}
+    </section>
   );
 }

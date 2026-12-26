@@ -8,9 +8,10 @@
  *   - Only one item is the "active" one (plays video, fires view ping).
  *   - Loading more pages via infinite scroll when within 2 items of end.
  *   - Tab switcher for For You / Subscribing / Creator Hire sits above the
- *     feed (owner-sealed 2026-12-23: Creator Hire replaces the prior
- *     Matches tab; same "do NOT fake" rule applies — dim until the Hire
- *     backend is real).
+ *     feed. Owner directive late 2026-12-26: the Creator Hire tab now
+ *     navigates to the real `/creator` page (see FeedTabs). For You and
+ *     Subscribing remain in-feed switches, so this viewer only handles
+ *     those two tab values in its render paths.
  *
  * Principle #3: feed quality over gesture. We rely on native scroll-snap
  * so touch, trackpad and keyboard all behave correctly without custom
@@ -34,7 +35,6 @@ interface Props {
 export function FeedViewer({ initialTab = 'for_you', isClaimed, viewerUserId }: Props) {
   const [tab, setTab] = useState<FeedTab>(initialTab);
   const [items, setItems] = useState<FeedPostView[]>([]);
-  const [creatorHireSupported, setCreatorHireSupported] = useState(true);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [end, setEnd] = useState(false);
@@ -52,7 +52,6 @@ export function FeedViewer({ initialTab = 'for_you', isClaimed, viewerUserId }: 
       const r = await fetch(`/api/live/feed?${params.toString()}`);
       const j = await r.json();
       if (!r.ok || !j.ok) throw new Error(j.error ?? 'feed_failed');
-      setCreatorHireSupported(j.supported !== false || targetTab !== 'creator_hire');
       setItems((prev) => before ? [...prev, ...j.items] : j.items);
       if ((j.items as FeedPostView[]).length < 10) setEnd(true);
     } catch (e) {
@@ -120,7 +119,7 @@ export function FeedViewer({ initialTab = 'for_you', isClaimed, viewerUserId }: 
   return (
     <div className="fixed inset-0 bg-black text-white">
       <header className="absolute top-0 left-0 right-0 z-20 bg-gradient-to-b from-black/60 to-transparent">
-        <FeedTabs active={tab} onChange={setTab} creatorHireSupported={creatorHireSupported} />
+        <FeedTabs active={tab} onChange={setTab} />
       </header>
 
       {/* Sponsor DEMO confirmation banner — renders only when the page
@@ -135,33 +134,24 @@ export function FeedViewer({ initialTab = 'for_you', isClaimed, viewerUserId }: 
         aria-roledescription="carousel"
         aria-label={`NEX Live ${tab.replace('_', ' ')} feed`}
       >
-        {tab === 'creator_hire' && !creatorHireSupported ? (
-          <div className="flex h-full flex-col items-center justify-center gap-3 px-6 text-center">
-            <h2 className="text-xl font-semibold">Creator Hire coming later</h2>
-            <p className="max-w-sm text-sm text-white/70">
-              This tab lights up when NEX Hire is live. We won&apos;t fake it.
-            </p>
+        {items.map((it, i) => (
+          <div key={it.post.id} data-live-card data-live-idx={i}>
+            <PostCard
+              item={it}
+              active={i === activeIdx}
+              isClaimed={isClaimed}
+              onCommentClick={() => setCommentsFor(it.post.id)}
+              onMoreClick={() => setMoreFor(it.post.id)}
+            />
           </div>
-        ) : (
-          items.map((it, i) => (
-            <div key={it.post.id} data-live-card data-live-idx={i}>
-              <PostCard
-                item={it}
-                active={i === activeIdx}
-                isClaimed={isClaimed}
-                onCommentClick={() => setCommentsFor(it.post.id)}
-                onMoreClick={() => setMoreFor(it.post.id)}
-              />
-            </div>
-          ))
-        )}
+        ))}
         {loading && (
           <div className="flex h-24 items-center justify-center text-sm text-white/70" aria-live="polite">Loading…</div>
         )}
         {end && items.length > 0 && (
           <div className="flex h-32 items-center justify-center text-sm text-white/60">You&apos;re all caught up.</div>
         )}
-        {!loading && items.length === 0 && tab !== 'creator_hire' && (
+        {!loading && items.length === 0 && (
           <div className="flex h-full flex-col items-center justify-center gap-2 px-6 text-center">
             <h2 className="text-xl font-semibold">Nothing to show yet</h2>
             <p className="max-w-sm text-sm text-white/70">

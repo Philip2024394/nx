@@ -553,6 +553,39 @@ export default async function Home() {
           </div>
         </section>
 
+        {/* ============ NEX CREATORS DIRECTORY ENTRY ============
+            Lightweight tile so the directory has a canonical "Creators"
+            route to send people to (and so /creator's Back button has
+            a real destination). Deliberately lighter padding than its
+            heavy neighbours — reads as a bridging tile, not a full
+            marketing section. Owner-approved option "c" 2026-12-26. */}
+        <section className="relative py-12 sm:py-16 px-5 sm:px-8">
+          <div className="max-w-3xl mx-auto">
+            <Link
+              href="/creator"
+              className="group block rounded-2xl border border-ink-100 bg-white p-6 sm:p-8 shadow-soft hover:shadow-[0_20px_60px_-30px_rgba(10,11,16,0.35)] hover:-translate-y-0.5 transition"
+            >
+              <div className="flex items-start justify-between gap-6">
+                <div className="flex-1 min-w-0">
+                  <div className="text-[11px] uppercase tracking-wider text-brand-600 font-bold">
+                    NEX Creators
+                  </div>
+                  <h2 className="mt-2 text-xl sm:text-2xl font-bold text-ink-900 leading-tight">
+                    Hire creators for professional work
+                  </h2>
+                  <p className="mt-2 text-sm text-ink-600 leading-snug">
+                    Commission styling, video, photography and more. Browse creator feeds, hire an advertised gig, or send a custom brief for anything else they can do.
+                  </p>
+                </div>
+                <span className="flex-none inline-flex items-center gap-1 px-4 py-2 rounded-xl bg-brand-500 text-white text-[13px] font-semibold group-hover:bg-brand-600 transition shadow-[0_8px_24px_-6px_rgba(10,11,16,0.35)]">
+                  Open Creators
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
+                </span>
+              </div>
+            </Link>
+          </div>
+        </section>
+
         {/* ============ NEX CHAT ============ */}
         <section className="relative py-20 sm:py-28 px-5 sm:px-8">
           <div className="max-w-6xl mx-auto grid lg:grid-cols-2 gap-14 lg:gap-20 items-center">

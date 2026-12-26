@@ -8,10 +8,13 @@
  * collapses the link set behind an accessible toggle.
  *
  * Only exposes destinations that lead to real, working routes:
- *   Explore  → /alex   (seed demo destination)
- *   Inbox    → /inbox  (visitor inbox)
- *   How it works → #how (in-page anchor)
- *   Sign in  → /claim  (guest → claimed)
+ *   Explore       → /alex    (seed demo destination)
+ *   Live          → /live    (NEX Live feed — guest discoverable)
+ *   Promo         → /promo   (current NEX promotions landing)
+ *   Creator       → /creator (Creator Services feed + hire journey)
+ *   How it works  → #how     (in-page anchor)
+ *   Inbox         → /inbox   (visitor inbox)
+ *   Sign in       → /claim   (guest → claimed)
  */
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
@@ -49,6 +52,15 @@ export default function LandingNav() {
         <div className="hidden md:flex items-center gap-1 text-[13px] font-medium text-ink-600">
           <Link href="/alex" className="px-3 py-2 rounded-lg hover:text-ink-900 hover:bg-ink-50 transition">
             Explore
+          </Link>
+          <Link href="/live" className="px-3 py-2 rounded-lg hover:text-ink-900 hover:bg-ink-50 transition">
+            Live
+          </Link>
+          <Link href="/promo" className="px-3 py-2 rounded-lg hover:text-ink-900 hover:bg-ink-50 transition">
+            Promo
+          </Link>
+          <Link href="/creator" className="px-3 py-2 rounded-lg hover:text-ink-900 hover:bg-ink-50 transition">
+            Creator
           </Link>
           <a href="#how" className="px-3 py-2 rounded-lg hover:text-ink-900 hover:bg-ink-50 transition">
             How it works
@@ -93,6 +105,15 @@ export default function LandingNav() {
           <div className="px-5 py-3 flex flex-col gap-1 text-sm font-medium text-ink-700">
             <Link href="/alex" onClick={() => setMobileOpen(false)} className="px-3 py-3 rounded-lg hover:bg-ink-50">
               Explore a NEX
+            </Link>
+            <Link href="/live" onClick={() => setMobileOpen(false)} className="px-3 py-3 rounded-lg hover:bg-ink-50">
+              Live
+            </Link>
+            <Link href="/promo" onClick={() => setMobileOpen(false)} className="px-3 py-3 rounded-lg hover:bg-ink-50">
+              Promo
+            </Link>
+            <Link href="/creator" onClick={() => setMobileOpen(false)} className="px-3 py-3 rounded-lg hover:bg-ink-50">
+              Creator
             </Link>
             <a href="#how" onClick={() => setMobileOpen(false)} className="px-3 py-3 rounded-lg hover:bg-ink-50">
               How NEX works

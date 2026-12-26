@@ -27,6 +27,13 @@ const DEMOS = [
       'Shows how a creator configures a service using the existing product editor, with the Creator Service kind toggle and three-package variant panel exposed. Publish routes to the demo feed.',
     badge: 'Creator journey',
   },
+  {
+    href: '/demo/chat-starter',
+    title: 'Personal chat starter',
+    body:
+      'Entry point for an ordinary person-to-person conversation inside the shared NEX chat — no Hire brief, no payment safety notice. Proves the chat surface supports non-Hire conversation kinds.',
+    badge: 'Universal chat',
+  },
 ];
 
 export default function DemoIndexPage() {

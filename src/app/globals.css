@@ -164,6 +164,28 @@ body {
   animation: rim-pulse 1.6s ease-in-out infinite;
 }
 
+/*
+ * Map-pin heartbeat for the Creator footer overlay (owner directive
+ * 2026-12-26). The pin icon itself is coloured dark red; this
+ * keyframe adds the repeating "heartbeat" ring + micro-scale so the
+ * location reads as alive without being noisy. Mirrors `rim-pulse`
+ * but in red-700 so it is unmistakably the location signal rather
+ * than the online signal.
+ */
+@keyframes map-pin-pulse {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(185, 28, 28, 0.6);
+    transform: scale(1);
+  }
+  50% {
+    box-shadow: 0 0 0 6px rgba(185, 28, 28, 0);
+    transform: scale(1.08);
+  }
+}
+.map-pin-pulse {
+  animation: map-pin-pulse 1.4s ease-in-out infinite;
+}
+
 /* Keyboard-safe scroll area for chat.
  * Owner directive 2026-12-19: hide the scrollbar on chat threads — it adds
  * visual noise and visitors don't need the chrome to know they can scroll

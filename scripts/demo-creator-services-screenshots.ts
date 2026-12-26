@@ -58,16 +58,11 @@ try {
   console.log('✓ 03-selection.png');
 
   // --- 4. Chat handoff ------------------------------------------------
-  // Press Hire CTA on the first service (button text is "Hire {firstName}")
-  const hireBtn = page.locator('[data-testid="hire-creator"]').first();
-  await hireBtn.scrollIntoViewIfNeeded();
-  await hireBtn.click();
-  await page.waitForURL(/\/demo\/hire\?/, { timeout: 5_000 });
-  await page.waitForTimeout(400);
-
-  // Press Send to Chat to land on /demo/chat
-  const sendBtn = page.getByRole('button', { name: /Send to NEX Chat/i });
-  await sendBtn.click();
+  // Owner directive late 2026-12-26: single "Discuss my project" CTA
+  // navigates straight into the shared NEX chat; no /demo/hire stop.
+  const discussBtn = page.locator('[data-testid="discuss-my-project"]').first();
+  await discussBtn.scrollIntoViewIfNeeded();
+  await discussBtn.click();
   await page.waitForURL(/\/demo\/chat\/demo_conv_/, { timeout: 5_000 });
   await page.waitForSelector('text=Hire enquiry opener', { timeout: 5_000 });
   await page.waitForTimeout(700);
