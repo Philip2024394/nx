@@ -279,32 +279,40 @@ test.describe('Phase 2 — live store persistence durability', () => {
     // actual restart with a spawned child server.
   });
 
-  test('restored-after-restart — spawn child server on 3017, publish, kill, respawn, read feed', async () => {
-    // This test owns a DEDICATED child dev server on port 3017 so it
-    // never collides with the harness server the rest of this file
-    // runs against. The proof surface: publish a post against child A
-    // (pid X), SIGTERM/kill child A, spawn child B (pid Y, Y≠X) on the
-    // same port, GET /api/live/feed on child B — assert the post id
-    // and caption survive.
+  test('restored-after-restart — spawn child on 3017 against real repo, publish, kill, respawn, read feed', async () => {
+    // Strategy A (owner-sealed 2026-12-28): spawn two sequential
+    // `next dev -p 3017` children against the REAL repo cwd (D:\nx).
+    // The prior scratch-cwd + mklink /J approach broke Next.js 15 App
+    // Router discovery (all requests returned 404). This test now runs
+    // inline with the rest of the launch-phases suite.
     //
-    // Allow up to 6 minutes — Windows Next.js dev boot + taskkill sweep
-    // + second boot can easily take 3–4 minutes on a cold cache.
-    test.setTimeout(6 * 60_000);
+    // Precondition: the harness MUST NOT be running on port 3000 at the
+    // same time as this test runs, because both would share the repo's
+    // .next/ directory and cause compile-cache collisions. The test
+    // asserts port 3000 AND port 3017 are free before spawn.
+    test.setTimeout(8 * 60_000);
 
     const PORT = 3017;
     const base = `http://localhost:${PORT}`;
 
-    // Fail loudly if port is already taken by something else.
-    const occupying = findListenPid(PORT);
-    expect(occupying, `port ${PORT} must be free before test; found pid ${occupying}`).toBeNull();
+    // Precondition: both ports must be free. If the harness is on 3000
+    // this test refuses to run because two next-dev processes sharing
+    // the same .next/ cache will corrupt each other.
+    const port3000Free = await isPortFree(3000);
+    expect(
+      port3000Free,
+      'stop the harness dev server before running the restart test (port 3000 is busy)',
+    ).toBe(true);
+    const free = await isPortFree(PORT);
+    expect(free, `port ${PORT} must be free before test`).toBe(true);
 
-    // Start child A.
+    // Start child A against the real repo cwd.
     const childA = startDevChild(PORT);
+    const childAPid = childA.pid;
+    expect(childAPid, 'child A must have a pid from spawn').toBeTruthy();
     try {
-      const upA = await waitForHttpOk(`${base}/api/claim`, 180_000);
+      const upA = await waitForHttpOk(`${base}/api/claim`, 300_000);
       expect(upA, 'child A server did not come up').toBe(true);
-      const pidA = findListenPid(PORT);
-      expect(pidA, 'child A pid must be discoverable on the port').toBeTruthy();
 
       // Claim + publish on child A.
       const caption = 'restart-check-' + Date.now();
@@ -389,25 +397,22 @@ test.describe('Phase 2 — live store persistence durability', () => {
         expect(seen, 'persisted post must land on disk before kill').toBe(true);
       }
 
-      // Kill child A. Windows: taskkill /T to catch the whole tree (shell
-      // wrapper + next dev worker).
-      const pidToKill = findListenPid(PORT) ?? pidA;
-      if (pidToKill) {
-        spawnSync('taskkill', ['/F', '/T', '/PID', String(pidToKill)]);
-      }
-      // Also tear down the spawned shell wrapper if still alive.
+      // Kill child A by its process-tree root (shell wrapper + next
+      // dev worker + any swc/esbuild children). Windows taskkill /T /F.
+      spawnSync('taskkill', ['/F', '/T', '/PID', String(childAPid)]);
+      // Also tell Node to send the signal in case taskkill missed it.
       try { childA.kill(); } catch { /* ignore */ }
-      const freed = await waitForPortFree(PORT, 30_000);
+      const freed = await waitForPortFree(PORT, 60_000);
       expect(freed, 'port must free after kill').toBe(true);
 
-      // Spawn child B — a FRESH process, same port.
+      // Spawn child B — a FRESH process, same port, real repo cwd.
       const childB = startDevChild(PORT);
+      const childBPid = childB.pid;
+      expect(childBPid, 'child B must have a pid from spawn').toBeTruthy();
+      expect(childBPid, 'child B pid must differ from child A pid').not.toBe(childAPid);
       try {
         const upB = await waitForHttpOk(`${base}/api/claim`, 180_000);
         expect(upB, 'child B server did not come up').toBe(true);
-        const pidB = findListenPid(PORT);
-        expect(pidB, 'child B pid must be discoverable').toBeTruthy();
-        expect(pidB, 'child B pid must differ from child A pid').not.toBe(pidA);
 
         // GET /api/live/feed on child B — must contain our post id +
         // the exact caption.
@@ -429,17 +434,16 @@ test.describe('Phase 2 — live store persistence durability', () => {
         }
       } finally {
         // Tear down child B.
-        const pidB2 = findListenPid(PORT);
-        if (pidB2) spawnSync('taskkill', ['/F', '/T', '/PID', String(pidB2)]);
+        if (childBPid) spawnSync('taskkill', ['/F', '/T', '/PID', String(childBPid)]);
         try { childB.kill(); } catch { /* ignore */ }
         await waitForPortFree(PORT, 30_000);
       }
     } finally {
       // Double belt-and-braces cleanup if the body above threw before
       // child B was spawned.
-      const stray = findListenPid(PORT);
-      if (stray) spawnSync('taskkill', ['/F', '/T', '/PID', String(stray)]);
+      if (childAPid) spawnSync('taskkill', ['/F', '/T', '/PID', String(childAPid)]);
       try { childA.kill(); } catch { /* ignore */ }
+      await new Promise((r) => setTimeout(r, 500));
     }
   });
 });
@@ -830,9 +834,35 @@ test.describe('Phase 5 — messages attachment', () => {
 
 // ─── helpers for the restart dance ──────────────────────────────────────
 
+// Raw TCP connect probe. Rationale: `netstat -ano` from inside a
+// bash/MSYS subprocess on this Windows configuration does not return
+// the LISTENING socket rows for Next.js dev on localhost — so we
+// cannot rely on it for pid discovery or port-free detection. A TCP
+// connect attempt is authoritative: ECONNREFUSED => port is free.
+async function isPortFree(port: number): Promise<boolean> {
+  const net = await import('node:net');
+  return new Promise<boolean>((resolve) => {
+    const socket = net.connect({ host: '127.0.0.1', port }, () => {
+      socket.destroy();
+      resolve(false);
+    });
+    socket.setTimeout(1000);
+    socket.on('error', () => {
+      socket.destroy();
+      resolve(true);
+    });
+    socket.on('timeout', () => {
+      socket.destroy();
+      resolve(false);
+    });
+  });
+}
+
+// netstat-based PID lookup — best-effort. May return null on this
+// Windows configuration even when the port is in use; the restart
+// test uses this ONLY as supplementary signal, never as the primary
+// liveness gate. The primary gate is the TCP-connect probe above.
 function findListenPid(port: number): number | null {
-  // Windows: `netstat -ano` lists every socket with the owning PID in
-  // the last column. We pick the LISTENING row on our port.
   const out = spawnSync('netstat', ['-ano'], { encoding: 'utf8' }).stdout;
   for (const line of out.split(/\r?\n/)) {
     if (!line.includes('LISTENING')) continue;
@@ -847,8 +877,7 @@ function findListenPid(port: number): number | null {
 async function waitForPortFree(port: number, timeoutMs: number): Promise<boolean> {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
-    const pid = findListenPid(port);
-    if (!pid) return true;
+    if (await isPortFree(port)) return true;
     await new Promise((r) => setTimeout(r, 500));
   }
   return false;
@@ -874,31 +903,33 @@ async function waitForHttpOk(url: string, timeoutMs: number): Promise<boolean> {
 }
 
 /**
- * Spawn a dedicated Next.js dev server on `port` with the e2e flags
- * the launch suite needs. Child inherits the test parent's cwd so it
- * sees data/live.json. Returns the child handle; caller is responsible
- * for lifecycle.
+ * Spawn a dedicated Next.js dev server on `port` against the real
+ * repo cwd (process.cwd(), which is D:\nx when playwright runs). The
+ * caller guarantees no harness dev server is running on port 3000 so
+ * the child's use of ./.next/ does not collide. Strategy A per owner
+ * directive 2026-12-28.
  */
 function startDevChild(port: number): ChildProcess {
   const env: NodeJS.ProcessEnv = {
     ...process.env,
-    // Force the child onto our dedicated port.
     PORT: String(port),
-    // Required by the Hire path in dev; see src/lib/hire/create-enquiry.ts.
+    // Required by the Hire path; see src/lib/hire/create-enquiry.ts.
     NEX_HIRE_LOCAL_FALLBACK: '1',
     NEX_CLAIM_DEV_BYPASS_OTP: '1',
     NEX_LIVE_DEMO: '1',
     NEX_MINT_CAP_DEV: '2000',
-    // Match the public base URL to the child port so same-origin
-    // checks don't trip for test traffic.
     NEX_PUBLIC_BASE_URL: `http://localhost:${port}`,
   };
-  const child = spawn('npx', ['next', 'dev', '-p', String(port)], {
-    cwd: process.cwd(),
-    env,
-    stdio: 'ignore',
-    shell: true,
-    windowsHide: true,
-  });
+  const child = spawn(
+    'npx',
+    ['next', 'dev', '-p', String(port)],
+    {
+      cwd: process.cwd(),
+      env,
+      stdio: 'ignore',
+      shell: true,
+      windowsHide: true,
+    },
+  );
   return child;
 }

@@ -1,10 +1,15 @@
-# NEX Cloudflare Pages deployment runbook
+# NEX Cloudflare Workers deployment runbook
 
 Status: **BUILT, NOT DEPLOYED.** The code and config in this repository
-are ready for a Cloudflare Pages deployment, but no actual deploy has
-been performed. Running the steps below requires owner authorisation
-(it creates a public URL, binds real secrets, and makes NEX reachable
-on the internet).
+are ready for a Cloudflare Workers deployment via the OpenNext adapter,
+but no actual deploy has been performed. Running the steps below
+requires owner authorisation (it creates a public URL, binds real
+secrets, and makes NEX reachable on the internet).
+
+Adapter note (2026-12-28): the previous `@cloudflare/next-on-pages`
+adapter was deprecated upstream; this runbook was switched to
+`@opennextjs/cloudflare` the same day. Any scripts or memos that still
+reference `next-on-pages` are stale.
 
 ---
 
@@ -12,7 +17,7 @@ on the internet).
 
 ```bash
 # From D:/nx
-pnpm add -D wrangler @cloudflare/next-on-pages
+pnpm add -D wrangler @opennextjs/cloudflare
 npx wrangler login                         # opens browser; signs into
                                            # the owner's Cloudflare account
 npx wrangler pages project create nex      # creates the Pages project
@@ -47,9 +52,9 @@ displayed, logged, or written to the repo.
 # Local preflight — refuses to continue if any required env is missing
 node --test scripts/preflight-env.test.ts
 
-# Build + deploy
-npx @cloudflare/next-on-pages
-npx wrangler pages deploy .vercel/output/static
+# Build + deploy (OpenNext for Cloudflare)
+npx @opennextjs/cloudflare build
+npx wrangler deploy
 ```
 
 Preview deploys land at `https://<branch>.nex.pages.dev`. The owner
