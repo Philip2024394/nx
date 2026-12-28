@@ -296,6 +296,175 @@ test.describe('NEX Link Page — free-tier gating (verifier expectations)', () =
       await api.dispose();
     }
   });
+
+  /* Owner directive 2026-12-26: Button colour + effect server gating.
+     Colour has NO entitlement gate — all colours are free. Paid 3D
+     effects (raised / deep / glow) require Creator+ and must 403 for
+     a free owner. 'flat' and null must always be accepted so an owner
+     can downgrade without hitting the gate. */
+
+  test('(n) free owner can PATCH buttonColor — every colour is free', async () => {
+    const api = await newApiContext();
+    await claimIdentity(api, 'bcolor');
+    try {
+      const r = await api.patch('/api/link-page', { data: { buttonColor: 'emerald' } });
+      expect(r.status(), 'buttonColor PATCH must succeed for free owner').toBe(200);
+      const body = await r.json() as { page?: { buttonColor?: string | null } };
+      expect(body.page?.buttonColor).toBe('emerald');
+    } finally {
+      await api.dispose();
+    }
+  });
+
+  test('(o) free owner PATCHing a paid button effect receives 403', async () => {
+    const api = await newApiContext();
+    await claimIdentity(api, 'beffect');
+    try {
+      const r = await api.patch('/api/link-page', { data: { buttonEffect: 'glow' } });
+      expect(r.status(), 'paid 3D effect must 403 for free owner').toBe(403);
+      const body = await r.json().catch(() => ({})) as { error?: string; effect?: string };
+      expect(body.error).toBe('button_effect_locked');
+      expect(body.effect).toBe('glow');
+    } finally {
+      await api.dispose();
+    }
+  });
+
+  test('(p) free owner PATCHing buttonEffect:flat succeeds (downgrade path)', async () => {
+    const api = await newApiContext();
+    await claimIdentity(api, 'bflat');
+    try {
+      const r = await api.patch('/api/link-page', { data: { buttonEffect: 'flat' } });
+      expect(r.status(), 'flat must always be accepted').toBe(200);
+      const body = await r.json() as { page?: { buttonEffect?: string | null } };
+      expect(body.page?.buttonEffect).toBe('flat');
+    } finally {
+      await api.dispose();
+    }
+  });
+
+  /* Owner directive 2026-12-26 (Option A) — per-link solid colour.
+     All colours in the sealed catalogue are free; the field is
+     optional on POST and absent = inherit page.buttonColor / theme.
+     Cascade: link.color > page.buttonColor > theme palette. */
+
+  test('(q) POST /links accepts a per-link color from the sealed catalogue', async () => {
+    const api = await newApiContext();
+    await claimIdentity(api, 'lcol1');
+    try {
+      const r = await api.post('/api/link-page/links', {
+        data: { title: 'Rose link', url: 'https://example.com/r', category: 'website', color: 'rose' },
+      });
+      expect(r.status(), 'POST /links with color must succeed').toBe(200);
+      const body = await r.json() as { link?: { color?: string | null } };
+      expect(body.link?.color).toBe('rose');
+    } finally {
+      await api.dispose();
+    }
+  });
+
+  test('(r) POST /links rejects an unknown color', async () => {
+    const api = await newApiContext();
+    await claimIdentity(api, 'lcol2');
+    try {
+      const r = await api.post('/api/link-page/links', {
+        data: { title: 'Bad', url: 'https://example.com/x', category: 'website', color: 'rainbow' },
+      });
+      expect(r.status(), 'unknown color must 400').toBe(400);
+    } finally {
+      await api.dispose();
+    }
+  });
+
+  test('(s) PATCH /links/[id] updates per-link color and can clear with null', async () => {
+    const api = await newApiContext();
+    await claimIdentity(api, 'lcol3');
+    try {
+      const created = await addLink(api, { title: 'A', url: 'https://example.com/a' });
+      expect(created.status).toBe(200);
+      const setColor = await api.patch(`/api/link-page/links/${encodeURIComponent(created.id)}`, {
+        data: { color: 'emerald' },
+      });
+      expect(setColor.status(), 'PATCH color must succeed').toBe(200);
+      const setBody = await setColor.json() as { link?: { color?: string | null } };
+      expect(setBody.link?.color).toBe('emerald');
+
+      const cleared = await api.patch(`/api/link-page/links/${encodeURIComponent(created.id)}`, {
+        data: { color: null },
+      });
+      expect(cleared.status(), 'PATCH color:null must succeed').toBe(200);
+      const clearedBody = await cleared.json() as { link?: { color?: string | null } };
+      expect(clearedBody.link?.color).toBeNull();
+    } finally {
+      await api.dispose();
+    }
+  });
+});
+
+/* ────────────────────────────────────────────────────────────────── */
+/* Per-link colour cascade — browser DOM assertion                    */
+/*                                                                    */
+/* Owner directive 2026-12-26 (Option A, Stage 1 verification step):  */
+/* assert that the public page actually renders distinct per-link     */
+/* colour classes when two links carry different `color` tokens, and  */
+/* that a null/absent color falls through to inheritance. Pairs with  */
+/* the API-level (q)/(r)/(s) tests to close the executed-vs-written   */
+/* gap at the rendering layer.                                        */
+/* ────────────────────────────────────────────────────────────────── */
+
+test('per-link colour renders distinct Tailwind classes on the public page', async ({ browser }) => {
+  const api = await newApiContext();
+  const owner = await claimIdentity(api, 'lcrender');
+  // Link 1: explicit rose. Link 2: explicit emerald. Link 3: no color
+  // (should inherit page/theme — must NOT contain either rose or emerald).
+  const roseRes = await api.post('/api/link-page/links', {
+    data: { title: 'Rose', url: 'https://example.com/rose', category: 'website', color: 'rose' },
+  });
+  expect(roseRes.status(), 'rose link create must succeed').toBe(200);
+  const roseId = ((await roseRes.json()) as { link?: { id: string } }).link?.id ?? '';
+
+  const emeraldRes = await api.post('/api/link-page/links', {
+    data: { title: 'Emerald', url: 'https://example.com/emerald', category: 'website', color: 'emerald' },
+  });
+  expect(emeraldRes.status(), 'emerald link create must succeed').toBe(200);
+  const emeraldId = ((await emeraldRes.json()) as { link?: { id: string } }).link?.id ?? '';
+
+  const inheritRes = await api.post('/api/link-page/links', {
+    data: { title: 'Inherit', url: 'https://example.com/inherit', category: 'website' },
+  });
+  expect(inheritRes.status(), 'inherit link create must succeed').toBe(200);
+  const inheritId = ((await inheritRes.json()) as { link?: { id: string } }).link?.id ?? '';
+
+  const pubStatus = await publish(api);
+  expect(pubStatus).toBeLessThan(400);
+
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  try {
+    const page = await ctx.newPage();
+    const resp = await page.goto(`${BASE()}/link/${owner.slug}`, { waitUntil: 'domcontentloaded' });
+    expect(resp?.status(), 'public page must 2xx').toBeLessThan(400);
+    await expect(page.getByTestId('link-page-public')).toBeVisible();
+
+    const roseCls = await page.getByTestId(`link-page-entry-${roseId}`).getAttribute('class') ?? '';
+    const emeraldCls = await page.getByTestId(`link-page-entry-${emeraldId}`).getAttribute('class') ?? '';
+    const inheritCls = await page.getByTestId(`link-page-entry-${inheritId}`).getAttribute('class') ?? '';
+
+    // Rose link has rose Tailwind chrome; does NOT carry the emerald chrome.
+    expect(roseCls, 'rose link must contain bg-rose-* chrome').toMatch(/bg-rose-/);
+    expect(roseCls, 'rose link must not leak emerald chrome').not.toMatch(/bg-emerald-/);
+
+    // Emerald link has emerald chrome; does NOT carry rose chrome.
+    expect(emeraldCls, 'emerald link must contain bg-emerald-* chrome').toMatch(/bg-emerald-/);
+    expect(emeraldCls, 'emerald link must not leak rose chrome').not.toMatch(/bg-rose-/);
+
+    // Link with no explicit colour inherits page/theme — must not pick up
+    // either sibling's per-link chrome.
+    expect(inheritCls, 'inherit link must not carry rose chrome').not.toMatch(/bg-rose-/);
+    expect(inheritCls, 'inherit link must not carry emerald chrome').not.toMatch(/bg-emerald-/);
+  } finally {
+    await ctx.close();
+    await api.dispose();
+  }
 });
 
 /* ────────────────────────────────────────────────────────────────── */
@@ -360,6 +529,183 @@ test('NEX Link Page — claimed user reaches the editor via direct nav', async (
     const page = await ctx.newPage();
     await page.goto(`${BASE()}/me/link-page`);
     await expect(page.getByTestId('link-page-editor')).toBeVisible();
+  } finally {
+    await ctx.close();
+    await api.dispose();
+  }
+});
+
+/* ────────────────────────────────────────────────────────────────── */
+/* Locked-layout preview journey (owner directive 2026-12-26)         */
+/*                                                                    */
+/* A free-tier user clicking a locked paid layout tile must:          */
+/*   - see the paid layout rendered in the phone preview;             */
+/*   - see the upgrade modal open;                                    */
+/*   - keep seeing the paid-layout preview after dismissing it;       */
+/*   - find URL-entry controls disabled in the Links tab, with an     */
+/*     amber upgrade banner + Upgrade button that re-opens the modal; */
+/*   - be able to revert to Simple stack and get URL entry back;      */
+/*   - never actually persist the locked layout — reload must show    */
+/*     the saved free layout, and a direct PATCH must 403.            */
+/* ────────────────────────────────────────────────────────────────── */
+
+test('free owner can preview a locked paid layout but cannot save or publish it', async ({ browser }) => {
+  const api = await newApiContext();
+  await claimIdentity(api, 'lplock');
+  const ctx = await browser.newContext();
+  try {
+    await attachSessionCookie(api, ctx);
+    const page = await ctx.newPage();
+    const pageErrors: string[] = [];
+    page.on('pageerror', (e) => pageErrors.push(String(e)));
+    await page.goto(`${BASE()}/me/link-page`, { waitUntil: 'networkidle' });
+    await expect(page.getByTestId('link-page-editor')).toBeVisible();
+
+    // Design tab is the default. The 'pill' tile is a paid (creator-tier)
+    // layout — a free owner should see it as locked.
+    const pillTile = page.getByTestId('link-page-layout-pill');
+    await pillTile.scrollIntoViewIfNeeded();
+    await expect(pillTile).toBeVisible();
+    await expect(pillTile).toHaveAttribute('data-locked', 'true');
+
+    // 1 + 2. Click the locked tile → preview switches to pill AND the
+    // upgrade modal opens.
+    await pillTile.click();
+    // Check preview update first — confirms the click handler fired and
+    // state propagated — before asserting the modal.
+    const previewListPill = page.locator('[data-testid="link-page-preview-list-pill"]').first();
+    await expect(previewListPill).toHaveAttribute('data-layout', 'pill');
+    await expect(pillTile).toHaveAttribute('data-previewing', 'true');
+    await expect(page.getByTestId('link-page-upgrade-modal')).toBeVisible();
+    expect(pageErrors, `page errors: ${pageErrors.join('\n')}`).toHaveLength(0);
+
+    // 3. Dismiss the modal — preview must remain on pill.
+    await page.getByTestId('link-page-upgrade-close').click();
+    await expect(page.getByTestId('link-page-upgrade-modal')).toHaveCount(0);
+    await expect(previewListPill).toHaveAttribute('data-layout', 'pill');
+    await expect(pillTile).toHaveAttribute('data-previewing', 'true');
+
+    // 4. Open the Links tab → URL-entry disabled + upgrade banner shown.
+    await page.getByTestId('link-page-tab-links').click();
+    await expect(page.getByTestId('link-page-links-locked-banner')).toBeVisible();
+    await expect(page.getByTestId('link-page-add-title')).toBeDisabled();
+    await expect(page.getByTestId('link-page-add-url')).toBeDisabled();
+    await expect(page.getByTestId('link-page-add-category')).toBeDisabled();
+    await expect(page.getByTestId('link-page-add-submit')).toBeDisabled();
+
+    // 5. Click the banner's Upgrade button → modal re-opens.
+    await page.getByTestId('link-page-links-locked-upgrade').click();
+    await expect(page.getByTestId('link-page-upgrade-modal')).toBeVisible();
+    await page.getByTestId('link-page-upgrade-close').click();
+    await expect(page.getByTestId('link-page-upgrade-modal')).toHaveCount(0);
+
+    // 6. Go back to Design and pick Simple stack → preview resets, URL
+    // entry becomes available again.
+    await page.getByTestId('link-page-tab-design').click();
+    await page.getByTestId('link-page-layout-stack').click();
+    const previewListStack = page.locator('[data-testid="link-page-preview-list-stack"]').first();
+    await expect(previewListStack).toHaveAttribute('data-layout', 'stack');
+    await page.getByTestId('link-page-tab-links').click();
+    await expect(page.getByTestId('link-page-links-locked-banner')).toHaveCount(0);
+    await expect(page.getByTestId('link-page-add-url')).toBeEnabled();
+
+    // 7. Reload the editor → the temporary preview was never persisted.
+    // The server's view must still have the free layout (null / 'stack').
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await expect(page.getByTestId('link-page-editor')).toBeVisible();
+    const stateResp = await api.get('/api/link-page');
+    const state = await stateResp.json() as { page: { linkLayout: string | null } };
+    expect(state.page.linkLayout ?? null, 'linkLayout must not be persisted to a paid value').not.toBe('pill');
+
+    // 8. Direct PATCH attempting to save the locked layout → 403.
+    const forbidden = await api.patch('/api/link-page', { data: { linkLayout: 'pill' } });
+    expect(forbidden.status(), 'server must reject a free-tier PATCH of a paid layout').toBe(403);
+    const forbiddenBody = await forbidden.json().catch(() => ({})) as { error?: string };
+    expect(forbiddenBody.error).toBe('layout_locked');
+
+    // Server-authoritative state remains free.
+    const finalState = await (await api.get('/api/link-page')).json() as { page: { linkLayout: string | null } };
+    expect(finalState.page.linkLayout ?? null, 'server state must remain on the free layout').not.toBe('pill');
+  } finally {
+    await ctx.close();
+    await api.dispose();
+  }
+});
+
+/* ────────────────────────────────────────────────────────────────── */
+/* §7-o  Location View — paid Business+ feature (2026-12-26 revised). */
+/*       Owner directive 2026-12-26 pivot: a free owner CAN fill in   */
+/*       the Location panel and see the preview map (create-first     */
+/*       doctrine); the paid gate fires at Save — the upgrade modal   */
+/*       opens instead of a network PATCH. The server-side gate       */
+/*       still 403s a direct PATCH as defence-in-depth, and no        */
+/*       primaryLocation may persist for a free owner.                */
+/* ────────────────────────────────────────────────────────────────── */
+
+test('free owner can edit Location but Save is gated by the upgrade modal', async ({ browser }) => {
+  const api = await newApiContext();
+  await claimIdentity(api, 'lploc');
+  const ctx = await browser.newContext();
+  try {
+    await attachSessionCookie(api, ctx);
+    const page = await ctx.newPage();
+    const pageErrors: string[] = [];
+    page.on('pageerror', (e) => pageErrors.push(String(e)));
+    await page.goto(`${BASE()}/me/link-page`, { waitUntil: 'networkidle' });
+    await expect(page.getByTestId('link-page-editor')).toBeVisible();
+
+    // 1. Open the Location tab — the panel renders interactively for
+    //    a free owner. A soft notice card explains that Save requires
+    //    an upgrade, but every field is enabled so the owner can
+    //    experience the editor before paying.
+    await page.getByTestId('link-page-tab-location').click();
+    await expect(page.getByTestId('link-page-location-panel')).toBeVisible();
+    await expect(page.getByTestId('link-page-location-free-notice')).toBeVisible();
+    // Fields are enabled — the free owner can type into them.
+    await expect(page.getByTestId('link-page-location-label')).toBeEnabled();
+    expect(pageErrors, `page errors: ${pageErrors.join('\n')}`).toHaveLength(0);
+
+    // 2. Clicking Save opens the upgrade modal — the paid gate is a
+    //    client-side modal, not a disabled button. No PATCH is fired.
+    await page.getByTestId('link-page-location-save').click();
+    await expect(page.getByTestId('link-page-upgrade-modal')).toBeVisible();
+
+    // 3. Direct PATCH with a valid-shape location → must 403.
+    const forbidden = await api.patch('/api/link-page', {
+      data: {
+        primaryLocation: {
+          lat: -8.5069, lng: 115.2625,
+          label: 'E2E Shop', address: 'Jl. E2E 1, Ubud, Bali',
+          description: null, addressVisibility: 'full',
+          hours: null, enabled: true,
+        },
+      },
+    });
+    expect(forbidden.status(), 'server must reject a free-tier Location save').toBe(403);
+    const body = await forbidden.json().catch(() => ({})) as { error?: string };
+    expect(body.error).toBe('location_locked');
+
+    // 4. Server state has no primaryLocation — the rejection did not
+    //    partially persist.
+    const stateResp = await api.get('/api/link-page');
+    const state = await stateResp.json() as { page: { primaryLocation: unknown } };
+    expect(state.page.primaryLocation ?? null, 'free owner must not have a saved primaryLocation').toBeNull();
+
+    // 5. Invalid-shape writes get a 400 (validation), not a 403.
+    //    Note: ordering — validation runs before entitlement in the
+    //    handler, so a bad lat with no tier still surfaces the
+    //    400 first.
+    const invalid = await api.patch('/api/link-page', {
+      data: {
+        primaryLocation: {
+          lat: 200, lng: 0, enabled: true, addressVisibility: 'full',
+          address: null, label: null, description: null, hours: null,
+        },
+      },
+    });
+    expect(invalid.status()).toBe(400);
+    const invalidBody = await invalid.json().catch(() => ({})) as { error?: string };
+    expect(invalidBody.error).toBe('location_lat_out_of_range');
   } finally {
     await ctx.close();
     await api.dispose();

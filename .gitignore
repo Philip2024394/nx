@@ -24,6 +24,13 @@ data/live.json
 data/live-sponsorship.json
 data/live-footer-placements.json
 data/sponsorship.json
+# NEX hire + store backups — dev persistence only
+data/hire-enquiries.json
+data/store.json.pre-hq-seed-*.bak
+# secret-file preservation copies must never be committed
+.env*.preserve
+# runtime upload output (dev file-system storage)
+/public/uploads/
 # Playwright
 /test-results/
 /playwright-report/

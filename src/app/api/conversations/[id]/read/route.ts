@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { getOrCreateVisitor } from '@/lib/session/session';
-import { getConversation, markConversationRead } from '@/lib/data/store';
+import { getConversation } from '@/lib/data/store';
+import { markConversationReadTransactional } from '@/lib/chat/transactional';
 import { checkSameOrigin } from '@/lib/security/same-origin';
 import { allow } from '@/lib/ratelimit';
 
@@ -26,7 +27,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     return bad('forbidden', 403);
   }
 
-  const flipped = await markConversationRead(id, visitor.id);
+  const flipped = await markConversationReadTransactional(id, visitor.id);
   return NextResponse.json({ flipped });
 }
 

@@ -10,9 +10,20 @@
  * ID is the one resolved from the session cookie by
  * `getOrCreateVisitor()` — the client cannot impersonate another user.
  *
- * Persistence is append-only to `data/support-requests.json`. We do not
- * touch `store.json` or add a migration; the Help page is a day-one
- * product requirement that must not block on the billing workstream.
+ * Stage S1 (2026-12-26): persistence has two branches, selected by the
+ * `NX_SUPABASE_SUPPORT_STORE` feature flag (default OFF):
+ *   - Flag OFF — the existing JSON append path at
+ *     `data/support-requests.json`. Unchanged behaviour. This is what
+ *     runs today and continues to run until the flag is deliberately
+ *     turned on in a reviewed environment.
+ *   - Flag ON  — the Supabase adapter at
+ *     `src/lib/support/store-supabase.ts`, backed by migration 0033.
+ *     If the adapter throws, we return HTTP 503 with
+ *     `{"error":"persistence_unavailable"}` — the owner-sealed
+ *     contract for the Supabase branch. We do NOT silently fall back
+ *     to the JSON path. Fail-closed is the owner-sealed contract for
+ *     S1. The historical JSON-branch envelope (500 `persist_failed`)
+ *     is intentionally left unchanged.
  *
  * This endpoint NEVER promises delivery. It returns a local reference
  * only. A real outbound mail/ticket lane is a separate workstream.
@@ -33,6 +44,8 @@ import {
   TRANSACTION_REFERENCE_PATTERN,
   type SupportCategoryId,
 } from '@/lib/support/categories';
+import { isSupabaseSupportStoreEnabledInternal } from '@/lib/support/flag';
+import { createSupabaseSupportAdapter } from '@/lib/support/store-supabase';
 
 const Body = z.object({
   // Caller-supplied contact email. Required — we do not fall back to
@@ -143,11 +156,30 @@ export async function POST(req: Request) {
     description,
   };
 
-  try {
-    await appendSupportRecord(record);
-  } catch {
-    // If we can't persist the record we refuse to lie about receipt.
-    return NextResponse.json({ error: 'persist_failed' }, { status: 500 });
+  // Stage S1 flag-branch. Supabase path is fail-closed: on any error
+  // we return HTTP 503 `persistence_unavailable` — the owner-sealed
+  // contract for the Supabase branch. No silent fall-back to the JSON
+  // file; that would re-introduce the write-loss failure modes we are
+  // migrating away from. Internal adapter error details (table name,
+  // Supabase error code) are intentionally NOT surfaced to the client
+  // — the bare `catch` discards them.
+  if (isSupabaseSupportStoreEnabledInternal()) {
+    try {
+      await createSupabaseSupportAdapter().append(record);
+    } catch {
+      return NextResponse.json(
+        { error: 'persistence_unavailable' },
+        { status: 503 },
+      );
+    }
+  } else {
+    try {
+      await appendSupportRecord(record);
+    } catch {
+      // If we can't persist the record we refuse to lie about receipt.
+      // Historical JSON-branch envelope — unchanged in S1.
+      return NextResponse.json({ error: 'persist_failed' }, { status: 500 });
+    }
   }
 
   return NextResponse.json({

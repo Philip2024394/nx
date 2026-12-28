@@ -51,6 +51,7 @@ export default async function HqLayout({ children }: { children: ReactNode }) {
         <strong style={{ letterSpacing: 2 }}>NEX HQ</strong>
         <nav style={{ display: 'flex', gap: 16, fontSize: 14 }}>
           <Link href="/hq" style={{ color: '#9ca3af' }}>Overview</Link>
+          <Link href="/hq/accounts" style={{ color: '#9ca3af' }}>Accounts</Link>
           <Link href="/hq/users" style={{ color: '#9ca3af' }}>Users</Link>
           <Link href="/hq/geo" style={{ color: '#9ca3af' }}>Geo</Link>
           <Link href="/hq/funnel" style={{ color: '#9ca3af' }}>Funnel</Link>

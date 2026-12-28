@@ -45,19 +45,27 @@ import {
 interface Props {
   service: DemoCreatorService;
   /**
-   * Fires whenever the "More from this creator" panel opens or closes
-   * so the parent can hide sibling chrome (e.g. the right-side trust
-   * rail) while the panel covers the lower half of the post.
+   * Controlled expansion state for the "More from this creator" panel.
+   * Owned by the parent (`DemoFeedPost`) so the pull-up chevron that
+   * drives it can live above the description text, outside this card
+   * (owner directive 2026-12-26 pm).
    */
-  onExpandedChange?: (expanded: boolean) => void;
+  expanded: boolean;
+  /**
+   * Called when the customer taps the "View" button on one of the
+   * "More from this creator" list rows. The parent decides what to
+   * do with the selection (in the demo: close the panel and bring
+   * the current post back into view — the `otherGigs` entries are
+   * illustrative strings, not real feed posts).
+   */
+  onSelectOtherGig?: (gigIndex: number) => void;
 }
 
-export function CreatorFooterCard({ service, onExpandedChange }: Props) {
+export function CreatorFooterCard({ service, expanded, onSelectOtherGig }: Props) {
   const router = useRouter();
-  const [expanded, setExpanded] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
-  const { creator, packages, product } = service;
+  const { creator, packages, product, feedPost } = service;
   const fromPkg = packages[0]!;
   const fromPrice = formatDemoPriceFrom(fromPkg.priceMinor, 'GBP');
   const firstName = creator.displayName.split(' ')[0];
@@ -81,33 +89,29 @@ export function CreatorFooterCard({ service, onExpandedChange }: Props) {
       aria-label={`${creator.displayName} — hire footer`}
       data-demo="creator-footer-card"
     >
-      {/* Compact chip row — rating + Available */}
-      <div className="flex items-center gap-2 px-4 pt-3">
+      {/* Top row — stars only. Engagement counters moved to the bottom
+          of the card per owner directive 2026-12-26 pm. */}
+      <div className="flex items-center gap-2 px-4 pt-3 text-xs text-white/70">
         <span
-          className="inline-flex items-center gap-1 rounded-full bg-white/10 px-2 py-0.5 text-xs font-semibold text-white"
+          className="inline-flex items-center gap-1 font-semibold text-white"
           aria-label={`Rating ${creator.rating.toFixed(1)} out of 5`}
         >
           <span aria-hidden className="text-amber-400">★</span>
           {creator.rating.toFixed(1)}
         </span>
-        {creator.online && (
-          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/20 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-emerald-300">
-            <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-            Available
-          </span>
-        )}
       </div>
 
-      {/* Price + single CTA row — "Discuss my project" is now the one
-          action on this card. Price + availability remain visible so
-          the customer sees both before pressing. */}
+      {/* Price + single CTA row — single "Chat" action on this card.
+          Price column renders as two rows ("Hire price" label + the
+          from-price value) with no wrap so the button cannot encroach
+          on the text. Button kept compact for the same reason. */}
       <div className="mt-3 flex items-center justify-between gap-3 px-4 pb-4">
         <div className="min-w-0">
-          <div className="text-[10px] font-bold uppercase tracking-wider text-white/60">
+          <div className="whitespace-nowrap text-[10px] font-bold uppercase tracking-wider text-white/60">
             Hire price
           </div>
           <div
-            className="text-lg font-semibold leading-none text-white"
+            className="whitespace-nowrap text-base font-semibold leading-tight text-white"
             data-testid="creator-footer-price"
           >
             {fromPrice}
@@ -118,38 +122,17 @@ export function CreatorFooterCard({ service, onExpandedChange }: Props) {
           onClick={handleDiscuss}
           disabled={submitting}
           data-testid="discuss-my-project"
-          aria-label={`Discuss my project with ${creator.displayName}`}
-          className="inline-flex flex-none items-center justify-center gap-2 rounded-xl bg-brand-500 px-5 py-2.5 text-sm font-semibold text-white shadow-[0_4px_12px_rgba(255,114,0,0.45)] transition hover:bg-brand-600 disabled:opacity-60"
+          aria-label={`Chat with ${creator.displayName}`}
+          className="inline-flex flex-none items-center justify-center gap-1 rounded-lg bg-brand-500 px-3 py-1.5 text-xs font-semibold text-white shadow-[0_2px_8px_rgba(255,114,0,0.45)] transition hover:bg-brand-600 disabled:opacity-60"
         >
-          <span>Discuss my project</span>
-          <span aria-hidden className="text-base leading-none">→</span>
+          <span>Chat</span>
+          <span aria-hidden className="text-sm leading-none">→</span>
         </button>
       </div>
 
-      {/* Expand toggle */}
-      <button
-        type="button"
-        onClick={() =>
-          setExpanded((v) => {
-            const next = !v;
-            onExpandedChange?.(next);
-            return next;
-          })
-        }
-        aria-expanded={expanded}
-        aria-controls={`creator-more-${product.id}`}
-        data-testid="creator-footer-expand"
-        className="flex w-full items-center justify-center gap-1 border-t border-white/10 bg-black/40 py-2 text-[11px] font-semibold uppercase tracking-wider text-white/80 hover:bg-black/60"
-      >
-        <span>{expanded ? 'Hide' : 'More from this creator'}</span>
-        <svg
-          viewBox="0 0 24 24"
-          className={`h-3.5 w-3.5 fill-current transition-transform ${expanded ? 'rotate-180' : ''}`}
-          aria-hidden
-        >
-          <path d="M12 8l-6 6 1.4 1.4L12 10.8l4.6 4.6L18 14z" />
-        </svg>
-      </button>
+      {/* Orange expand strip removed per owner directive 2026-12-26 pm —
+          the pull-up chevron now lives in `DemoFeedPost` above the
+          description text and drives the `expanded` prop. */}
 
       {/* Expanded "MORE FROM THIS CREATOR" — tinted rows reusing the
           NEX feed row visual language (compact thumbnail + title). */}
@@ -183,6 +166,15 @@ export function CreatorFooterCard({ service, onExpandedChange }: Props) {
                     Creator feed post
                   </div>
                 </div>
+                <button
+                  type="button"
+                  onClick={() => onSelectOtherGig?.(i)}
+                  aria-label={`View ${title}`}
+                  data-testid={`creator-other-gig-view-${i}`}
+                  className="flex-none rounded-md bg-brand-500 px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wider text-white shadow-[0_2px_6px_rgba(255,114,0,0.4)] transition hover:bg-brand-600"
+                >
+                  View
+                </button>
               </li>
             ))}
           </ul>
@@ -192,6 +184,19 @@ export function CreatorFooterCard({ service, onExpandedChange }: Props) {
           </p>
         </div>
       )}
+
+      {/* Engagement counters — bottom of the card (owner directive
+          2026-12-26 pm). Plain text, no badges. */}
+      <div
+        className="flex items-center justify-center gap-2 border-t border-white/10 px-4 py-2 text-xs text-white/70"
+        data-testid="creator-footer-stats"
+      >
+        <span>{feedPost.likeCount.toLocaleString('en-US')} likes</span>
+        <span aria-hidden className="text-white/30">·</span>
+        <span>{feedPost.commentCount.toLocaleString('en-US')} chat</span>
+        <span aria-hidden className="text-white/30">·</span>
+        <span>{feedPost.viewCount.toLocaleString('en-US')} seen</span>
+      </div>
     </section>
   );
 }

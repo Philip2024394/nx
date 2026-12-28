@@ -38,13 +38,34 @@
  */
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { LinkEntry, LinkPage } from '@/lib/link-page/types';
+import type { LinkEntry, LinkLayout, LinkPage, LinkPageLocation, LocationAddressVisibility, WeeklyHours, LinkPageContactActions, LinkPageBookingAvailability, LinkPageEnquiryForm, LinkPageEcosystemBadgeId } from '@/lib/link-page/types';
+import { LINK_PAGE_ECOSYSTEM_BADGES } from '@/lib/link-page/ecosystem';
 import type { LinkPageTier, LinkPageThemeDefinition, LinkPageThemeDesign } from '@/lib/link-page/themes';
 import {
   LINK_PAGE_THEMES, isThemeAllowed, getThemeDefinition, DEFAULT_DESIGN,
   applyPageDesignOverrides,
   LINK_PAGE_FONT_FAMILY_OPTIONS, LINK_PAGE_FONT_SCALE_OPTIONS,
 } from '@/lib/link-page/themes';
+import { LINK_LAYOUTS, isLinkLayoutAllowed, resolveLinkLayout, cardShapeClass } from '@/lib/link-page/layouts';
+import {
+  LINK_PAGE_BUTTON_COLORS,
+  LINK_PAGE_BUTTON_EFFECTS,
+  getButtonColorChrome,
+  getButtonEffectDefinition,
+  isButtonEffectAllowed,
+  resolveButtonEffect,
+  type ButtonColorChrome,
+  type LinkPageButtonColor,
+  type LinkPageButtonEffect,
+} from '@/lib/link-page/button-palette';
+import { isLocationAllowed } from '@/lib/link-page/location';
+import {
+  googleMapsApiKey,
+  loadGooglePlaces,
+  type GooglePlacesClient,
+  type PlacePrediction,
+} from '@/lib/link-page/google-places';
+import { loadLeaflet, OSM_TILE_URL, OSM_ATTRIBUTION, type LeafletLib } from '@/lib/link-page/leaflet-loader';
 import { LINK_CATEGORIES, getLinkCategoryDefinition } from '@/lib/link-page/categories';
 import type { LinkCategoryId, LinkPageBackground } from '@/lib/link-page/types';
 import { validateLinkUrl } from '@/lib/link-page/validation';
@@ -134,7 +155,7 @@ async function apiFetch(path: string, init?: RequestInit): Promise<unknown> {
   return parsed;
 }
 
-type ToolbarSection = 'design' | 'backgrounds' | 'profile' | 'links';
+type ToolbarSection = 'design' | 'backgrounds' | 'profile' | 'links' | 'location' | 'advanced';
 
 /** Default background used when a legacy page record lacks the field. */
 const DEFAULT_BG_UI: LinkPageBackground = { kind: 'none', ref: null, positionX: 50, positionY: 50 };
@@ -150,6 +171,20 @@ export default function LinkPageEditor({
   const [page, setPage] = useState<LinkPage>(initialPage);
   const [status, setStatus] = useState<Status>({ kind: 'idle' });
   const [previewThemeId, setPreviewThemeId] = useState<string | null>(null);
+  // Owner directive 2026-12-26 (follow-up): clicking a locked *layout*
+  // tile reveals that layout in the live preview so the owner can see
+  // what paid unlocks, while the server still rejects the save. Null =
+  // no override, use the persisted layout. Allowed picks clear this.
+  const [previewLayoutId, setPreviewLayoutId] = useState<LinkLayout | null>(null);
+  // Owner directive 2026-12-26: same mechanic for the paid 3D button
+  // effects (raised / deep / glow). Clicking a locked effect previews
+  // it in the phone + opens the upgrade modal; the save is blocked
+  // server-side. Null = no override. Allowed picks clear this.
+  const [previewButtonEffectId, setPreviewButtonEffectId] = useState<LinkPageButtonEffect | null>(null);
+  // Owner directive 2026-12-26: clicking a locked theme opens an upgrade
+  // modal explaining paid benefits (no watermarks, full Link Page
+  // features). Set to the attempted theme so the modal can name it.
+  const [upgradeModalFor, setUpgradeModalFor] = useState<LinkPageThemeDefinition | null>(null);
   const [activeSection, setActiveSection] = useState<ToolbarSection>('design');
   const [isFullScreen, setIsFullScreen] = useState<boolean>(false);
   const [copyFlash, setCopyFlash] = useState<boolean>(false);
@@ -259,7 +294,12 @@ export default function LinkPageEditor({
     });
   }
 
-  async function addLink(input: { title: string; url: string; category: LinkEntry['category'] }) {
+  async function addLink(input: {
+    title: string;
+    url: string;
+    category: LinkEntry['category'];
+    color?: LinkPageButtonColor | null;
+  }) {
     return run(async () => {
       const resp = await apiFetch('/api/link-page/links', {
         method: 'POST',
@@ -288,6 +328,9 @@ export default function LinkPageEditor({
       await apiFetch(`/api/link-page/links/${encodeURIComponent(linkId)}?clientSeq=${seq}`, { method: 'DELETE' });
       setPage((prev) => ({
         ...prev,
+        // Mirror the server-side auto-clear: if the deleted link was the
+        // featured one, drop the dangling reference client-side too.
+        featuredLinkId: prev.featuredLinkId === linkId ? null : prev.featuredLinkId,
         links: prev.links
           .filter((l) => l.id !== linkId)
           .map((l, i) => ({ ...l, order: i })),
@@ -406,6 +449,9 @@ export default function LinkPageEditor({
                 stagedUploadUrl={stagedUploadUrl}
                 uploadUrl={uploadUrlForRef && page.background?.ref === uploadUrlForRef.ref ? uploadUrlForRef.url : null}
                 allowPendingPreview={backgroundPreviewActive}
+                previewLayoutId={previewLayoutId}
+                previewButtonEffect={previewButtonEffectId}
+                ownerTier={ownerTier}
               />
             </PhoneFrame>
           </div>
@@ -427,7 +473,14 @@ export default function LinkPageEditor({
                 onPickTheme={(t) => {
                   const locked = !isThemeAllowed(t.id, ownerTier);
                   if (locked) {
+                    // Preview the locked theme in the phone so the owner
+                    // sees what they would get, then surface the upgrade
+                    // CTA. Owner directive 2026-12-26: "when they click
+                    // on this they will see pop up container asking them
+                    // to upgrade to paid account for no watermarks and
+                    // full features of links in bio pages".
                     setPreviewThemeId(t.id);
+                    setUpgradeModalFor(t);
                   } else {
                     setPreviewThemeId(null);
                     void patchHeader({ themeId: t.id });
@@ -435,6 +488,41 @@ export default function LinkPageEditor({
                 }}
                 onPickFontFamily={(value) => { void patchHeader({ fontFamily: value }); }}
                 onPickFontScale={(value) => { void patchHeader({ fontScale: value }); }}
+                previewLayoutId={previewLayoutId}
+                onPickLinkLayout={(layout) => {
+                  // Allowed pick → clear any preview override and persist.
+                  setPreviewLayoutId(null);
+                  void patchHeader({ linkLayout: layout });
+                }}
+                onLockedLayoutAttempt={(layoutId, layoutTier) => {
+                  // Owner directive 2026-12-26: show the locked layout on the
+                  // live preview so the user can SEE what paid unlocks. Save
+                  // is still blocked server-side; the upgrade modal explains
+                  // why. Clearing the theme preview avoids a visual conflict.
+                  setPreviewThemeId(null);
+                  setPreviewLayoutId(layoutId);
+                  // Reuse the theme upgrade modal; carry the matching paid
+                  // tier through so the CTA names the right plan.
+                  const t = LINK_PAGE_THEMES.find((t) => t.tierRequired === layoutTier) ?? LINK_PAGE_THEMES[0];
+                  if (t) setUpgradeModalFor(t);
+                }}
+                previewButtonEffect={previewButtonEffectId}
+                onPickButtonColor={(color) => {
+                  // Colours are free — PATCH immediately, no preview override.
+                  void patchHeader({ buttonColor: color });
+                }}
+                onPickButtonEffect={(effect) => {
+                  // Allowed pick → clear any preview override + persist.
+                  setPreviewButtonEffectId(null);
+                  void patchHeader({ buttonEffect: effect });
+                }}
+                onLockedEffectAttempt={(effect, effectTier) => {
+                  // Preview the locked effect in the phone + open upgrade
+                  // modal. Save remains blocked server-side.
+                  setPreviewButtonEffectId(effect);
+                  const t = LINK_PAGE_THEMES.find((t) => t.tierRequired === effectTier) ?? LINK_PAGE_THEMES[0];
+                  if (t) setUpgradeModalFor(t);
+                }}
               />
             )}
             {activeSection === 'backgrounds' && (
@@ -442,6 +530,7 @@ export default function LinkPageEditor({
                 page={page}
                 catalogue={backgroundCatalogue ?? publicCatalogue()}
                 previewActive={backgroundPreviewActive}
+                ownerTier={ownerTier}
                 staged={stagedBackground}
                 onStage={(bg, uploadUrl) => {
                   setStagedBackground(bg);
@@ -479,7 +568,40 @@ export default function LinkPageEditor({
                 onPatch={patchLink}
                 onRemove={removeLink}
                 onReorder={reorder}
+                onToggleFeatured={(linkId) => {
+                  // Mutually exclusive: starring an un-featured link replaces
+                  // whichever (if any) was featured. Starring the currently-
+                  // featured link clears it.
+                  const next = page.featuredLinkId === linkId ? null : linkId;
+                  void patchHeader({ featuredLinkId: next });
+                }}
+                lockedForLayoutPreview={previewLayoutId !== null}
+                onLockedLayoutUpgrade={() => {
+                  // Reuse the first paid theme to carry a creator-tier label
+                  // through the modal — the modal's content is generic enough
+                  // and the owner already saw the paid style in the preview.
+                  const t = LINK_PAGE_THEMES.find((t) => t.tierRequired !== 'free') ?? LINK_PAGE_THEMES[0];
+                  if (t) setUpgradeModalFor(t);
+                }}
               />
+            )}
+            {activeSection === 'location' && (
+              <LocationPanel
+                page={page}
+                ownerTier={ownerTier}
+                onPatch={patchHeader}
+                onLockedUpgrade={() => {
+                  // Carry the Business tier label through the upgrade modal
+                  // — the Location feature requires Business+.
+                  const t = LINK_PAGE_THEMES.find((t) => t.tierRequired === 'business')
+                    ?? LINK_PAGE_THEMES.find((t) => t.tierRequired !== 'free')
+                    ?? LINK_PAGE_THEMES[0];
+                  if (t) setUpgradeModalFor(t);
+                }}
+              />
+            )}
+            {activeSection === 'advanced' && (
+              <AdvancedPanel page={page} onPatch={patchHeader} />
             )}
           </div>
         </aside>
@@ -524,6 +646,103 @@ export default function LinkPageEditor({
           onUnpublish={doUnpublish}
         />
       )}
+
+      {upgradeModalFor && (
+        <UpgradeThemeModal
+          theme={upgradeModalFor}
+          onClose={() => setUpgradeModalFor(null)}
+        />
+      )}
+    </div>
+  );
+}
+
+/* -------------------------------------------------------------------------- *
+ *  Upgrade modal — surfaced when the owner clicks a locked theme.
+ *
+ *  Owner directive 2026-12-26: "when they click on this they will see
+ *  pop up container asking them to upgrade to paid account for no
+ *  watermarks and full features of links in bio pages". The phone
+ *  preview still shows the locked theme behind the modal so the owner
+ *  sees what they would get on upgrade.
+ * -------------------------------------------------------------------------- */
+
+function UpgradeThemeModal({
+  theme,
+  onClose,
+}: {
+  theme: LinkPageThemeDefinition;
+  onClose: () => void;
+}) {
+  // Any click outside the card closes the modal; Escape also closes.
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if (e.key === 'Escape') onClose();
+    }
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
+  const tierLabel =
+    theme.tierRequired === 'pro' ? 'Pro'
+    : theme.tierRequired === 'business' ? 'Business'
+    : 'Creator';
+
+  // Reference monthly USD prices from src/lib/billing/catalog.ts
+  // (link_page_<tier>_monthly.priceMinor). Mirrored here so the upgrade
+  // modal can show the price without pulling the billing module into the
+  // client bundle. Keep in sync with the catalogue.
+  const tierPriceLabel =
+    theme.tierRequired === 'pro' ? '$9.99/mo'
+    : theme.tierRequired === 'business' ? '$5.99/mo'
+    : '$2.99/mo';
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="link-page-upgrade-title"
+      data-testid="link-page-upgrade-modal"
+      className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-ink-900/60 backdrop-blur-sm"
+      onClick={onClose}
+    >
+      <div
+        className="w-full max-w-sm rounded-2xl bg-white shadow-xl border border-ink-100 overflow-hidden"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="p-5">
+          <h3
+            id="link-page-upgrade-title"
+            className="text-lg font-black text-ink-900 flex items-center gap-2"
+          >
+            <IconLock />
+            {tierLabel} theme locked
+          </h3>
+          <p
+            data-testid="link-page-upgrade-copy"
+            className="mt-2 text-xs text-ink-600 leading-snug"
+          >
+            Unlock all features and remove the Nexapp.id brand.
+          </p>
+          <div className="mt-5 flex items-center gap-2">
+            <Link
+              href="/packages"
+              data-testid="link-page-upgrade-cta"
+              className="flex-1 px-4 py-2.5 rounded-lg bg-orange-500 text-white text-xs font-bold uppercase tracking-wider text-center hover:bg-orange-600 shadow-sm"
+            >
+              Upgrade — {tierPriceLabel}
+            </Link>
+            <button
+              type="button"
+              onClick={onClose}
+              data-testid="link-page-upgrade-close"
+              className="px-3 py-2.5 rounded-lg border border-ink-200 text-xs font-semibold text-ink-700 hover:bg-ink-50"
+            >
+              Not now
+            </button>
+          </div>
+        </div>
+      </div>
     </div>
   );
 }
@@ -566,6 +785,7 @@ function FullScreenPagePreview({
   onUnpublish: () => void;
 }) {
   const canCopy = Boolean(publicUrl);
+  const [qrOpen, setQrOpen] = useState(false);
   return (
     <div
       data-testid="link-page-fullscreen"
@@ -590,6 +810,16 @@ function FullScreenPagePreview({
             <span className="text-[11px] text-ink-500">Preview — publish to get a shareable URL</span>
           )}
         </div>
+        <button
+          type="button"
+          onClick={() => setQrOpen(true)}
+          disabled={!canCopy || !page.published}
+          data-testid="link-page-fullscreen-qr"
+          title={page.published ? 'Show QR code for this Link Page' : 'Publish first to generate a QR'}
+          className="px-2.5 py-1.5 rounded-md text-xs font-semibold bg-ink-100 text-ink-800 hover:bg-ink-200 disabled:opacity-40 disabled:hover:bg-ink-100"
+        >
+          QR
+        </button>
         <button
           type="button"
           onClick={onCopy}
@@ -633,6 +863,93 @@ function FullScreenPagePreview({
           </div>
         </div>
       </div>
+      {qrOpen && publicUrl && page.published && (
+        <QrModal publicUrl={publicUrl} onClose={() => setQrOpen(false)} />
+      )}
+    </div>
+  );
+}
+
+/* -------------------------------------------------------------------------- *
+ *  QR modal — shows the Link Page QR for the canonical URL. The SVG is
+ *  streamed from the server (`/link/<slug>/qr?format=svg`) so the client
+ *  bundle never needs the full `qrcode` library.
+ *  Owner directive 2026-12-28: QR is free on every tier; no entitlement
+ *  gate, no watermark. Download links force `?download=1` so the browser
+ *  attaches the file instead of navigating away.
+ * -------------------------------------------------------------------------- */
+
+function QrModal({ publicUrl, onClose }: { publicUrl: string; onClose: () => void }) {
+  // `publicUrl` is already a /link/<slug> path. Both inline and download
+  // endpoints are simply `${publicUrl}/qr`.
+  const svgSrc = `${publicUrl}/qr?format=svg`;
+  const pngDownload = `${publicUrl}/qr?format=png&download=1`;
+  const svgDownload = `${publicUrl}/qr?format=svg&download=1`;
+  const absoluteUrl = typeof window !== 'undefined'
+    ? new URL(publicUrl, window.location.origin).toString()
+    : publicUrl;
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Link Page QR code"
+      data-testid="link-page-qr-modal"
+      className="fixed inset-0 z-[60] flex items-center justify-center bg-ink-900/70 p-4"
+      onClick={onClose}
+    >
+      <div
+        className="w-full max-w-sm rounded-xl bg-white shadow-xl p-5 flex flex-col gap-4"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-start justify-between">
+          <div>
+            <h2 className="text-sm font-semibold text-ink-900">Your QR code</h2>
+            <p className="text-[11px] text-ink-500 break-all">{absoluteUrl}</p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            data-testid="link-page-qr-close"
+            aria-label="Close QR"
+            className="px-2 py-1 rounded-md text-xs font-semibold text-ink-600 hover:bg-ink-100"
+          >
+            ✕
+          </button>
+        </div>
+        <div className="aspect-square w-full flex items-center justify-center rounded-lg bg-ink-50 overflow-hidden">
+          {/*
+            * Server-rendered SVG. An <img> element renders SVG natively
+            * and respects CSP without `unsafe-inline`.
+            */}
+          <img
+            src={svgSrc}
+            alt="QR code for your NEX Link Page"
+            data-testid="link-page-qr-image"
+            className="w-full h-full p-4"
+          />
+        </div>
+        <div className="flex gap-2">
+          <a
+            href={pngDownload}
+            download
+            data-testid="link-page-qr-download-png"
+            className="flex-1 text-center px-3 py-2 rounded-md text-xs font-semibold bg-brand-600 text-white hover:bg-brand-700"
+          >
+            Download PNG
+          </a>
+          <a
+            href={svgDownload}
+            download
+            data-testid="link-page-qr-download-svg"
+            className="flex-1 text-center px-3 py-2 rounded-md text-xs font-semibold bg-ink-100 text-ink-800 hover:bg-ink-200"
+          >
+            Download SVG
+          </a>
+        </div>
+        <p className="text-[11px] text-ink-500">
+          Scans always land on <span className="font-mono">{absoluteUrl}</span> — the canonical NEX Link Page URL.
+        </p>
+      </div>
     </div>
   );
 }
@@ -647,6 +964,8 @@ function ToolbarTabs({ active, onChange }: { active: ToolbarSection; onChange: (
     { id: 'backgrounds', label: 'Backgrounds', icon: <IconImage /> },
     { id: 'profile',     label: 'Profile',     icon: <IconUser /> },
     { id: 'links',       label: 'Links',       icon: <IconLink /> },
+    { id: 'location',    label: 'Location',    icon: <IconPin /> },
+    { id: 'advanced',    label: 'More',        icon: <IconPlus /> },
   ];
   return (
     <div role="tablist" aria-label="Editor sections" className="flex border-b border-ink-100 bg-ink-50">
@@ -682,6 +1001,13 @@ function DesignPanel({
   onPickTheme,
   onPickFontFamily,
   onPickFontScale,
+  onPickLinkLayout,
+  onLockedLayoutAttempt,
+  previewLayoutId,
+  onPickButtonColor,
+  onPickButtonEffect,
+  onLockedEffectAttempt,
+  previewButtonEffect,
 }: {
   page: LinkPage;
   ownerTier: LinkPageTier;
@@ -691,75 +1017,60 @@ function DesignPanel({
   onPickFontFamily: (value: NonNullable<LinkPage['fontFamily']> | null) => void;
   /** null clears the override so the theme's own size tokens win. */
   onPickFontScale: (value: NonNullable<LinkPage['fontScale']> | null) => void;
+  /** Persist the chosen link button layout. Null = clear override. */
+  onPickLinkLayout: (layout: LinkLayout | null) => void;
+  /** Called when a free owner clicks a paid layout — shows it in preview + opens upgrade modal. */
+  onLockedLayoutAttempt: (layoutId: LinkLayout, layoutTier: LinkPageTier) => void;
+  /** Non-null when the user is currently previewing a locked paid layout (not persisted). */
+  previewLayoutId: LinkLayout | null;
+  /** Persist the chosen button colour. Null = clear override (use theme palette). */
+  onPickButtonColor: (color: LinkPageButtonColor | null) => void;
+  /** Persist the chosen button effect. Null = clear override (default 'flat'). */
+  onPickButtonEffect: (effect: LinkPageButtonEffect | null) => void;
+  /** Called when a free owner clicks a paid 3D effect — preview + upgrade modal. */
+  onLockedEffectAttempt: (effect: LinkPageButtonEffect, effectTier: LinkPageTier) => void;
+  /** Non-null when the user is currently previewing a locked paid effect (not persisted). */
+  previewButtonEffect: LinkPageButtonEffect | null;
 }) {
   const activeFamily = page.fontFamily ?? null;
   const activeScale = page.fontScale ?? null;
   return (
     <div>
-      <SectionLabel>Theme</SectionLabel>
-      <p className="text-[11px] text-ink-500 mb-3">
-        Each theme is a complete design — background, typography, button shape and spacing all change together.
-      </p>
-      {/* Owner directive 2026-12-26: themes render as round buttons
-          carrying the theme's own palette, with the name + description
-          printed directly underneath. No border card, no container
-          chrome — just the swatch and the text, the same visual pattern
-          as the solid-colour grid. */}
-      <div className="grid grid-cols-3 gap-3" data-testid="link-page-theme-grid">
-        {LINK_PAGE_THEMES.map((t) => {
-          const locked = !isThemeAllowed(t.id, ownerTier);
-          const selected = activeThemeId === t.id;
-          return (
-            <button
-              key={t.id}
-              type="button"
-              onClick={() => onPickTheme(t)}
-              data-testid={`link-page-theme-${t.id}`}
-              title={t.label}
-              className="group flex flex-col items-center gap-1.5 focus:outline-none"
-            >
-              <span
-                aria-hidden="true"
-                className={`relative block w-12 h-12 rounded-full ring-1 transition ${t.palette.background}
-                  ${selected
-                    ? 'ring-2 ring-brand-500 shadow-md'
-                    : 'ring-ink-200 group-hover:ring-brand-300'}`}
-              >
-                {locked && (
-                  <span
-                    aria-hidden="true"
-                    className="absolute inset-0 grid place-items-center text-sm"
-                  >
-                    🔒
-                  </span>
-                )}
-                {selected && !locked && (
-                  <span
-                    aria-hidden="true"
-                    className="absolute -top-0.5 -right-0.5 w-3.5 h-3.5 rounded-full bg-white text-brand-600 grid place-items-center text-[8px] font-black shadow"
-                  >
-                    ✓
-                  </span>
-                )}
-              </span>
-              <span
-                className={`text-xs font-semibold leading-tight text-center
-                  ${selected ? 'text-brand-700' : 'text-ink-800 group-hover:text-ink-900'}`}
-              >
-                {t.label}
-              </span>
-              <span className="text-[10px] font-normal text-ink-500 leading-snug text-center line-clamp-2">
-                {locked ? `Requires ${t.tierRequired} · preview only` : t.description}
-              </span>
-            </button>
-          );
-        })}
-      </div>
-      {/* Owner directive 2026-12-26: font and size are dropdown menus.
-          "Theme" is the no-override value — the theme's own fontBody /
-          size tokens win. Picking any other value persists the choice
-          via patchHeader so the public page renders with the override. */}
-      <div className="mt-4 grid grid-cols-2 gap-2">
+      {/* Owner directive 2026-12-26 (consolidated): Background colour is
+          picked in the Backgrounds panel. Design presets (Minimal /
+          Clean / Bold / …) still bundle typography + button shape +
+          padding + spacing but are now exposed as a single compact
+          dropdown so there's only ONE place to pick a page colour.
+          Locked presets keep the upgrade modal flow by routing the
+          preview + opening the modal via onPickTheme. */}
+      <label className="block" data-testid="link-page-design-preset">
+        <span className="block text-[10px] font-bold uppercase tracking-wider text-ink-700 mb-1">
+          Design preset
+        </span>
+        <select
+          value={activeThemeId}
+          onChange={(e) => {
+            const chosen = LINK_PAGE_THEMES.find((t) => t.id === e.target.value);
+            if (chosen) onPickTheme(chosen);
+          }}
+          aria-label="Design preset"
+          className="w-full px-3 py-2 rounded-lg border border-ink-200 bg-white text-xs font-semibold text-ink-800 focus:outline-none focus:ring-2 focus:ring-orange-400"
+        >
+          {LINK_PAGE_THEMES.map((t) => {
+            const locked = !isThemeAllowed(t.id, ownerTier);
+            return (
+              <option key={t.id} value={t.id}>
+                {locked ? '🔒 ' : ''}{t.label}
+                {locked ? ` — requires ${t.tierRequired}` : ''}
+              </option>
+            );
+          })}
+        </select>
+        <span className="mt-1 block text-[10px] text-ink-500 leading-snug">
+          Typography, button shape and spacing. Change colour in Backgrounds.
+        </span>
+      </label>
+      <div className="mt-3 grid grid-cols-2 gap-2">
         <label className="block">
           <span className="block text-[10px] font-bold uppercase tracking-wider text-ink-700 mb-1">
             Font
@@ -803,10 +1114,247 @@ function DesignPanel({
         </label>
       </div>
 
-      <p className="mt-4 text-[10px] text-ink-400 leading-relaxed">
-        Custom accent/text colour pickers and background-media upload are
-        reserved for a separate release — no new storage or migration this round.
-      </p>
+      {/* Owner directive 2026-12-26: Link Button Style picker. Free users
+          get the 'stack' layout; paid tiers unlock pill/compact/icon-grid/
+          card-grid in that progression. Clicking a locked tile opens the
+          upgrade modal — the public renderer falls back to 'stack' for
+          owners below the required tier so there's zero risk of a lapsed
+          page leaking a paid layout. */}
+      <div className="mt-4" data-testid="link-page-layout-picker">
+        <span className="block text-[10px] font-bold uppercase tracking-wider text-ink-700 mb-2">
+          Link button style
+        </span>
+        <div className="grid grid-cols-2 gap-2">
+          {LINK_LAYOUTS.map((opt) => {
+            const allowed = isLinkLayoutAllowed(opt.id, ownerTier);
+            // Preview override takes precedence so a free user clicking a
+            // locked style sees the tile highlighted while they preview it.
+            const effectiveSelected = previewLayoutId ?? page.linkLayout ?? 'stack';
+            const active = effectiveSelected === opt.id;
+            const previewing = !allowed && previewLayoutId === opt.id;
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                data-testid={`link-page-layout-${opt.id}`}
+                data-active={active ? 'true' : 'false'}
+                data-locked={allowed ? 'false' : 'true'}
+                data-previewing={previewing ? 'true' : 'false'}
+                onClick={() => {
+                  if (!allowed) {
+                    onLockedLayoutAttempt(opt.id, opt.tierRequired);
+                    return;
+                  }
+                  onPickLinkLayout(opt.id === 'stack' ? null : opt.id);
+                }}
+                aria-pressed={active}
+                aria-label={`${opt.label}${allowed ? '' : ` — requires ${opt.tierRequired}`}`}
+                className={`flex flex-col items-start gap-1.5 p-2 rounded-lg border text-left transition-colors
+                  ${active
+                    ? 'border-orange-500 bg-orange-50'
+                    : 'border-ink-200 bg-white hover:bg-ink-50'}
+                  ${allowed ? '' : 'opacity-70'}`}
+              >
+                <LayoutThumb shape={opt.thumbShape} id={opt.id} />
+                <span className="block w-full">
+                  <span className="flex items-center gap-1 w-full">
+                    <span className="flex-1 min-w-0 text-[11px] font-bold text-ink-900 truncate">
+                      {opt.label}
+                    </span>
+                    {!allowed && (
+                      <span
+                        data-testid={`link-page-layout-lock-${opt.id}`}
+                        className="flex-none inline-flex items-center justify-center w-4 h-4 rounded-full bg-orange-500 text-white shadow-sm"
+                        aria-hidden="true"
+                      >
+                        <IconLock size={9} />
+                      </span>
+                    )}
+                  </span>
+                  <span className="block text-[9px] text-ink-500 leading-tight">
+                    {allowed ? opt.description : `Requires ${opt.tierRequired}`}
+                  </span>
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Owner directive 2026-12-26: Button Colour picker. All 14 colours
+          are free — colour has NO entitlement gate per the sealed pricing
+          doctrine ("every colour is available on every tier"). The first
+          tile clears the override so the theme's own palette wins. */}
+      <div className="mt-4" data-testid="link-page-button-color-picker">
+        <span className="block text-[10px] font-bold uppercase tracking-wider text-ink-700 mb-2">
+          Button colour
+        </span>
+        <div className="grid grid-cols-5 gap-2">
+          <button
+            type="button"
+            data-testid="link-page-button-color-default"
+            data-active={!page.buttonColor ? 'true' : 'false'}
+            onClick={() => onPickButtonColor(null)}
+            aria-pressed={!page.buttonColor}
+            aria-label="Use theme default colour"
+            className={`relative flex items-center justify-center w-full aspect-square rounded-lg border-2 text-[9px] font-bold uppercase tracking-wider transition-colors
+              ${!page.buttonColor
+                ? 'border-orange-500 bg-orange-50 text-ink-900'
+                : 'border-ink-200 bg-white text-ink-500 hover:bg-ink-50'}`}
+          >
+            Theme
+          </button>
+          {LINK_PAGE_BUTTON_COLORS.map((c) => {
+            const active = page.buttonColor === c.id;
+            return (
+              <button
+                key={c.id}
+                type="button"
+                data-testid={`link-page-button-color-${c.id}`}
+                data-active={active ? 'true' : 'false'}
+                onClick={() => onPickButtonColor(c.id)}
+                aria-pressed={active}
+                aria-label={c.label}
+                title={c.label}
+                className={`relative flex items-center justify-center w-full aspect-square rounded-lg border-2 transition-colors
+                  ${active
+                    ? 'border-orange-500 ring-2 ring-orange-300'
+                    : 'border-ink-200 hover:border-ink-400'}`}
+              >
+                <span className={`block w-6 h-6 rounded-full ${c.swatch}`} aria-hidden="true" />
+              </button>
+            );
+          })}
+        </div>
+        <span className="mt-1 block text-[10px] text-ink-500 leading-snug">
+          Overrides your theme&apos;s button colour. All colours are free.
+        </span>
+      </div>
+
+      {/* Owner directive 2026-12-26: Button Effect picker. 'flat' is free;
+          raised / deep / glow require Creator+. Clicking a locked tile
+          previews the effect on the phone (so the owner SEES what paid
+          unlocks) and opens the upgrade modal. Server-side the save is
+          rejected with `button_effect_locked`. */}
+      <div className="mt-4" data-testid="link-page-button-effect-picker">
+        <span className="block text-[10px] font-bold uppercase tracking-wider text-ink-700 mb-2">
+          Button effect
+        </span>
+        <div className="grid grid-cols-2 gap-2">
+          {LINK_PAGE_BUTTON_EFFECTS.map((opt) => {
+            const allowed = isButtonEffectAllowed(opt.id, ownerTier);
+            // `page.buttonEffect` is the persisted choice. 'flat' (or
+            // null) collapses to the default "Flat" tile being active.
+            const persisted = page.buttonEffect ?? 'flat';
+            const effectiveSelected = previewButtonEffect ?? persisted;
+            const active = effectiveSelected === opt.id;
+            const previewing = !allowed && previewButtonEffect === opt.id;
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                data-testid={`link-page-button-effect-${opt.id}`}
+                data-active={active ? 'true' : 'false'}
+                data-locked={allowed ? 'false' : 'true'}
+                data-previewing={previewing ? 'true' : 'false'}
+                onClick={() => {
+                  if (!allowed) {
+                    onLockedEffectAttempt(opt.id, opt.tierRequired);
+                    return;
+                  }
+                  onPickButtonEffect(opt.id === 'flat' ? null : opt.id);
+                }}
+                aria-pressed={active}
+                aria-label={`${opt.label}${allowed ? '' : ` — requires ${opt.tierRequired}`}`}
+                className={`relative flex flex-col items-start gap-1.5 p-2 rounded-lg border text-left transition-colors
+                  ${active
+                    ? 'border-orange-500 bg-orange-50'
+                    : 'border-ink-200 bg-white hover:bg-ink-50'}
+                  ${allowed ? '' : 'opacity-70'}`}
+              >
+                {/* Tile-local preview chip — shows what the effect does. */}
+                <span
+                  aria-hidden="true"
+                  className={`block w-full h-6 rounded-md bg-ink-800 ${opt.classes}`}
+                />
+                {!allowed && (
+                  <span
+                    data-testid={`link-page-button-effect-lock-${opt.id}`}
+                    className="absolute top-1.5 right-1.5 inline-flex items-center justify-center w-5 h-5 rounded-full bg-orange-500 text-white shadow-sm"
+                    aria-hidden="true"
+                  >
+                    <IconLock size={11} />
+                  </span>
+                )}
+                <span className="block w-full">
+                  <span className="block text-[11px] font-bold text-ink-900 truncate">
+                    {opt.label}
+                  </span>
+                  <span className="block text-[9px] text-ink-500 leading-tight">
+                    {allowed ? opt.description : `Requires ${opt.tierRequired}`}
+                  </span>
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Tiny SVG preview thumb — ~56px tall. Deliberately abstract (bars/dots)
+ * rather than mocking the real theme so the picker reads as a layout
+ * choice, not a theme choice.
+ */
+function LayoutThumb({ shape, id }: { shape: 'row' | 'two-col' | 'three-col'; id: LinkLayout }) {
+  const box = 'rounded-[3px] bg-ink-800/70';
+  if (id === 'icon-grid') {
+    return (
+      <div className="w-full h-12 rounded bg-ink-100 p-1.5 grid grid-cols-3 gap-1 content-center">
+        {Array.from({ length: 6 }).map((_, i) => (
+          <span key={i} className="block aspect-square rounded-full bg-ink-800/70" />
+        ))}
+      </div>
+    );
+  }
+  if (id === 'card-grid') {
+    // Owner directive 2026-12-28: preview geometry must match the published
+    // card-grid geometry — Square cards are rendered rounded-none at the
+    // output, so the preview tiles are also rounded-none.
+    return (
+      <div className="w-full h-12 rounded bg-ink-100 p-1.5 grid grid-cols-2 gap-1 content-center">
+        {Array.from({ length: 4 }).map((_, i) => (
+          <span key={i} className="block aspect-square bg-ink-800/70" />
+        ))}
+      </div>
+    );
+  }
+  if (id === 'compact') {
+    return (
+      <div className="w-full h-12 rounded bg-ink-100 p-1.5 grid grid-cols-2 gap-1 content-center">
+        {Array.from({ length: 4 }).map((_, i) => (
+          <span key={i} className={`block h-2.5 ${box}`} />
+        ))}
+      </div>
+    );
+  }
+  if (id === 'pill') {
+    return (
+      <div className="w-full h-12 rounded bg-ink-100 p-1.5 flex flex-col justify-center gap-1">
+        {Array.from({ length: 3 }).map((_, i) => (
+          <span key={i} className="block h-2.5 rounded-full bg-ink-800/70" />
+        ))}
+      </div>
+    );
+  }
+  // stack
+  return (
+    <div className="w-full h-12 rounded bg-ink-100 p-1.5 flex flex-col justify-center gap-1">
+      {Array.from({ length: 3 }).map((_, i) => (
+        <span key={i} className={`block h-2.5 ${box}`} />
+      ))}
     </div>
   );
 }
@@ -840,6 +1388,7 @@ function BackgroundsPanel({
   page,
   catalogue,
   previewActive,
+  ownerTier,
   staged,
   onStage,
   onApply,
@@ -849,6 +1398,8 @@ function BackgroundsPanel({
   page: LinkPage;
   catalogue: readonly PublicLibraryBackground[];
   previewActive: boolean;
+  /** Owner's Link Page tier — used to gate the Pro-only video upload. */
+  ownerTier: LinkPageTier;
   /** Current uncommitted selection shown in the phone preview, or null. */
   staged: LinkPageBackground | null;
   /** Stage a selection (no persistence). Phone preview updates immediately. */
@@ -877,6 +1428,9 @@ function BackgroundsPanel({
   const [uploadBusy, setUploadBusy] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const uploadInputRef = useRef<HTMLInputElement | null>(null);
+  const [videoUploadBusy, setVideoUploadBusy] = useState(false);
+  const [videoUploadError, setVideoUploadError] = useState<string | null>(null);
+  const videoInputRef = useRef<HTMLInputElement | null>(null);
 
   // Fetch owner's active uploads for the "My Uploads" collection.
   const [uploads, setUploads] = useState<UploadItem[] | null>(null);
@@ -963,6 +1517,52 @@ function BackgroundsPanel({
     };
     onStage(bg);
     await onApply(bg, null);
+  }
+
+  async function handleVideoUpload(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (!/^video\/(mp4|webm)$/.test(file.type)) {
+      setVideoUploadError('Use an MP4 or WebM video up to 15 seconds.');
+      return;
+    }
+    setVideoUploadError(null);
+    setVideoUploadBusy(true);
+    try {
+      const form = new FormData();
+      form.append('file', file);
+      const res = await fetch('/api/link-page/backgrounds/uploads/video', {
+        method: 'POST',
+        body: form,
+        credentials: 'same-origin',
+      });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({ error: 'upload_failed' }));
+        const err = typeof body?.error === 'string' ? body.error : 'upload_failed';
+        if (err === 'tier_required_pro') {
+          setVideoUploadError('Video backgrounds are a Pro tier feature.');
+        } else {
+          setVideoUploadError(humaniseUploadError(err));
+        }
+        return;
+      }
+      const body = await res.json() as { ok: true; uploadRef: string; signedUrl: string | null };
+      if (body.signedUrl && onUploadComplete) {
+        onUploadComplete({ ref: body.uploadRef, url: body.signedUrl });
+      }
+      if (body.signedUrl) {
+        onStage(
+          { kind: 'video-upload', ref: body.uploadRef, positionX: 50, positionY: 50, posterRef: null },
+          body.signedUrl,
+        );
+      }
+      setCollection('uploads');
+    } catch {
+      setVideoUploadError('Could not upload. Try again.');
+    } finally {
+      setVideoUploadBusy(false);
+    }
   }
 
   async function handleUpload(e: React.ChangeEvent<HTMLInputElement>) {
@@ -1203,6 +1803,66 @@ function BackgroundsPanel({
           </p>
         )}
       </div>
+
+      {/* Video background — Pro tier only. Owner directive 2026-12-28:
+          reverses the 2026-12-25 "no video" seal and authorises paid video
+          backgrounds. Non-Pro users see the affordance with a lock badge
+          so the upgrade pathway is visible. The actual upload is gated at
+          the API route — this UI gate is for UX clarity, not security. */}
+      <div className="mt-3 rounded-xl border border-ink-200 bg-white p-3">
+        <div className="flex items-center justify-between">
+          <span className="text-[11px] font-bold uppercase tracking-wider text-ink-700">
+            Video background
+          </span>
+          <span className="text-[9px] font-bold uppercase tracking-widest rounded-full px-2 py-0.5 bg-gradient-to-r from-amber-400 to-orange-500 text-white shadow-sm">
+            Pro
+          </span>
+        </div>
+        <p className="mt-1 text-[10px] text-ink-500 leading-relaxed">
+          Loop a short MP4 or WebM clip behind your page — up to 15 seconds, 20 MB.
+          Plays muted with a poster-image fallback for reduced-motion visitors.
+        </p>
+        <button
+          type="button"
+          onClick={() => {
+            if (ownerTier !== 'pro') {
+              setVideoUploadError('Video backgrounds are a Pro tier feature.');
+              return;
+            }
+            videoInputRef.current?.click();
+          }}
+          disabled={videoUploadBusy}
+          data-testid="link-page-bg-video-upload-trigger"
+          data-locked={ownerTier !== 'pro'}
+          className={`mt-2 w-full px-3 py-2 rounded-lg text-xs font-bold uppercase tracking-wider disabled:opacity-60 ${
+            ownerTier === 'pro'
+              ? 'bg-gradient-to-r from-amber-500 to-orange-600 text-white hover:from-amber-600 hover:to-orange-700'
+              : 'bg-ink-100 text-ink-500 border border-dashed border-ink-300 hover:bg-ink-200'
+          }`}
+        >
+          {videoUploadBusy
+            ? 'Uploading…'
+            : ownerTier === 'pro'
+              ? 'Upload video'
+              : 'Upgrade to Pro'}
+        </button>
+        <input
+          ref={videoInputRef}
+          type="file"
+          accept="video/mp4,video/webm"
+          className="hidden"
+          data-testid="link-page-bg-video-upload-input"
+          onChange={handleVideoUpload}
+        />
+        {videoUploadError && (
+          <p
+            data-testid="link-page-bg-video-upload-error"
+            className="mt-2 text-[10px] font-semibold text-rose-600"
+          >
+            {videoUploadError}
+          </p>
+        )}
+      </div>
     </div>
   );
 }
@@ -1298,39 +1958,78 @@ function MyUploadsGrid({
 
 /**
  * SolidColorGrid — swatch palette picker for the 'Solid colours'
- * collection. Owner directive 2026-12-26: "user must have option
- * backgrounds just standard color option" + "we can fit more colors".
- * No `#` prefix on stored refs — the resolver prepends it at render
- * time. All entries are 6 lowercase hex chars; validator enforces.
+ * collection. Owner directive 2026-12-26: "we need have more colors
+ * to cover all main colors in color chart - we can have previous and
+ * back - which will show next colors 9 each slide". No `#` prefix on
+ * stored refs — the resolver prepends it at render time. All entries
+ * are 6 lowercase hex chars; validator enforces.
+ *
+ * Layout: 6 pages × 9 swatches (3×3 grid per page). Organised by
+ * colour family so visitors can quickly find a tone. Pagination lives
+ * inside `SolidColorGrid` as local component state — no persistence.
  */
+const SWATCHES_PER_PAGE = 9;
 const SOLID_COLOR_SWATCHES: ReadonlyArray<{ hex6: string; label: string }> = [
-  // Neutrals / warm
+  // Page 1 — Neutrals (white → black)
   { hex6: 'ffffff', label: 'White' },
-  { hex6: 'f5f1e8', label: 'Warm sand' },
+  { hex6: 'f8f5ef', label: 'Off-white' },
   { hex6: 'e8ddc0', label: 'Cream' },
   { hex6: 'd6cfc0', label: 'Linen' },
+  { hex6: 'c0c5cc', label: 'Silver' },
   { hex6: '94a3b8', label: 'Pebble' },
   { hex6: '334155', label: 'Slate' },
   { hex6: '0b0e1a', label: 'Ink' },
   { hex6: '000000', label: 'Black' },
-  // Warm / brand
-  { hex6: 'ff7200', label: 'NX orange' },
-  { hex6: 'ffc107', label: 'Amber' },
-  { hex6: 'fde68a', label: 'Butter' },
-  { hex6: 'ff4e50', label: 'Rose' },
+  // Page 2 — Reds & Pinks
+  { hex6: 'dc2626', label: 'Scarlet' },
+  { hex6: 'ef4444', label: 'Red' },
   { hex6: 'be123c', label: 'Crimson' },
+  { hex6: 'ff4e50', label: 'Rose' },
+  { hex6: 'fb7185', label: 'Coral' },
   { hex6: 'f472b6', label: 'Pink' },
-  { hex6: 'a855f7', label: 'Purple' },
-  { hex6: '6366f1', label: 'Indigo' },
-  // Cool
+  { hex6: 'ec4899', label: 'Hot pink' },
+  { hex6: 'd946ef', label: 'Fuchsia' },
+  { hex6: 'fecaca', label: 'Blush' },
+  // Page 3 — Oranges & Yellows
+  { hex6: 'ff7200', label: 'NX orange' },
+  { hex6: 'f97316', label: 'Tangerine' },
+  { hex6: 'ffc107', label: 'Amber' },
+  { hex6: 'fdba74', label: 'Peach' },
+  { hex6: 'ffb089', label: 'Apricot' },
+  { hex6: 'fde68a', label: 'Butter' },
+  { hex6: 'fef08a', label: 'Lemon' },
+  { hex6: 'd4a017', label: 'Mustard' },
+  { hex6: 'eab308', label: 'Gold' },
+  // Page 4 — Greens
+  { hex6: 'a7f3d0', label: 'Mint' },
+  { hex6: '84cc16', label: 'Lime' },
+  { hex6: '22c55e', label: 'Green' },
+  { hex6: '10b981', label: 'Emerald' },
+  { hex6: '87a96b', label: 'Sage' },
+  { hex6: '166534', label: 'Forest' },
+  { hex6: '365314', label: 'Olive' },
+  { hex6: '14532d', label: 'Pine' },
+  { hex6: '4ade80', label: 'Moss' },
+  // Page 5 — Teals & Blues
+  { hex6: '1fb6a8', label: 'Teal' },
+  { hex6: '0e7490', label: 'Deep teal' },
+  { hex6: '06b6d4', label: 'Cyan' },
+  { hex6: '67e8f9', label: 'Aqua' },
   { hex6: '60a5fa', label: 'Sky' },
   { hex6: '1d4ed8', label: 'Blue' },
-  { hex6: '0e7490', label: 'Deep teal' },
-  { hex6: '1fb6a8', label: 'Teal' },
-  { hex6: '7adfbb', label: 'Mint' },
-  { hex6: '22c55e', label: 'Green' },
-  { hex6: '365314', label: 'Olive' },
+  { hex6: '2563eb', label: 'Royal' },
+  { hex6: '1e40af', label: 'Cobalt' },
+  { hex6: '0c1b4d', label: 'Navy' },
+  // Page 6 — Purples & Browns
+  { hex6: 'c4b5fd', label: 'Lavender' },
+  { hex6: 'a855f7', label: 'Purple' },
+  { hex6: '8b5cf6', label: 'Violet' },
+  { hex6: '701a75', label: 'Plum' },
+  { hex6: '6366f1', label: 'Indigo' },
+  { hex6: 'd2b48c', label: 'Tan' },
   { hex6: '713f12', label: 'Bronze' },
+  { hex6: '78350f', label: 'Mocha' },
+  { hex6: '451a03', label: 'Chocolate' },
 ];
 
 function SolidColorGrid({
@@ -1341,50 +2040,94 @@ function SolidColorGrid({
   onPick: (hex6: string) => void | Promise<void>;
 }) {
   // Owner directive 2026-12-26: each swatch is a round button showing
-  // the page colour, with the colour name printed underneath.
+  // the page colour, with the colour name printed underneath. 9 per
+  // page (3×3) with Prev/Next pagination; a "Background Colors"
+  // header sits above the grid.
+  const pageCount = Math.max(1, Math.ceil(SOLID_COLOR_SWATCHES.length / SWATCHES_PER_PAGE));
+  // Seed the current page from the active swatch so the selected
+  // colour is always visible when the picker opens. Falls through to
+  // page 0 (neutrals) when nothing is selected or the ref is not in
+  // the swatch catalogue.
+  const initialPage = (() => {
+    if (!activeHex) return 0;
+    const idx = SOLID_COLOR_SWATCHES.findIndex((s) => s.hex6 === activeHex);
+    return idx >= 0 ? Math.floor(idx / SWATCHES_PER_PAGE) : 0;
+  })();
+  const [page, setPage] = useState(initialPage);
+  const start = page * SWATCHES_PER_PAGE;
+  const visible = SOLID_COLOR_SWATCHES.slice(start, start + SWATCHES_PER_PAGE);
+  const atStart = page === 0;
+  const atEnd = page >= pageCount - 1;
   return (
-    <div
-      data-testid="link-page-bg-colors"
-      className="grid grid-cols-4 gap-2"
-    >
-      {SOLID_COLOR_SWATCHES.map((s) => {
-        const selected = activeHex === s.hex6;
-        return (
-          <button
-            key={s.hex6}
-            type="button"
-            onClick={() => { void onPick(s.hex6); }}
-            data-testid={`link-page-bg-color-${s.hex6}`}
-            aria-pressed={selected}
-            title={s.label}
-            className="group flex flex-col items-center gap-1 focus:outline-none"
-          >
-            <span
-              aria-hidden="true"
-              className={`relative block w-10 h-10 rounded-full ring-1 transition
-                ${selected
-                  ? 'ring-2 ring-orange-500 shadow-md'
-                  : 'ring-ink-200 group-hover:ring-orange-300'}`}
-              style={{ backgroundColor: `#${s.hex6}` }}
+    <div data-testid="link-page-bg-colors">
+      <div className="flex items-center justify-between mb-2">
+        <h4 className="text-xs font-bold uppercase tracking-wide text-ink-700">
+          Background Colors
+        </h4>
+        <span className="text-[10px] font-semibold text-ink-500">
+          {page + 1} / {pageCount}
+        </span>
+      </div>
+      <div className="grid grid-cols-3 gap-2">
+        {visible.map((s) => {
+          const selected = activeHex === s.hex6;
+          return (
+            <button
+              key={s.hex6}
+              type="button"
+              onClick={() => { void onPick(s.hex6); }}
+              data-testid={`link-page-bg-color-${s.hex6}`}
+              aria-pressed={selected}
+              title={s.label}
+              className="group flex flex-col items-center gap-1 focus:outline-none"
             >
-              {selected && (
-                <span
-                  aria-hidden="true"
-                  className="absolute -top-0.5 -right-0.5 w-3.5 h-3.5 rounded-full bg-white text-orange-600 grid place-items-center text-[8px] font-black shadow"
-                >
-                  ✓
-                </span>
-              )}
-            </span>
-            <span
-              className={`text-[10px] font-semibold leading-tight text-center truncate max-w-full
-                ${selected ? 'text-orange-700' : 'text-ink-700 group-hover:text-ink-900'}`}
-            >
-              {s.label}
-            </span>
-          </button>
-        );
-      })}
+              <span
+                aria-hidden="true"
+                className={`relative block w-12 h-12 rounded-full ring-1 transition
+                  ${selected
+                    ? 'ring-2 ring-orange-500 shadow-md'
+                    : 'ring-ink-200 group-hover:ring-orange-300'}`}
+                style={{ backgroundColor: `#${s.hex6}` }}
+              >
+                {selected && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute -top-0.5 -right-0.5 w-3.5 h-3.5 rounded-full bg-white text-orange-600 grid place-items-center text-[8px] font-black shadow"
+                  >
+                    ✓
+                  </span>
+                )}
+              </span>
+              <span
+                className={`text-[10px] font-semibold leading-tight text-center truncate max-w-full
+                  ${selected ? 'text-orange-700' : 'text-ink-700 group-hover:text-ink-900'}`}
+              >
+                {s.label}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+      <div className="mt-3 flex items-center justify-between gap-2">
+        <button
+          type="button"
+          onClick={() => setPage((p) => Math.max(0, p - 1))}
+          disabled={atStart}
+          data-testid="link-page-bg-colors-prev"
+          className="px-3 py-1.5 rounded-lg text-xs font-semibold border border-ink-200 bg-white text-ink-700 hover:bg-ink-50 disabled:opacity-40 disabled:cursor-not-allowed focus:outline-none focus:ring-2 focus:ring-orange-400"
+        >
+          ← Previous
+        </button>
+        <button
+          type="button"
+          onClick={() => setPage((p) => Math.min(pageCount - 1, p + 1))}
+          disabled={atEnd}
+          data-testid="link-page-bg-colors-next"
+          className="px-3 py-1.5 rounded-lg text-xs font-semibold border border-ink-200 bg-white text-ink-700 hover:bg-ink-50 disabled:opacity-40 disabled:cursor-not-allowed focus:outline-none focus:ring-2 focus:ring-orange-400"
+        >
+          Next →
+        </button>
+      </div>
     </div>
   );
 }
@@ -1490,10 +2233,36 @@ function ProfilePanel({
       {avatarBusy && <p className="text-[10px] text-ink-500 mb-2">Processing photo…</p>}
       {avatarError && <p className="text-[10px] text-rose-600 mb-2" data-testid="link-page-avatar-error">{avatarError}</p>}
 
-      <TextField label="Display name" value={page.displayName} onCommit={(v) => onPatch({ displayName: v })} testId="link-page-display-name" />
-      <TextField label="Short description (intro, max 160)" value={page.intro ?? ''} onCommit={(v) => onPatch({ intro: v })} testId="link-page-intro" multiline />
-      <TextField label="Long description (max 800)" value={page.description ?? ''} onCommit={(v) => onPatch({ description: v })} testId="link-page-description" multiline />
-      <TextField label="Location label (optional)" value={page.locationLabel ?? ''} onCommit={(v) => onPatch({ locationLabel: v })} testId="link-page-location" />
+      <TextField
+        label="Display name"
+        value={page.displayName}
+        onCommit={(v) => onPatch({ displayName: v })}
+        testId="link-page-display-name"
+        placeholder="e.g. Nex Guest"
+      />
+      <TextField
+        label="Short description (intro, max 160)"
+        value={page.intro ?? ''}
+        onCommit={(v) => onPatch({ intro: v })}
+        testId="link-page-intro"
+        multiline
+        placeholder="e.g. Photographer & designer sharing links below"
+      />
+      <TextField
+        label="Long description (max 800)"
+        value={page.description ?? ''}
+        onCommit={(v) => onPatch({ description: v })}
+        testId="link-page-description"
+        multiline
+        placeholder="e.g. A longer bio that appears below your links — who you are, what you do, how to reach you"
+      />
+      <TextField
+        label="Location label (optional)"
+        value={page.locationLabel ?? ''}
+        onCommit={(v) => onPatch({ locationLabel: v })}
+        testId="link-page-location"
+        placeholder="e.g. Bali, Indonesia"
+      />
     </div>
   );
 }
@@ -1557,6 +2326,810 @@ function PublishStateBand({
 }
 
 /* -------------------------------------------------------------------------- *
+ *  Location panel — paid Business+ feature (2026-12-26 directive)
+ *
+ *  Single primary location per page in v1. Owner enters lat/lng + address
+ *  + optional label/description/hours + chooses printed-address visibility
+ *  + flips an enable/disable toggle. A preview iframe uses the Google
+ *  Maps `output=embed` URL (no API key) so the owner can confirm the pin
+ *  is actually on the right building before enabling. No JS Maps SDK is
+ *  loaded — the only Google asset is the embed iframe.
+ *
+ *  Below-tier owners (Free / Creator) see a locked overlay and the
+ *  single "Upgrade" CTA. The editor never sends a `primaryLocation`
+ *  patch on their behalf — the API would reject it with 403 anyway.
+ * -------------------------------------------------------------------------- */
+
+function DEFAULT_WEEKLY_HOURS(): WeeklyHours {
+  const open: WeeklyHours['mon'] = { closed: false, open: '09:00', close: '17:00' };
+  return {
+    mon: open, tue: open, wed: open, thu: open, fri: open,
+    sat: { closed: true },
+    sun: { closed: true },
+  };
+}
+
+/**
+ * LocationPinMap — interactive pin placement on a free OSM map.
+ *
+ * Renders an OpenStreetMap-tile Leaflet map (loaded from CDN, no npm
+ * install) with a draggable marker. The owner can drag the pin OR
+ * click anywhere on the map to move it there. Either interaction
+ * counts as explicit visual confirmation — the parent flips
+ * `pinConfirmed` to true via `onPinMove`.
+ *
+ * If no coordinates are set yet, the map shows a world view and the
+ * owner can click anywhere to drop the first pin. If Leaflet fails to
+ * load (offline, CSP blocks CDN), a fallback helper message appears so
+ * the owner isn't left with a silent empty box.
+ */
+function LocationPinMap({
+  lat,
+  lng,
+  pinConfirmed,
+  onPinMove,
+  onConfirmHere,
+}: {
+  lat: number | null;
+  lng: number | null;
+  pinConfirmed: boolean;
+  onPinMove: (lat: number, lng: number) => void;
+  onConfirmHere: () => void;
+}) {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  // Holds internal Leaflet instances across renders.
+  const mapRef = useRef<ReturnType<LeafletLib['map']> | null>(null);
+  const markerRef = useRef<ReturnType<LeafletLib['marker']> | null>(null);
+  const [status, setStatus] = useState<'loading' | 'ready' | 'unavailable'>('loading');
+  // Keep the latest onPinMove reference available to Leaflet handlers
+  // registered once at mount.
+  const onPinMoveRef = useRef(onPinMove);
+  useEffect(() => { onPinMoveRef.current = onPinMove; }, [onPinMove]);
+
+  // One-time Leaflet initialisation when the container is mounted.
+  useEffect(() => {
+    let cancelled = false;
+    void loadLeaflet().then((L) => {
+      if (cancelled || !L || !containerRef.current) {
+        if (!cancelled && !L) setStatus('unavailable');
+        return;
+      }
+      const centre: [number, number] = lat !== null && lng !== null
+        ? [lat, lng]
+        : [0, 20];
+      const zoom = lat !== null && lng !== null ? 16 : 2;
+      const map = L.map(containerRef.current, { zoomControl: true }).setView(centre, zoom);
+      L.tileLayer(OSM_TILE_URL, {
+        maxZoom: 19,
+        attribution: OSM_ATTRIBUTION,
+      }).addTo(map);
+      map.on('click', (e) => {
+        const { lat: cLat, lng: cLng } = e.latlng;
+        if (markerRef.current) {
+          markerRef.current.setLatLng({ lat: cLat, lng: cLng });
+        } else {
+          const marker = L.marker([cLat, cLng], { draggable: true, title: 'Business pin' }).addTo(map);
+          marker.on('dragend', () => {
+            const ll = marker.getLatLng();
+            onPinMoveRef.current(ll.lat, ll.lng);
+          });
+          markerRef.current = marker;
+        }
+        onPinMoveRef.current(cLat, cLng);
+      });
+      if (lat !== null && lng !== null) {
+        const marker = L.marker([lat, lng], { draggable: true, title: 'Business pin' }).addTo(map);
+        marker.on('dragend', () => {
+          const ll = marker.getLatLng();
+          onPinMoveRef.current(ll.lat, ll.lng);
+        });
+        markerRef.current = marker;
+      }
+      mapRef.current = map;
+      setStatus('ready');
+      // Force layout recompute — common Leaflet gotcha when the container
+      // is inside a collapsed section at mount.
+      setTimeout(() => { if (!cancelled) map.invalidateSize(); }, 50);
+    });
+    return () => {
+      cancelled = true;
+      if (markerRef.current) { markerRef.current.remove(); markerRef.current = null; }
+      if (mapRef.current)    { mapRef.current.remove();    mapRef.current = null; }
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- mount-once
+  }, []);
+
+  // Sync external coord changes (autocomplete pick, "Set my location")
+  // onto the existing marker / map.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    if (lat === null || lng === null) return;
+    map.setView([lat, lng], 16);
+    if (markerRef.current) {
+      markerRef.current.setLatLng({ lat, lng });
+    }
+  }, [lat, lng]);
+
+  return (
+    <div className="flex flex-col gap-1">
+      <p className="text-xs font-semibold text-ink-800">
+        Drag the pin — or click the map — to set the exact spot
+      </p>
+      <div className="relative w-full aspect-[4/3] rounded-md overflow-hidden border border-ink-200 bg-ink-50">
+        <div
+          ref={containerRef}
+          data-testid="link-page-location-pin-map"
+          data-status={status}
+          className="absolute inset-0"
+        />
+        {status === 'unavailable' && (
+          <div
+            data-testid="link-page-location-pin-map-unavailable"
+            className="absolute inset-0 flex items-center justify-center p-4 text-center text-xs text-ink-700 bg-white"
+          >
+            The map could not load. Check your connection, then use the
+            address field or “Set my location” — you can still save once
+            coordinates are set.
+          </div>
+        )}
+      </div>
+      <div className="flex items-center gap-2 flex-wrap">
+        <button
+          type="button"
+          onClick={onConfirmHere}
+          disabled={lat === null || lng === null}
+          data-testid="link-page-location-confirm-pin"
+          data-confirmed={pinConfirmed ? 'true' : 'false'}
+          className={`px-3 py-1.5 rounded-lg text-xs font-bold uppercase tracking-wider transition-colors disabled:opacity-60 ${
+            pinConfirmed
+              ? 'bg-emerald-600 text-white hover:bg-emerald-700'
+              : 'bg-orange-500 text-white hover:bg-orange-600'
+          }`}
+        >
+          {pinConfirmed ? 'Pin confirmed ✓' : 'Confirm pin here'}
+        </button>
+        {!pinConfirmed && lat !== null && lng !== null && (
+          <span className="text-[11px] text-ink-500">
+            Review the pin, then confirm.
+          </span>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * AddressSearch — address input backed by Google Places Autocomplete
+ * when an API key is provisioned, otherwise a plain text field.
+ *
+ * Owner directive 2026-12-26 (follow-up): "text field where google will
+ * auto suggest 3 drop down". We cap the predictions at 3 regardless of
+ * what the SDK returns. Session tokens group predict → details into a
+ * single Google billing session.
+ */
+function AddressSearch({
+  address,
+  onAddressChange,
+  onPickPrediction,
+  places,
+  placesReady,
+  placesKeyPresent,
+}: {
+  address: string;
+  onAddressChange: (next: string) => void;
+  onPickPrediction: (formattedAddress: string, coords: { lat: number; lng: number }) => void;
+  places: GooglePlacesClient | null;
+  placesReady: boolean;
+  placesKeyPresent: boolean;
+}) {
+  const [predictions, setPredictions] = useState<PlacePrediction[]>([]);
+  const [showList, setShowList] = useState<boolean>(false);
+  const sessionTokenRef = useRef<unknown>(null);
+  const seqRef = useRef<number>(0);
+
+  // Debounced predict on address change.
+  useEffect(() => {
+    if (!places) {
+      setPredictions([]);
+      return;
+    }
+    const q = address.trim();
+    if (q.length < 2) {
+      setPredictions([]);
+      return;
+    }
+    if (!sessionTokenRef.current) {
+      sessionTokenRef.current = places.newSessionToken();
+    }
+    const mySeq = ++seqRef.current;
+    const timer = window.setTimeout(async () => {
+      const res = await places.predict(q, {
+        sessionToken: sessionTokenRef.current,
+        limit: 3,
+      });
+      // Discard stale responses — user typed faster than we fetched.
+      if (mySeq !== seqRef.current) return;
+      setPredictions(res);
+      setShowList(res.length > 0);
+    }, 180);
+    return () => window.clearTimeout(timer);
+  }, [address, places]);
+
+  async function pick(p: PlacePrediction) {
+    if (!places) return;
+    const details = await places.details(p.place_id, {
+      sessionToken: sessionTokenRef.current,
+    });
+    // A session ends when getDetails is called with it — start fresh.
+    sessionTokenRef.current = null;
+    setShowList(false);
+    setPredictions([]);
+    if (!details) {
+      // Fall back to the prediction text even if details failed.
+      onAddressChange(p.description);
+      return;
+    }
+    onPickPrediction(details.formatted_address ?? p.description, {
+      lat: details.lat,
+      lng: details.lng,
+    });
+  }
+
+  return (
+    <div className="flex flex-col gap-1">
+      <label htmlFor="location-address" className="text-xs font-semibold text-ink-800">
+        Address
+      </label>
+      <div className="relative">
+        <input
+          id="location-address"
+          type="text"
+          value={address}
+          onChange={(e) => {
+            onAddressChange(e.target.value);
+            setShowList(true);
+          }}
+          onFocus={() => setShowList(predictions.length > 0)}
+          onBlur={() => {
+            // Delay so a click on the suggestion registers before the
+            // list is hidden.
+            window.setTimeout(() => setShowList(false), 120);
+          }}
+          placeholder={places
+            ? 'Start typing your business address…'
+            : 'Enter the business address'}
+          autoComplete="off"
+          data-testid="link-page-location-address"
+          className="w-full rounded-md border border-ink-200 bg-white text-ink-900 placeholder-ink-400 px-2 py-1.5 text-sm focus:border-brand-400 focus:outline-none focus:ring-2 focus:ring-brand-500/20"
+        />
+        {showList && predictions.length > 0 && (
+          <ul
+            data-testid="link-page-location-address-suggestions"
+            role="listbox"
+            className="absolute z-20 mt-1 w-full rounded-md border border-ink-200 bg-white shadow-lg overflow-hidden"
+          >
+            {predictions.map((p) => (
+              <li key={p.place_id}>
+                <button
+                  type="button"
+                  data-testid={`link-page-location-address-option-${p.place_id}`}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => pick(p)}
+                  className="w-full text-left px-2.5 py-2 text-xs text-ink-800 hover:bg-ink-50"
+                >
+                  <span className="block font-semibold text-ink-900">
+                    {p.structured_formatting?.main_text ?? p.description}
+                  </span>
+                  {p.structured_formatting?.secondary_text && (
+                    <span className="block text-[10px] text-ink-500">
+                      {p.structured_formatting.secondary_text}
+                    </span>
+                  )}
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+      {placesKeyPresent ? (
+        <p className="text-[10px] text-ink-500">
+          Suggestions powered by Google. Pick one to drop the pin automatically.
+        </p>
+      ) : placesReady ? (
+        <p className="text-[10px] text-ink-500">
+          Google suggestions are off — type the address, then tap “Set my location”.
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+function LocationPanel({
+  page,
+  ownerTier,
+  onPatch,
+  onLockedUpgrade,
+}: {
+  page: LinkPage;
+  ownerTier: LinkPageTier;
+  onPatch: (p: { primaryLocation?: LinkPageLocation | null }) => Promise<void> | void;
+  onLockedUpgrade: () => void;
+}) {
+  // Owner directive 2026-12-26 (follow-up): Location editor is fully
+  // interactive for ALL tiers. The paid gate fires only when the owner
+  // actually clicks Save. The server-side 403 in PATCH /api/link-page
+  // remains as defense-in-depth.
+  const allowed = isLocationAllowed(ownerTier);
+  const saved = page.primaryLocation ?? null;
+  const [enabled, setEnabled] = useState<boolean>(saved?.enabled ?? false);
+  const [label, setLabel] = useState<string>(saved?.label ?? '');
+  const [address, setAddress] = useState<string>(saved?.address ?? '');
+  const [description, setDescription] = useState<string>(saved?.description ?? '');
+  // Coordinates come from autocomplete / geolocation / map interaction —
+  // never typed by the owner directly.
+  const [lat, setLat] = useState<number | null>(saved?.lat ?? null);
+  const [lng, setLng] = useState<number | null>(saved?.lng ?? null);
+  const [visibility, setVisibility] = useState<LocationAddressVisibility>(saved?.addressVisibility ?? 'full');
+  const [publishHours, setPublishHours] = useState<boolean>(!!saved?.hours);
+  const [hours, setHours] = useState<WeeklyHours>(saved?.hours ?? DEFAULT_WEEKLY_HOURS());
+  const [hasParking, setHasParking] = useState<boolean | null>(saved?.hasParking ?? null);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [saving, setSaving] = useState<boolean>(false);
+
+  // Owner-confirmed pin flag. Any coord source other than a direct map
+  // interaction (drag or click) resets confirmation — the owner must
+  // physically confirm on the map before save is unblocked. This is the
+  // "never silently save an approximate location without owner
+  // confirmation" guard.
+  const [pinConfirmed, setPinConfirmed] = useState<boolean>(saved !== null && saved.lat !== null);
+
+  // Google Places client — resolves to null when no API key is set, in
+  // which case the field falls back to a plain address text input and
+  // "Set my location" still works for coordinates but skips
+  // reverse-geocoding.
+  const [places, setPlaces] = useState<GooglePlacesClient | null>(null);
+  const [placesReady, setPlacesReady] = useState<boolean>(false);
+  const placesKeyPresent = !!googleMapsApiKey();
+  useEffect(() => {
+    let cancelled = false;
+    void loadGooglePlaces().then((client) => {
+      if (cancelled) return;
+      setPlaces(client);
+      setPlacesReady(true);
+    });
+    return () => { cancelled = true; };
+  }, []);
+
+  const coordsValid = lat !== null && lng !== null;
+  const canSave = coordsValid && pinConfirmed;
+  const [locateError, setLocateError] = useState<string | null>(null);
+  const [locating, setLocating] = useState<boolean>(false);
+
+  /** Called by autocomplete, geolocation, or map click. Requires
+   *  explicit map interaction to re-confirm. */
+  function setCoordsNeedsConfirm(nextLat: number, nextLng: number) {
+    setLat(nextLat);
+    setLng(nextLng);
+    setPinConfirmed(false);
+  }
+  /** Called when the owner drags the marker OR clicks the map OR hits
+   *  the explicit "Confirm pin here" button. */
+  function setCoordsConfirmed(nextLat: number, nextLng: number) {
+    setLat(nextLat);
+    setLng(nextLng);
+    setPinConfirmed(true);
+  }
+
+  async function setMyLocation() {
+    setLocateError(null);
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      setLocateError(
+        'Your browser does not support location. Please type the address or pick the pin on the map.',
+      );
+      return;
+    }
+    setLocating(true);
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        const { latitude, longitude } = pos.coords;
+        setCoordsNeedsConfirm(latitude, longitude);
+        // Reverse-geocode only when the paid Places/Geocoder client is
+        // available. Without the key we leave the address untouched so
+        // the owner can type it manually.
+        if (places) {
+          try {
+            const addr = await places.reverseGeocode(latitude, longitude);
+            if (addr && !address.trim()) setAddress(addr);
+          } catch {
+            // best-effort — coordinates are still set
+          }
+        }
+        setLocating(false);
+      },
+      (err) => {
+        setLocating(false);
+        // Distinct messages per W3C Geolocation error code.
+        if (err.code === 1) {
+          setLocateError(
+            'You denied the browser’s location request. Enable location access for this site, or pick the pin on the map manually.',
+          );
+        } else if (err.code === 2) {
+          setLocateError(
+            'Your device could not determine your location right now. Type the address or pick the pin on the map manually.',
+          );
+        } else if (err.code === 3) {
+          setLocateError(
+            'Location request timed out. Try again, or pick the pin on the map manually.',
+          );
+        } else {
+          setLocateError(err.message || 'Could not get your location.');
+        }
+      },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 },
+    );
+  }
+
+  async function save() {
+    setSaveError(null);
+    // Save-time tier gate: free / creator owners see the upgrade modal
+    // instead of a PATCH. Server-side 403 in route.ts remains the hard
+    // enforcement.
+    if (!allowed) {
+      onLockedUpgrade();
+      return;
+    }
+    if (!coordsValid) {
+      setSaveError('Pick the pin on the map, choose an address suggestion, or tap “Set my location”.');
+      return;
+    }
+    if (!pinConfirmed) {
+      setSaveError('Confirm the pin on the map before saving.');
+      return;
+    }
+    const payload: LinkPageLocation = {
+      lat: lat,
+      lng: lng,
+      label: label.trim() || null,
+      address: address.trim() || null,
+      description: description.trim() || null,
+      addressVisibility: visibility,
+      hours: publishHours ? hours : null,
+      hasParking,
+      enabled,
+    };
+    setSaving(true);
+    try {
+      await onPatch({ primaryLocation: payload });
+    } catch (e) {
+      setSaveError((e as Error).message || 'Save failed');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function clearLocation() {
+    setSaving(true);
+    try {
+      // If not entitled, simply clear local state — no PATCH (there's
+      // nothing persisted for below-tier owners anyway).
+      if (allowed) await onPatch({ primaryLocation: null });
+      setEnabled(false);
+      setLabel('');
+      setAddress('');
+      setDescription('');
+      setLat(null);
+      setLng(null);
+      setVisibility('full');
+      setPublishHours(false);
+      setHours(DEFAULT_WEEKLY_HOURS());
+      setHasParking(null);
+      setPinConfirmed(false);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div data-testid="link-page-location-panel" className="flex flex-col gap-4">
+      <SectionLabel>Location View</SectionLabel>
+
+      {!allowed && (
+        <div
+          data-testid="link-page-location-free-notice"
+          className="rounded-xl border border-ink-200 bg-ink-50 p-3 text-xs text-ink-700"
+        >
+          <p>
+            Fill out the Location details to see how your Location page will
+            look. Saving to your public page is a <strong>Business+</strong> feature
+            — when you tap Save you’ll be shown the upgrade options.
+          </p>
+        </div>
+      )}
+
+      <fieldset
+        disabled={saving}
+        className="flex flex-col gap-4"
+      >
+        <label className="flex items-center gap-2 text-xs font-semibold text-ink-800">
+          <input
+            type="checkbox"
+            checked={enabled}
+            onChange={(e) => setEnabled(e.target.checked)}
+            data-testid="link-page-location-enabled"
+            className="h-4 w-4 accent-orange-500"
+          />
+          <span>Show Location View on my public page</span>
+        </label>
+
+        <div className="flex flex-col gap-1">
+          <label htmlFor="location-label" className="text-xs font-semibold text-ink-800">
+            Business name
+          </label>
+          <input
+            id="location-label"
+            type="text"
+            value={label}
+            onChange={(e) => setLabel(e.target.value)}
+            placeholder="e.g. Warung Lily"
+            data-testid="link-page-location-label"
+            className="w-full rounded-md border border-ink-200 bg-white text-ink-900 placeholder-ink-400 px-2 py-1.5 text-sm focus:border-brand-400 focus:outline-none focus:ring-2 focus:ring-brand-500/20"
+          />
+        </div>
+
+        <AddressSearch
+          address={address}
+          onAddressChange={setAddress}
+          onPickPrediction={(addr, coords) => {
+            setAddress(addr);
+            setCoordsNeedsConfirm(coords.lat, coords.lng);
+          }}
+          places={places}
+          placesReady={placesReady}
+          placesKeyPresent={placesKeyPresent}
+        />
+
+        <div className="flex items-center gap-2 flex-wrap">
+          <button
+            type="button"
+            onClick={setMyLocation}
+            disabled={locating}
+            data-testid="link-page-location-set-my-location"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-ink-200 bg-white text-xs font-semibold text-ink-800 hover:bg-ink-50 disabled:opacity-60"
+          >
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="3" />
+              <path d="M12 2v3M12 19v3M2 12h3M19 12h3" />
+            </svg>
+            {locating ? 'Finding…' : 'Set my location'}
+          </button>
+          {coordsValid && (
+            <span
+              data-testid="link-page-location-coords-set"
+              className="text-[11px] text-ink-500"
+            >
+              Pin locked in.
+            </span>
+          )}
+        </div>
+        {locateError && (
+          <p data-testid="link-page-location-locate-error" className="text-xs text-red-600">
+            {locateError}
+          </p>
+        )}
+
+        {/* Interactive adjustable pin — owner can drag the marker or
+            click the map to place the pin, then taps "Confirm pin
+            here" (or simply dragging/clicking counts as confirmation).
+            Uses Leaflet + free OSM tiles — no paid API dependency. */}
+        <LocationPinMap
+          lat={lat}
+          lng={lng}
+          pinConfirmed={pinConfirmed}
+          onPinMove={setCoordsConfirmed}
+          onConfirmHere={() => {
+            if (lat !== null && lng !== null) setPinConfirmed(true);
+          }}
+        />
+
+        <div className="flex flex-col gap-1">
+          <label htmlFor="location-description" className="text-xs font-semibold text-ink-800">
+            Location description <span className="font-normal text-ink-500">(optional)</span>
+          </label>
+          <textarea
+            id="location-description"
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+            placeholder="e.g. Tucked above Warung Lily — ring the bell for upstairs."
+            rows={2}
+            data-testid="link-page-location-description"
+            className="w-full rounded-md border border-ink-200 bg-white text-ink-900 placeholder-ink-400 px-2 py-1.5 text-sm resize-none focus:border-brand-400 focus:outline-none focus:ring-2 focus:ring-brand-500/20"
+          />
+        </div>
+
+        <div className="flex flex-col gap-2">
+          <p className="text-xs font-semibold text-ink-800">What can customers see?</p>
+          {(['full', 'city', 'hidden'] as const).map((v) => (
+            <label key={v} className="flex items-center gap-2 text-xs text-ink-800">
+              <input
+                type="radio"
+                name="location-visibility"
+                value={v}
+                checked={visibility === v}
+                onChange={() => setVisibility(v)}
+                data-testid={`link-page-location-visibility-${v}`}
+                className="h-3.5 w-3.5 accent-orange-500"
+              />
+              <span>
+                {v === 'full'   && <>Full address — complete business address</>}
+                {v === 'city'   && <>City only — last fragment, no street detail</>}
+                {v === 'hidden' && <>Hide address — map pin only</>}
+              </span>
+            </label>
+          ))}
+        </div>
+
+        <div className="flex flex-col gap-2">
+          <label className="flex items-center gap-2 text-xs font-semibold text-ink-800">
+            <input
+              type="checkbox"
+              checked={publishHours}
+              onChange={(e) => setPublishHours(e.target.checked)}
+              data-testid="link-page-location-hours-publish"
+              className="h-4 w-4 accent-orange-500"
+            />
+            <span>Publish opening hours</span>
+          </label>
+          {publishHours && (
+            <HoursEditor hours={hours} onChange={setHours} />
+          )}
+        </div>
+
+        <div className="flex flex-col gap-2">
+          <p className="text-xs font-semibold text-ink-800">Parking available?</p>
+          <div className="flex items-center gap-2 flex-wrap">
+            {([
+              { v: true,  label: 'Yes', testid: 'link-page-location-parking-yes' },
+              { v: false, label: 'No',  testid: 'link-page-location-parking-no' },
+              { v: null,  label: 'Not specified', testid: 'link-page-location-parking-unset' },
+            ] as const).map((opt) => {
+              const active = hasParking === opt.v;
+              return (
+                <button
+                  key={String(opt.v)}
+                  type="button"
+                  onClick={() => setHasParking(opt.v)}
+                  data-testid={opt.testid}
+                  data-active={active ? 'true' : 'false'}
+                  aria-pressed={active}
+                  className={`px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors ${
+                    active
+                      ? 'border-orange-500 bg-orange-50 text-ink-900'
+                      : 'border-ink-200 bg-white text-ink-700 hover:bg-ink-50'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2 flex-wrap">
+          <button
+            type="button"
+            onClick={save}
+            // Button is clickable for below-tier owners so the save
+            // handler can open the upgrade modal (the paid gate is a
+            // modal, not a disabled button). For entitled owners we
+            // only enforce the canSave checks.
+            disabled={saving || (allowed && !canSave)}
+            data-testid="link-page-location-save"
+            className="px-4 py-2 rounded-lg bg-orange-500 text-white text-xs font-bold uppercase tracking-wider hover:bg-orange-600 disabled:opacity-60"
+          >
+            {saving
+              ? 'Saving…'
+              : !allowed
+                ? 'Save — upgrade required'
+                : 'Save location'}
+          </button>
+          {saved && (
+            <button
+              type="button"
+              onClick={clearLocation}
+              disabled={saving}
+              data-testid="link-page-location-clear"
+              className="px-3 py-2 rounded-lg border border-ink-200 text-xs font-semibold text-ink-700 hover:bg-ink-50 disabled:opacity-60"
+            >
+              Remove location
+            </button>
+          )}
+        </div>
+        {saveError && (
+          <p data-testid="link-page-location-error" className="text-xs text-red-600">
+            {saveError}
+          </p>
+        )}
+      </fieldset>
+    </div>
+  );
+}
+
+const HOURS_EDITOR_DAYS: ReadonlyArray<{ key: keyof WeeklyHours; label: string }> = [
+  { key: 'mon', label: 'Mon' },
+  { key: 'tue', label: 'Tue' },
+  { key: 'wed', label: 'Wed' },
+  { key: 'thu', label: 'Thu' },
+  { key: 'fri', label: 'Fri' },
+  { key: 'sat', label: 'Sat' },
+  { key: 'sun', label: 'Sun' },
+];
+
+function HoursEditor({
+  hours,
+  onChange,
+}: {
+  hours: WeeklyHours;
+  onChange: (h: WeeklyHours) => void;
+}) {
+  function patchDay(key: keyof WeeklyHours, next: WeeklyHours[keyof WeeklyHours]) {
+    onChange({ ...hours, [key]: next });
+  }
+  return (
+    <ul data-testid="link-page-location-hours-editor" className="flex flex-col gap-1">
+      {HOURS_EDITOR_DAYS.map(({ key, label }) => {
+        const d = hours[key];
+        return (
+          <li key={key} className="flex items-center gap-2 text-xs">
+            <span className="w-10 font-semibold text-ink-700">{label}</span>
+            <label className="flex items-center gap-1 text-ink-700">
+              <input
+                type="checkbox"
+                checked={d.closed}
+                onChange={(e) =>
+                  patchDay(
+                    key,
+                    e.target.checked
+                      ? { closed: true }
+                      : { closed: false, open: '09:00', close: '17:00' },
+                  )
+                }
+                data-testid={`link-page-location-hours-closed-${key}`}
+                className="h-3.5 w-3.5 accent-orange-500"
+              />
+              <span>Closed</span>
+            </label>
+            {!d.closed && (
+              <>
+                <input
+                  type="time"
+                  value={d.open}
+                  onChange={(e) =>
+                    patchDay(key, { closed: false, open: e.target.value, close: d.close })
+                  }
+                  data-testid={`link-page-location-hours-open-${key}`}
+                  className="rounded-md border border-ink-200 bg-white text-ink-900 px-1.5 py-1 text-xs focus:border-brand-400 focus:outline-none focus:ring-2 focus:ring-brand-500/20"
+                />
+                <span className="text-ink-500">–</span>
+                <input
+                  type="time"
+                  value={d.close}
+                  onChange={(e) =>
+                    patchDay(key, { closed: false, open: d.open, close: e.target.value })
+                  }
+                  data-testid={`link-page-location-hours-close-${key}`}
+                  className="rounded-md border border-ink-200 bg-white text-ink-900 px-1.5 py-1 text-xs focus:border-brand-400 focus:outline-none focus:ring-2 focus:ring-brand-500/20"
+                />
+              </>
+            )}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+/* -------------------------------------------------------------------------- *
  *  Links panel — add, edit, reorder, hide, delete
  * -------------------------------------------------------------------------- */
 
@@ -1566,32 +3139,75 @@ function LinksPanel({
   onPatch,
   onRemove,
   onReorder,
+  onToggleFeatured,
+  lockedForLayoutPreview = false,
+  onLockedLayoutUpgrade,
 }: {
   page: LinkPage;
-  onAdd: (input: { title: string; url: string; category: LinkEntry['category'] }) => Promise<unknown>;
+  onAdd: (input: {
+    title: string;
+    url: string;
+    category: LinkEntry['category'];
+    color?: LinkPageButtonColor | null;
+  }) => Promise<unknown>;
   onPatch: (linkId: string, patch: Partial<LinkEntry>) => Promise<void>;
   onRemove: (linkId: string) => Promise<void>;
   onReorder: (fromIdx: number, toIdx: number) => Promise<void>;
+  /** Click a link's star to feature it; click again to unfeature. Mutually
+   *  exclusive — starring link A unfeatures whichever was featured. */
+  onToggleFeatured: (linkId: string) => void;
+  /** True when the owner is previewing a locked paid layout — owner directive
+   *  2026-12-26 follow-up: gate URL entry until upgrade so the preview reveals
+   *  what paid unlocks without letting a free owner commit new links under
+   *  a layout they can't save. */
+  lockedForLayoutPreview?: boolean;
+  onLockedLayoutUpgrade?: () => void;
 }) {
   return (
     <div>
       <SectionLabel>Links ({page.links.length})</SectionLabel>
+      {lockedForLayoutPreview && (
+        <div
+          data-testid="link-page-links-locked-banner"
+          className="mb-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-[11px] text-amber-900"
+        >
+          <p className="font-semibold mb-1">Preview mode — upgrade to add links under this style</p>
+          <p className="text-amber-800 mb-2">
+            You can see what the paid layout looks like above. To add or edit links
+            in this style you need to upgrade. Switch back to Simple stack to keep
+            editing links on the free plan.
+          </p>
+          {onLockedLayoutUpgrade && (
+            <button
+              type="button"
+              data-testid="link-page-links-locked-upgrade"
+              onClick={onLockedLayoutUpgrade}
+              className="px-2.5 py-1 rounded-md bg-amber-500 text-white text-[11px] font-bold uppercase tracking-wider hover:bg-amber-600"
+            >
+              Upgrade
+            </button>
+          )}
+        </div>
+      )}
       <ul className="flex flex-col gap-2 mb-3" role="list" data-testid="link-page-link-list">
         {page.links.map((link, idx) => (
           <li key={link.id}>
             <LinkRow
               link={link}
+              featured={page.featuredLinkId === link.id}
+              onToggleFeatured={() => onToggleFeatured(link.id)}
               onPatch={(p) => onPatch(link.id, p)}
               onDelete={() => onRemove(link.id)}
               onMoveUp={() => onReorder(idx, idx - 1)}
               onMoveDown={() => onReorder(idx, idx + 1)}
               canMoveUp={idx > 0}
               canMoveDown={idx < page.links.length - 1}
+              disabled={lockedForLayoutPreview}
             />
           </li>
         ))}
       </ul>
-      <AddLinkRow onAdd={onAdd} />
+      <AddLinkRow onAdd={onAdd} disabled={lockedForLayoutPreview} />
     </div>
   );
 }
@@ -1613,6 +3229,10 @@ function LivePreview({
   stagedBackground = null,
   stagedUploadUrl = null,
   allowPendingPreview = false,
+  previewLayoutId = null,
+  previewButtonColor = undefined,
+  previewButtonEffect = undefined,
+  ownerTier = 'free',
 }: {
   page: LinkPage;
   theme: LinkPageThemeDefinition;
@@ -1626,6 +3246,17 @@ function LivePreview({
   stagedUploadUrl?: { ref: string; url: string } | null;
   /** Owner-only flag — forwarded to the resolver so pending rows render. */
   allowPendingPreview?: boolean;
+  /** Ephemeral paid-layout preview — overrides persisted layout in the editor only. */
+  previewLayoutId?: LinkLayout | null;
+  /** Ephemeral button-colour preview — undefined = use page.buttonColor;
+   *  null = preview the "clear" state (theme palette). */
+  previewButtonColor?: LinkPageButtonColor | null | undefined;
+  /** Ephemeral button-effect preview — undefined = use page.buttonEffect;
+   *  null = preview 'flat'. */
+  previewButtonEffect?: LinkPageButtonEffect | null | undefined;
+  /** Owner's resolved tier — determines whether the paid effect preview
+   *  downgrades to 'flat' in the mirror (defence in depth). */
+  ownerTier?: 'free' | 'creator' | 'business' | 'pro';
 }) {
   const headerAlignClass =
     design.headerAlign === 'left'
@@ -1644,14 +3275,63 @@ function LivePreview({
     uploadResolver: effectiveUploadUrl ? () => effectiveUploadUrl : undefined,
     allowPendingPreview,
   });
+  // Editor preview always shows the layout the owner is CURRENTLY looking
+  // at — the ephemeral preview override wins so a free user clicking a
+  // locked tile sees the paid layout in the phone. Server-side tier gating
+  // still blocks actually saving a locked layout (403 layout_locked), and
+  // the public page runs `resolveLinkLayout` so a lapsed owner never leaks
+  // a paid layout.
+  const effectiveLayout = previewLayoutId ?? page.linkLayout ?? 'stack';
+  // Button chrome: staged preview wins (undefined = use persisted value);
+  // when staged, we show the owner exactly what they just clicked WITHOUT
+  // writing to the server. The persisted path is server-authoritative
+  // (route-level 403 on paid effects). In the editor preview we still
+  // render the paid effect so the owner can SEE what they would get —
+  // the public page separately runs resolveButtonEffect.
+  const effectiveButtonColor =
+    previewButtonColor !== undefined ? previewButtonColor : (page.buttonColor ?? null);
+  const effectiveButtonEffectStored =
+    previewButtonEffect !== undefined ? previewButtonEffect : (page.buttonEffect ?? null);
+  // In the editor the owner may *preview* a locked effect freely — the
+  // Save path shows the upgrade modal. The ownerTier gate here only
+  // engages if the effect was somehow persisted (defence in depth
+  // against a saved-but-now-lapsed state).
+  const effectiveButtonEffect = effectiveButtonEffectStored && isButtonEffectAllowed(
+    effectiveButtonEffectStored,
+    ownerTier,
+  )
+    ? effectiveButtonEffectStored
+    : (previewButtonEffect !== undefined ? previewButtonEffect : resolveButtonEffect(effectiveButtonEffectStored, ownerTier));
+  const colorChromeOverride = getButtonColorChrome(effectiveButtonColor);
+  // Per-link solid colour cascade (owner directive 2026-12-26 Option A):
+  //   link.color > page.buttonColor > theme palette.
+  const resolvePreviewLinkChrome = (link: LinkEntry): ButtonColorChrome | null =>
+    getButtonColorChrome(link.color ?? null) ?? colorChromeOverride;
+  const buttonEffectClasses = effectiveButtonEffect
+    ? getButtonEffectDefinition(effectiveButtonEffect).classes
+    : '';
   const bgClass = rendered.usedPaletteFallback ? theme.palette.background : '';
   return (
     <div
       data-testid="link-page-preview"
       data-bg-fallback={rendered.usedPaletteFallback ? 'palette' : 'image'}
       style={rendered.usedPaletteFallback ? undefined : rendered.style}
-      className={`relative min-h-full w-full ${bgClass} ${design.fontBody} flex flex-col items-center`}
+      className={`relative min-h-full w-full flex-1 ${bgClass} ${design.fontBody} flex flex-col items-center`}
     >
+      {rendered.videoUrl && (
+        <video
+          data-testid="link-page-preview-video"
+          src={rendered.videoUrl}
+          poster={rendered.posterUrl}
+          autoPlay
+          muted
+          loop
+          playsInline
+          preload="metadata"
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 h-full w-full object-cover motion-reduce:hidden"
+        />
+      )}
       {!rendered.usedPaletteFallback && rendered.scrimClass && (
         <span
           aria-hidden="true"
@@ -1659,7 +3339,10 @@ function LivePreview({
           className={`pointer-events-none absolute inset-0 ${rendered.scrimClass}`}
         />
       )}
-      <div className={`relative w-full max-w-md px-5 ${design.headerPadTop} pb-6 flex flex-col ${headerAlignClass}`}>
+      {/* Owner directive 2026-12-26: header content sits 15px below the
+          iPhone earpiece/notch area so the avatar and name never collide
+          visually with the chassis speaker cut-out. */}
+      <div className={`relative w-full max-w-md px-5 ${design.headerPadTop} pb-6 flex flex-col ${headerAlignClass}`} style={{ marginTop: 15 }}>
         <div className={`relative ${design.avatarSize} ${design.avatarShape} ring-4 ${theme.palette.avatarRing} shadow-lg bg-white/5 overflow-hidden grid place-items-center`}>
           {page.avatarOverride ? (
             // eslint-disable-next-line @next/next/no-img-element
@@ -1685,29 +3368,20 @@ function LivePreview({
         )}
       </div>
 
-      <ul className={`relative w-full max-w-md px-5 pb-4 flex flex-col ${design.linkGap}`} role="list" aria-label="Links preview">
-        {visibleLinks.length === 0 && (
-          <li>
-            <div className={`${design.buttonRadius} border-2 border-dashed px-4 py-6 text-center ${theme.palette.subtleText} border-current/20`}>
-              <p className="text-xs font-semibold">Nothing here yet</p>
-              <p className="mt-1 text-[11px] opacity-80">Add a link in the Links tab →</p>
-            </div>
-          </li>
-        )}
-        {visibleLinks.map((link) => (
-          <li key={link.id}>
-            <div
-              data-testid={`link-page-preview-entry-${link.id}`}
-              className={`group relative flex items-center gap-3 w-full ${design.buttonPadding} ${design.buttonRadius} ${design.buttonFontClasses} ${design.buttonShadow} ${previewButtonClass(theme, link.style ?? design.defaultButtonStyle)} ${rendered.buttonAdaptClass}`}
-            >
-              <span className={`flex-none grid place-items-center w-8 h-8 ${design.buttonRadius} bg-current/10`}>
-                <PreviewCategoryIcon category={link.category} />
-              </span>
-              <span className="flex-1 min-w-0 text-center truncate">{link.title}</span>
-            </div>
-          </li>
-        ))}
-      </ul>
+      {/* Owner directive 2026-12-26 (follow-up 5): only ONE layout
+          renders on the phone at a time — the one the owner currently
+          has selected (or is previewing). The earlier 5-up catalog has
+          been withdrawn; the Design-panel tiles remain the single place
+          to see every layout side-by-side. */}
+      <PreviewLinkList
+        layout={effectiveLayout}
+        visibleLinks={visibleLinks}
+        theme={theme}
+        design={design}
+        buttonAdaptClass={rendered.buttonAdaptClass}
+        resolveLinkChrome={resolvePreviewLinkChrome}
+        buttonEffectClasses={buttonEffectClasses}
+      />
 
       {page.description && (
         <div className="relative w-full max-w-md px-5 pt-2">
@@ -1717,21 +3391,223 @@ function LivePreview({
         </div>
       )}
 
-      <div className="relative w-full max-w-md px-5 pt-8 pb-6 flex flex-col items-center">
-        <span className={`text-[9px] font-bold uppercase tracking-[0.2em] ${theme.palette.subtleText} opacity-70`}>
+      <div className="relative mt-auto w-full max-w-md px-5 pt-8 pb-6 flex flex-col items-center">
+        {/* Owner directive 2026-12-26: 16px, running orange glow, clickable
+            to https://nexapp.id. Editor preview matches the public page so
+            the owner sees exactly what the visitor will see. Opens in a
+            new tab so the owner never navigates away from their editor. */}
+        <a
+          href="https://nexapp.id"
+          target="_blank"
+          rel="noopener noreferrer"
+          className={`text-base font-bold uppercase tracking-[0.2em] ${theme.palette.headerText} hover:opacity-90 transition-opacity animate-nx-brand-glow`}
+          data-testid="link-page-preview-madewith"
+        >
           Nexapp.id
-        </span>
+        </a>
       </div>
     </div>
   );
 }
+
+/**
+ * Preview counterpart to `LinkList` in LinkPageView. Renders each of the
+ * five layouts without the anchor click handler — the editor preview is
+ * non-interactive by design (owner looking at their own draft).
+ */
+function PreviewLinkList({
+  layout,
+  visibleLinks,
+  theme,
+  design,
+  buttonAdaptClass,
+  resolveLinkChrome,
+  buttonEffectClasses,
+}: {
+  layout: LinkLayout;
+  visibleLinks: readonly LinkEntry[];
+  theme: LinkPageThemeDefinition;
+  design: LinkPageThemeDesign;
+  buttonAdaptClass: string;
+  /** Per-link cascade: link.color > page.buttonColor > theme palette. */
+  resolveLinkChrome: (link: LinkEntry) => ButtonColorChrome | null;
+  buttonEffectClasses: string;
+}) {
+  const containerTestId = `link-page-preview-list-${layout}`;
+
+  // When the owner has not added any links yet, show three sample buttons so
+  // they can see the SHAPE of the currently-selected layout. Samples carry a
+  // distinct testid prefix so real-link assertions never collide with them.
+  // Owner directive 2026-12-26: "phone should start with free link buttons
+  // showing and change as the user selects other button types".
+  const effectiveLinks: readonly LinkEntry[] =
+    visibleLinks.length === 0 ? SAMPLE_PREVIEW_LINKS : visibleLinks;
+  const isSample = visibleLinks.length === 0;
+  const entryTestIdFor = (link: LinkEntry): string =>
+    isSample
+      ? `link-page-preview-sample-${layout}-${link.id}`
+      : `link-page-preview-entry-${link.id}`;
+
+  // Container padding has to accommodate the phone chassis inner width
+  // (~280px on a 390px viewport). Stack + pill use px-5 like the public
+  // page. Grid-based paid layouts tighten to px-3 so three/two-column
+  // tiles have room to breathe without clipping inside the phone frame.
+  const container = 'relative w-full max-w-md pb-4';
+  const stackPadding = 'px-5';
+  const gridPadding = 'px-3';
+
+  if (layout === 'icon-grid') {
+    return (
+      <ul className={`${container} ${gridPadding} grid grid-cols-3 gap-2`} role="list" aria-label="Links preview" data-testid={containerTestId} data-layout={layout} data-sample={isSample || undefined}>
+        {effectiveLinks.map((link) => (
+          <li key={link.id} className="min-w-0">
+            <div data-testid={entryTestIdFor(link)} className={`group flex flex-col items-center gap-1 w-full py-2 ${buttonAdaptClass}`}>
+              <span className={`grid place-items-center w-11 h-11 rounded-full ${design.buttonShadow} ${previewButtonClass(theme, link.style ?? design.defaultButtonStyle, resolveLinkChrome(link), buttonEffectClasses)}`}>
+                <PreviewCategoryIcon category={link.category} />
+              </span>
+              <span className={`text-center text-[9px] font-semibold ${theme.palette.headerText} truncate w-full leading-tight`}>{link.title}</span>
+            </div>
+          </li>
+        ))}
+      </ul>
+    );
+  }
+
+  if (layout === 'card-grid') {
+    return (
+      <ul className={`${container} ${gridPadding} grid grid-cols-2 gap-2`} role="list" aria-label="Links preview" data-testid={containerTestId} data-layout={layout} data-sample={isSample || undefined}>
+        {effectiveLinks.map((link) => (
+          <li key={link.id} className="min-w-0">
+            <div data-testid={entryTestIdFor(link)} className={`group aspect-square flex flex-col items-center justify-center gap-1.5 w-full ${cardShapeClass(layout, design.buttonRadius)} ${design.buttonShadow} ${previewButtonClass(theme, link.style ?? design.defaultButtonStyle, resolveLinkChrome(link), buttonEffectClasses)} ${buttonAdaptClass}`}>
+              <span className="grid place-items-center w-8 h-8 rounded-full bg-current/10">
+                <PreviewCategoryIcon category={link.category} />
+              </span>
+              <span className={`text-[10px] font-semibold text-center px-1.5 truncate w-full leading-tight`}>{link.title}</span>
+            </div>
+          </li>
+        ))}
+      </ul>
+    );
+  }
+
+  if (layout === 'compact') {
+    return (
+      <ul className={`${container} ${gridPadding} grid grid-cols-2 gap-1.5`} role="list" aria-label="Links preview" data-testid={containerTestId} data-layout={layout} data-sample={isSample || undefined}>
+        {effectiveLinks.map((link) => (
+          <li key={link.id} className="min-w-0">
+            <div data-testid={entryTestIdFor(link)} className={`group flex items-center gap-1.5 w-full px-2 py-1.5 ${design.buttonRadius} ${design.buttonShadow} text-[10px] font-semibold ${previewButtonClass(theme, link.style ?? design.defaultButtonStyle, resolveLinkChrome(link), buttonEffectClasses)} ${buttonAdaptClass}`}>
+              <span className="flex-none grid place-items-center w-5 h-5 rounded-full bg-current/10">
+                <PreviewCategoryIcon category={link.category} />
+              </span>
+              <span className="flex-1 min-w-0 truncate">{link.title}</span>
+            </div>
+          </li>
+        ))}
+      </ul>
+    );
+  }
+
+  if (layout === 'pill') {
+    return (
+      <ul className={`${container} ${stackPadding} flex flex-col ${design.linkGap}`} role="list" aria-label="Links preview" data-testid={containerTestId} data-layout={layout} data-sample={isSample || undefined}>
+        {effectiveLinks.map((link) => (
+          <li key={link.id} className="min-w-0">
+            <div data-testid={entryTestIdFor(link)} className={`group relative flex items-center gap-2.5 w-full px-4 py-2.5 rounded-full ${design.buttonFontClasses} ${design.buttonShadow} ${previewButtonClass(theme, link.style ?? design.defaultButtonStyle, resolveLinkChrome(link), buttonEffectClasses)} ${buttonAdaptClass}`}>
+              <span className="flex-none grid place-items-center w-6 h-6 rounded-full bg-current/10">
+                <PreviewCategoryIcon category={link.category} />
+              </span>
+              <span className="flex-1 min-w-0 truncate">{link.title}</span>
+            </div>
+          </li>
+        ))}
+      </ul>
+    );
+  }
+
+  // 'stack' — preserved verbatim from the previous editor preview so free
+  // tier output is pixel-identical to before the layout system landed.
+  return (
+    <ul className={`${container} ${stackPadding} flex flex-col ${design.linkGap}`} role="list" aria-label="Links preview" data-testid={containerTestId} data-layout={layout} data-sample={isSample || undefined}>
+      {effectiveLinks.map((link) => (
+        <li key={link.id}>
+          <div
+            data-testid={entryTestIdFor(link)}
+            className={`group relative flex items-center gap-3 w-full ${design.buttonPadding} ${design.buttonRadius} ${design.buttonFontClasses} ${design.buttonShadow} ${previewButtonClass(theme, link.style ?? design.defaultButtonStyle, resolveLinkChrome(link), buttonEffectClasses)} ${buttonAdaptClass}`}
+          >
+            <span className={`flex-none grid place-items-center w-8 h-8 ${design.buttonRadius} bg-current/10`}>
+              <PreviewCategoryIcon category={link.category} />
+            </span>
+            <span className="flex-1 min-w-0 text-center truncate">{link.title}</span>
+          </div>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/**
+ * Three sample preview entries used ONLY as placeholders in the editor
+ * preview when the owner hasn't added any links yet. They never persist,
+ * never publish, never flow to the public page — the sample array is a
+ * pure UI affordance so the owner can see the SHAPE of the currently
+ * selected layout before committing to real content. Entry categories
+ * cover a representative mix (website / social / shop) so icon variety
+ * is visible across all five layouts.
+ */
+const SAMPLE_PREVIEW_LINKS: readonly LinkEntry[] = [
+  {
+    id: 'sample-1',
+    title: 'Your Website',
+    url: 'https://example.com',
+    category: 'website',
+    enabled: true,
+    order: 0,
+    createdAt: '1970-01-01T00:00:00.000Z',
+    updatedAt: '1970-01-01T00:00:00.000Z',
+  },
+  {
+    id: 'sample-2',
+    title: 'Instagram',
+    url: 'https://example.com',
+    category: 'social',
+    enabled: true,
+    order: 1,
+    createdAt: '1970-01-01T00:00:00.000Z',
+    updatedAt: '1970-01-01T00:00:00.000Z',
+  },
+  {
+    id: 'sample-3',
+    title: 'Shop',
+    url: 'https://example.com',
+    category: 'shop',
+    enabled: true,
+    order: 2,
+    createdAt: '1970-01-01T00:00:00.000Z',
+    updatedAt: '1970-01-01T00:00:00.000Z',
+  },
+];
 
 function previewInitials(name: string): string {
   const parts = name.trim().split(/\s+/).slice(0, 2);
   return parts.map((p) => p[0]?.toUpperCase() ?? '').join('') || 'N';
 }
 
-function previewButtonClass(theme: LinkPageThemeDefinition, style: NonNullable<LinkEntry['style']> | LinkPageThemeDesign['defaultButtonStyle']): string {
+function previewButtonClass(
+  theme: LinkPageThemeDefinition,
+  style: NonNullable<LinkEntry['style']> | LinkPageThemeDesign['defaultButtonStyle'],
+  colorOverride: ButtonColorChrome | null,
+  effectClasses: string,
+): string {
+  const chrome = colorOverride
+    ? colorOverride[style]
+    : previewThemePaletteFor(theme, style);
+  return effectClasses ? `${chrome} ${effectClasses}` : chrome;
+}
+
+function previewThemePaletteFor(
+  theme: LinkPageThemeDefinition,
+  style: NonNullable<LinkEntry['style']> | LinkPageThemeDesign['defaultButtonStyle'],
+): string {
   switch (style) {
     case 'outlined': return theme.palette.buttonOutlined;
     case 'soft':     return theme.palette.buttonSoft;
@@ -1783,15 +3659,23 @@ function TextField({
   onCommit,
   multiline,
   testId,
+  placeholder,
 }: {
   label: string;
   value: string;
   onCommit: (v: string) => void;
   multiline?: boolean;
   testId?: string;
+  /** Hint text shown inside the empty field. Keep short and example-flavoured
+   *  so the owner sees the shape of the expected value at a glance. */
+  placeholder?: string;
 }) {
   const [local, setLocal] = useState(value);
   useEffect(() => { setLocal(value); }, [value]);
+  // Owner directive 2026-12-26 (follow-up 6): profile fields use white
+  // background + near-black ink + a muted placeholder so the empty state
+  // reads clearly and matches the rest of the toolbar form chrome.
+  const baseInputClass = 'w-full rounded-md border border-ink-200 bg-white text-ink-900 placeholder-ink-400 px-2 py-1.5 text-sm focus:border-brand-400 focus:outline-none focus:ring-2 focus:ring-brand-500/20';
   return (
     <label className="block mb-3">
       <span className="block text-[11px] font-semibold text-ink-600 mb-1">{label}</span>
@@ -1801,8 +3685,9 @@ function TextField({
           onChange={(e) => setLocal(e.target.value)}
           onBlur={() => local !== value && onCommit(local)}
           data-testid={testId}
+          placeholder={placeholder}
           rows={2}
-          className="w-full rounded-md border border-ink-200 px-2 py-1.5 text-sm focus:border-brand-400 focus:outline-none focus:ring-2 focus:ring-brand-500/20"
+          className={baseInputClass}
         />
       ) : (
         <input
@@ -1811,7 +3696,8 @@ function TextField({
           onChange={(e) => setLocal(e.target.value)}
           onBlur={() => local !== value && onCommit(local)}
           data-testid={testId}
-          className="w-full rounded-md border border-ink-200 px-2 py-1.5 text-sm focus:border-brand-400 focus:outline-none focus:ring-2 focus:ring-brand-500/20"
+          placeholder={placeholder}
+          className={baseInputClass}
         />
       )}
     </label>
@@ -1819,15 +3705,21 @@ function TextField({
 }
 
 function LinkRow({
-  link, onPatch, onDelete, onMoveUp, onMoveDown, canMoveUp, canMoveDown,
+  link, featured, onToggleFeatured, onPatch, onDelete, onMoveUp, onMoveDown, canMoveUp, canMoveDown, disabled = false,
 }: {
   link: LinkEntry;
+  /** True when this link is currently the page's featured link. */
+  featured: boolean;
+  /** Toggle featured state for this link (mutually exclusive — handled by parent). */
+  onToggleFeatured: () => void;
   onPatch: (patch: Partial<LinkEntry>) => void;
   onDelete: () => void;
   onMoveUp: () => void;
   onMoveDown: () => void;
   canMoveUp: boolean;
   canMoveDown: boolean;
+  /** True when the Links panel is gated by a locked paid-layout preview. */
+  disabled?: boolean;
 }) {
   const [title, setTitle] = useState(link.title);
   const [url, setUrl] = useState(link.url);
@@ -1835,11 +3727,13 @@ function LinkRow({
   const [open, setOpen] = useState(false);
   const categoryLabel = useMemo(() => getLinkCategoryDefinition(link.category).label, [link.category]);
   useEffect(() => { setTitle(link.title); setUrl(link.url); setCategory(link.category); }, [link.title, link.url, link.category]);
+  const activeColor = link.color ?? null;
 
   return (
     <div
       data-testid={`link-page-link-${link.id}`}
-      className={`border rounded-xl px-3 py-2 ${link.enabled ? 'border-ink-200 bg-white' : 'border-ink-100 bg-ink-50 opacity-70'}`}
+      data-featured={featured ? 'true' : 'false'}
+      className={`border rounded-xl px-3 py-2 ${link.enabled ? 'border-ink-200 bg-white' : 'border-ink-100 bg-ink-50 opacity-70'} ${featured ? 'ring-2 ring-amber-300 border-amber-400' : ''}`}
     >
       <div className="flex items-center gap-2">
         <div className="flex-1 min-w-0">
@@ -1847,9 +3741,22 @@ function LinkRow({
           <p className="text-[10px] text-ink-500 truncate">{categoryLabel} · {link.url}</p>
         </div>
         <div className="flex items-center gap-1">
-          <button type="button" aria-label="Move up"   disabled={!canMoveUp}   onClick={onMoveUp}   className="p-1 text-ink-500 disabled:opacity-30" data-testid={`link-page-move-up-${link.id}`}>↑</button>
-          <button type="button" aria-label="Move down" disabled={!canMoveDown} onClick={onMoveDown} className="p-1 text-ink-500 disabled:opacity-30" data-testid={`link-page-move-down-${link.id}`}>↓</button>
-          <button type="button" onClick={() => setOpen((v) => !v)} className="text-[11px] font-semibold text-brand-600" data-testid={`link-page-edit-${link.id}`}>
+          <button
+            type="button"
+            aria-label={featured ? 'Remove featured status' : 'Feature this link'}
+            aria-pressed={featured}
+            disabled={disabled}
+            onClick={onToggleFeatured}
+            title={featured ? 'Featured — click to unfeature' : 'Feature this link'}
+            data-testid={`link-page-feature-${link.id}`}
+            data-active={featured ? 'true' : 'false'}
+            className={`p-1 text-base leading-none transition-colors disabled:opacity-30 ${featured ? 'text-amber-500' : 'text-ink-300 hover:text-amber-500'}`}
+          >
+            {featured ? '★' : '☆'}
+          </button>
+          <button type="button" aria-label="Move up"   disabled={disabled || !canMoveUp}   onClick={onMoveUp}   className="p-1 text-ink-500 disabled:opacity-30" data-testid={`link-page-move-up-${link.id}`}>↑</button>
+          <button type="button" aria-label="Move down" disabled={disabled || !canMoveDown} onClick={onMoveDown} className="p-1 text-ink-500 disabled:opacity-30" data-testid={`link-page-move-down-${link.id}`}>↓</button>
+          <button type="button" disabled={disabled} onClick={() => setOpen((v) => !v)} className="text-[11px] font-semibold text-brand-600 disabled:opacity-40" data-testid={`link-page-edit-${link.id}`}>
             {open ? 'Done' : 'Edit'}
           </button>
         </div>
@@ -1879,6 +3786,51 @@ function LinkRow({
               {LINK_CATEGORIES.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
             </select>
           </label>
+          {/* Per-link solid colour (owner directive 2026-12-26 Option A).
+              All swatches free; absent = inherit page buttonColor / theme. */}
+          <div className="mb-2">
+            <span className="block text-[10px] font-semibold text-ink-500 mb-1">Button colour</span>
+            <div className="grid grid-cols-7 gap-1.5" role="radiogroup" aria-label="Link button colour">
+              <button
+                type="button"
+                role="radio"
+                aria-checked={activeColor === null}
+                data-testid={`link-page-link-color-${link.id}-inherit`}
+                data-active={activeColor === null ? 'true' : 'false'}
+                onClick={() => onPatch({ color: null })}
+                aria-label="Inherit page colour"
+                title="Inherit"
+                className={`relative flex items-center justify-center w-full aspect-square rounded-md border-2 text-[8px] font-bold uppercase tracking-wider transition-colors
+                  ${activeColor === null
+                    ? 'border-orange-500 bg-orange-50 text-ink-900'
+                    : 'border-ink-200 bg-white text-ink-500 hover:bg-ink-50'}`}
+              >
+                —
+              </button>
+              {LINK_PAGE_BUTTON_COLORS.map((c) => {
+                const active = activeColor === c.id;
+                return (
+                  <button
+                    key={c.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    data-testid={`link-page-link-color-${link.id}-${c.id}`}
+                    data-active={active ? 'true' : 'false'}
+                    onClick={() => onPatch({ color: c.id })}
+                    aria-label={c.label}
+                    title={c.label}
+                    className={`relative flex items-center justify-center w-full aspect-square rounded-md border-2 transition-colors
+                      ${active
+                        ? 'border-orange-500 ring-2 ring-orange-300'
+                        : 'border-ink-200 hover:border-ink-400'}`}
+                  >
+                    <span className={`block w-4 h-4 rounded-full ${c.swatch}`} aria-hidden="true" />
+                  </button>
+                );
+              })}
+            </div>
+          </div>
           <div className="flex items-center justify-between pt-2">
             <label className="inline-flex items-center gap-2 text-xs">
               <input type="checkbox" checked={link.enabled} onChange={(e) => onPatch({ enabled: e.target.checked })} data-testid={`link-page-toggle-${link.id}`} />
@@ -1894,12 +3846,22 @@ function LinkRow({
 
 function AddLinkRow({
   onAdd,
+  disabled = false,
 }: {
-  onAdd: (input: { title: string; url: string; category: LinkEntry['category'] }) => Promise<unknown>;
+  onAdd: (input: {
+    title: string;
+    url: string;
+    category: LinkEntry['category'];
+    color?: LinkPageButtonColor | null;
+  }) => Promise<unknown>;
+  /** Owner directive 2026-12-26 follow-up: when the user is previewing a
+   *  locked paid layout, URL entry is blocked until they upgrade. */
+  disabled?: boolean;
 }) {
   const [title, setTitle] = useState('');
   const [url, setUrl] = useState('');
   const [category, setCategory] = useState<LinkEntry['category']>('website');
+  const [color, setColor] = useState<LinkPageButtonColor | null>(null);
   const [working, setWorking] = useState(false);
   const [touchedUrl, setTouchedUrl] = useState(false);
 
@@ -1908,11 +3870,15 @@ function AddLinkRow({
   const urlError = trimmedUrl.length === 0
     ? null
     : (validateLinkUrl(trimmedUrl).ok ? null : 'Enter a valid https:// URL');
-  const canSubmit = trimmedTitle.length > 0 && trimmedUrl.length > 0 && urlError === null && !working;
+  const canSubmit = trimmedTitle.length > 0 && trimmedUrl.length > 0 && urlError === null && !working && !disabled;
   const showUrlError = touchedUrl && urlError !== null;
 
   return (
-    <div className="border-2 border-dashed border-ink-200 rounded-xl px-3 py-3 bg-ink-50/40" data-testid="link-page-add-row">
+    <div
+      className={`border-2 border-dashed border-ink-200 rounded-xl px-3 py-3 bg-ink-50/40 ${disabled ? 'opacity-50 pointer-events-none select-none' : ''}`}
+      data-testid="link-page-add-row"
+      aria-disabled={disabled}
+    >
       <p className="text-[11px] font-bold text-ink-600 uppercase tracking-wider mb-2">Add a link</p>
       <label className="block mb-2">
         <span className="sr-only">Title</span>
@@ -1921,6 +3887,7 @@ function AddLinkRow({
           value={title}
           onChange={(e) => setTitle(e.target.value)}
           data-testid="link-page-add-title"
+          disabled={disabled}
           className="w-full rounded-md border border-ink-200 px-2.5 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-brand-500/40 focus:border-brand-400"
         />
       </label>
@@ -1937,6 +3904,7 @@ function AddLinkRow({
           onChange={(e) => setUrl(e.target.value)}
           onBlur={() => setTouchedUrl(true)}
           data-testid="link-page-add-url"
+          disabled={disabled}
           aria-invalid={showUrlError}
           aria-describedby={showUrlError ? 'link-page-add-url-error' : undefined}
           className={`w-full rounded-md border px-2.5 py-2 text-sm bg-white focus:outline-none focus:ring-2 ${showUrlError ? 'border-red-400 focus:ring-red-500/40' : 'border-ink-200 focus:ring-brand-500/40 focus:border-brand-400'}`}
@@ -1947,11 +3915,59 @@ function AddLinkRow({
           </p>
         )}
       </label>
+      {/* Per-link solid colour picker (owner directive 2026-12-26 Option A).
+          All swatches free; inherit = use the page buttonColor / theme. */}
+      <div className="mb-2">
+        <span className="block text-[10px] font-semibold text-ink-500 mb-1">Button colour</span>
+        <div className="grid grid-cols-7 gap-1.5" role="radiogroup" aria-label="New link button colour">
+          <button
+            type="button"
+            role="radio"
+            aria-checked={color === null}
+            data-testid="link-page-add-color-inherit"
+            data-active={color === null ? 'true' : 'false'}
+            onClick={() => setColor(null)}
+            disabled={disabled}
+            aria-label="Inherit page colour"
+            title="Inherit"
+            className={`relative flex items-center justify-center w-full aspect-square rounded-md border-2 text-[8px] font-bold uppercase tracking-wider transition-colors
+              ${color === null
+                ? 'border-orange-500 bg-orange-50 text-ink-900'
+                : 'border-ink-200 bg-white text-ink-500 hover:bg-ink-50'}`}
+          >
+            —
+          </button>
+          {LINK_PAGE_BUTTON_COLORS.map((c) => {
+            const active = color === c.id;
+            return (
+              <button
+                key={c.id}
+                type="button"
+                role="radio"
+                aria-checked={active}
+                data-testid={`link-page-add-color-${c.id}`}
+                data-active={active ? 'true' : 'false'}
+                onClick={() => setColor(c.id)}
+                disabled={disabled}
+                aria-label={c.label}
+                title={c.label}
+                className={`relative flex items-center justify-center w-full aspect-square rounded-md border-2 transition-colors
+                  ${active
+                    ? 'border-orange-500 ring-2 ring-orange-300'
+                    : 'border-ink-200 hover:border-ink-400'}`}
+              >
+                <span className={`block w-4 h-4 rounded-full ${c.swatch}`} aria-hidden="true" />
+              </button>
+            );
+          })}
+        </div>
+      </div>
       <div className="flex items-center gap-2">
         <select
           value={category}
           onChange={(e) => setCategory(e.target.value as LinkEntry['category'])}
           data-testid="link-page-add-category"
+          disabled={disabled}
           className="flex-1 rounded-md border border-ink-200 px-2 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-brand-500/40"
         >
           {LINK_CATEGORIES.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
@@ -1962,10 +3978,16 @@ function AddLinkRow({
           data-testid="link-page-add-submit"
           onClick={async () => {
             setWorking(true);
-            await onAdd({ title: trimmedTitle, url: trimmedUrl, category });
+            await onAdd({
+              title: trimmedTitle,
+              url: trimmedUrl,
+              category,
+              ...(color !== null ? { color } : {}),
+            });
             setWorking(false);
             setTitle('');
             setUrl('');
+            setColor(null);
             setTouchedUrl(false);
           }}
           className="px-3.5 py-2 rounded-md bg-brand-600 text-white text-xs font-semibold shadow-sm disabled:opacity-50 disabled:shadow-none hover:bg-brand-700 transition-colors"
@@ -2014,6 +4036,378 @@ function IconImage() {
       <rect x="3" y="3" width="18" height="18" rx="2" />
       <circle cx="8.5" cy="8.5" r="1.5" />
       <path d="M21 15l-5-5L5 21" />
+    </svg>
+  );
+}
+function IconPin() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M12 22s-7-7.58-7-13a7 7 0 1 1 14 0c0 5.42-7 13-7 13z" />
+      <circle cx="12" cy="9" r="2.5" />
+    </svg>
+  );
+}
+function IconPlus() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <circle cx="12" cy="12" r="10" />
+      <path d="M12 8v8M8 12h8" />
+    </svg>
+  );
+}
+
+/* -------------------------------------------------------------------------- *
+ *  AdvancedPanel — Wave 1 + Wave 2 editor UI (2026-12-28).
+ *
+ *  Edits: contact actions, booking availability, enquiry form,
+ *  ecosystem badges, and compact add-row UI for testimonials + gallery.
+ *  Stays deliberately minimal — richer drag-to-reorder lists can come
+ *  later without reshaping the data contract.
+ * -------------------------------------------------------------------------- */
+
+function AdvancedPanel({
+  page,
+  onPatch,
+}: {
+  page: LinkPage;
+  onPatch: (patch: Partial<Record<string, unknown>>) => Promise<void> | void;
+}) {
+  const [contact, setContact] = useState<LinkPageContactActions>({
+    phone: page.contactActions?.phone ?? '',
+    email: page.contactActions?.email ?? '',
+    whatsapp: page.contactActions?.whatsapp ?? '',
+    sms: page.contactActions?.sms ?? '',
+  });
+  const [booking, setBooking] = useState<LinkPageBookingAvailability>({
+    enabled: page.bookingAvailability?.enabled ?? false,
+    bookingUrl: page.bookingAvailability?.bookingUrl ?? '',
+    note: page.bookingAvailability?.note ?? '',
+    leadTimeHours: page.bookingAvailability?.leadTimeHours ?? null,
+  });
+  const [enquiry, setEnquiry] = useState<LinkPageEnquiryForm>({
+    enabled: page.enquiryForm?.enabled ?? false,
+    prompt: page.enquiryForm?.prompt ?? '',
+    recipientEmail: page.enquiryForm?.recipientEmail ?? '',
+  });
+  const [badges, setBadges] = useState<readonly LinkPageEcosystemBadgeId[]>(
+    page.ecosystemBadges ?? [],
+  );
+
+  const [newTestimonial, setNewTestimonial] = useState({ quote: '', author: '', context: '' });
+  const [newGallery, setNewGallery] = useState({ url: '', caption: '' });
+
+  function toggleBadge(id: LinkPageEcosystemBadgeId) {
+    const next = badges.includes(id) ? badges.filter((b) => b !== id) : [...badges, id];
+    setBadges(next);
+    void onPatch({ ecosystemBadges: next });
+  }
+
+  return (
+    <div className="flex flex-col gap-6" data-testid="advanced-panel">
+      {/* Contact actions */}
+      <section>
+        <h3 className="text-sm font-semibold text-ink-700 mb-2">Contact actions</h3>
+        <p className="text-xs text-ink-500 mb-3">
+          Chips above the link list. Each is optional — leave blank to hide.
+        </p>
+        <div className="grid grid-cols-1 gap-2">
+          <LabeledInput
+            label="Phone"
+            testid="advanced-contact-phone"
+            value={contact.phone ?? ''}
+            onChange={(v) => setContact({ ...contact, phone: v })}
+            onBlur={() => void onPatch({ contactActions: contact })}
+            placeholder="+62 812 3456 7890"
+          />
+          <LabeledInput
+            label="WhatsApp"
+            testid="advanced-contact-whatsapp"
+            value={contact.whatsapp ?? ''}
+            onChange={(v) => setContact({ ...contact, whatsapp: v })}
+            onBlur={() => void onPatch({ contactActions: contact })}
+            placeholder="+62 812 …"
+          />
+          <LabeledInput
+            label="Email"
+            testid="advanced-contact-email"
+            value={contact.email ?? ''}
+            onChange={(v) => setContact({ ...contact, email: v })}
+            onBlur={() => void onPatch({ contactActions: contact })}
+            placeholder="you@example.com"
+          />
+          <LabeledInput
+            label="SMS"
+            testid="advanced-contact-sms"
+            value={contact.sms ?? ''}
+            onChange={(v) => setContact({ ...contact, sms: v })}
+            onBlur={() => void onPatch({ contactActions: contact })}
+            placeholder="+62 812 …"
+          />
+        </div>
+      </section>
+
+      {/* Booking */}
+      <section>
+        <h3 className="text-sm font-semibold text-ink-700 mb-2">Booking</h3>
+        <label className="flex items-center gap-2 mb-2 text-sm">
+          <input
+            type="checkbox"
+            checked={booking.enabled}
+            onChange={(e) => {
+              const next = { ...booking, enabled: e.target.checked };
+              setBooking(next);
+              void onPatch({ bookingAvailability: next });
+            }}
+            data-testid="advanced-booking-enabled"
+          />
+          Show &quot;Book an appointment&quot; surface
+        </label>
+        <LabeledInput
+          label="Booking URL"
+          testid="advanced-booking-url"
+          value={booking.bookingUrl ?? ''}
+          onChange={(v) => setBooking({ ...booking, bookingUrl: v })}
+          onBlur={() => void onPatch({ bookingAvailability: booking })}
+          placeholder="https://cal.com/your-handle"
+        />
+        <LabeledInput
+          label="Note"
+          testid="advanced-booking-note"
+          value={booking.note ?? ''}
+          onChange={(v) => setBooking({ ...booking, note: v })}
+          onBlur={() => void onPatch({ bookingAvailability: booking })}
+          placeholder="e.g. Mon–Fri afternoons"
+        />
+      </section>
+
+      {/* Testimonials — compact add */}
+      <section>
+        <h3 className="text-sm font-semibold text-ink-700 mb-2">Testimonials</h3>
+        <p className="text-xs text-ink-500 mb-2">
+          {page.testimonials?.length ?? 0} / 10 used.
+        </p>
+        <LabeledInput
+          label="Quote"
+          testid="advanced-testimonial-quote"
+          value={newTestimonial.quote}
+          onChange={(v) => setNewTestimonial({ ...newTestimonial, quote: v })}
+        />
+        <LabeledInput
+          label="Author"
+          testid="advanced-testimonial-author"
+          value={newTestimonial.author}
+          onChange={(v) => setNewTestimonial({ ...newTestimonial, author: v })}
+        />
+        <LabeledInput
+          label="Context (optional)"
+          testid="advanced-testimonial-context"
+          value={newTestimonial.context}
+          onChange={(v) => setNewTestimonial({ ...newTestimonial, context: v })}
+        />
+        <button
+          type="button"
+          data-testid="advanced-testimonial-add"
+          disabled={!newTestimonial.quote.trim() || !newTestimonial.author.trim() || (page.testimonials?.length ?? 0) >= 10}
+          onClick={() => {
+            const now = new Date().toISOString();
+            const next = [
+              ...(page.testimonials ?? []),
+              {
+                id: `t_${Math.random().toString(36).slice(2, 10)}`,
+                quote: newTestimonial.quote.trim(),
+                author: newTestimonial.author.trim(),
+                context: newTestimonial.context.trim() || null,
+                order: page.testimonials?.length ?? 0,
+                createdAt: now,
+                updatedAt: now,
+              },
+            ];
+            void onPatch({ testimonials: next });
+            setNewTestimonial({ quote: '', author: '', context: '' });
+          }}
+          className="mt-2 px-3 py-1.5 bg-brand-600 text-white text-sm font-semibold rounded disabled:opacity-50 disabled:cursor-not-allowed"
+        >
+          Add testimonial
+        </button>
+        {(page.testimonials ?? []).map((t) => (
+          <div key={t.id} className="mt-2 p-2 bg-ink-50 rounded text-xs flex items-start gap-2">
+            <div className="flex-1 min-w-0">
+              <p className="italic truncate">&ldquo;{t.quote}&rdquo;</p>
+              <p className="text-ink-500">— {t.author}</p>
+            </div>
+            <button
+              type="button"
+              aria-label="Remove testimonial"
+              onClick={() => {
+                const next = (page.testimonials ?? []).filter((x) => x.id !== t.id);
+                void onPatch({ testimonials: next });
+              }}
+              className="text-ink-500 hover:text-red-600 text-xs"
+            >
+              ✕
+            </button>
+          </div>
+        ))}
+      </section>
+
+      {/* Gallery — compact add */}
+      <section>
+        <h3 className="text-sm font-semibold text-ink-700 mb-2">Gallery</h3>
+        <p className="text-xs text-ink-500 mb-2">
+          {page.gallery?.length ?? 0} / 12 used.
+        </p>
+        <LabeledInput
+          label="Image URL"
+          testid="advanced-gallery-url"
+          value={newGallery.url}
+          onChange={(v) => setNewGallery({ ...newGallery, url: v })}
+          placeholder="https://..."
+        />
+        <LabeledInput
+          label="Caption (optional)"
+          testid="advanced-gallery-caption"
+          value={newGallery.caption}
+          onChange={(v) => setNewGallery({ ...newGallery, caption: v })}
+        />
+        <button
+          type="button"
+          data-testid="advanced-gallery-add"
+          disabled={!newGallery.url.trim() || (page.gallery?.length ?? 0) >= 12}
+          onClick={() => {
+            const now = new Date().toISOString();
+            const next = [
+              ...(page.gallery ?? []),
+              {
+                id: `g_${Math.random().toString(36).slice(2, 10)}`,
+                url: newGallery.url.trim(),
+                caption: newGallery.caption.trim() || null,
+                order: page.gallery?.length ?? 0,
+                createdAt: now,
+                updatedAt: now,
+              },
+            ];
+            void onPatch({ gallery: next });
+            setNewGallery({ url: '', caption: '' });
+          }}
+          className="mt-2 px-3 py-1.5 bg-brand-600 text-white text-sm font-semibold rounded disabled:opacity-50 disabled:cursor-not-allowed"
+        >
+          Add image
+        </button>
+        {(page.gallery ?? []).map((g) => (
+          <div key={g.id} className="mt-2 p-2 bg-ink-50 rounded text-xs flex items-center gap-2">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={g.url} alt="" className="w-10 h-10 object-cover rounded" />
+            <div className="flex-1 min-w-0 truncate">{g.caption ?? g.url}</div>
+            <button
+              type="button"
+              aria-label="Remove image"
+              onClick={() => {
+                const next = (page.gallery ?? []).filter((x) => x.id !== g.id);
+                void onPatch({ gallery: next });
+              }}
+              className="text-ink-500 hover:text-red-600 text-xs"
+            >
+              ✕
+            </button>
+          </div>
+        ))}
+      </section>
+
+      {/* Enquiry form */}
+      <section>
+        <h3 className="text-sm font-semibold text-ink-700 mb-2">Enquiry form</h3>
+        <label className="flex items-center gap-2 mb-2 text-sm">
+          <input
+            type="checkbox"
+            checked={enquiry.enabled}
+            onChange={(e) => {
+              const next = { ...enquiry, enabled: e.target.checked };
+              setEnquiry(next);
+              void onPatch({ enquiryForm: next });
+            }}
+            data-testid="advanced-enquiry-enabled"
+          />
+          Show enquiry form on public page
+        </label>
+        <LabeledInput
+          label="Prompt"
+          testid="advanced-enquiry-prompt"
+          value={enquiry.prompt ?? ''}
+          onChange={(v) => setEnquiry({ ...enquiry, prompt: v })}
+          onBlur={() => void onPatch({ enquiryForm: enquiry })}
+        />
+        <LabeledInput
+          label="Recipient email"
+          testid="advanced-enquiry-email"
+          value={enquiry.recipientEmail ?? ''}
+          onChange={(v) => setEnquiry({ ...enquiry, recipientEmail: v })}
+          onBlur={() => void onPatch({ enquiryForm: enquiry })}
+          placeholder="you@example.com"
+        />
+      </section>
+
+      {/* Ecosystem badges */}
+      <section>
+        <h3 className="text-sm font-semibold text-ink-700 mb-2">NEX ecosystem badges</h3>
+        <p className="text-xs text-ink-500 mb-2">
+          Show links to your presence on other NEX surfaces.
+        </p>
+        <div className="flex flex-wrap gap-2">
+          {LINK_PAGE_ECOSYSTEM_BADGES.map((b) => {
+            const on = badges.includes(b.id);
+            return (
+              <button
+                key={b.id}
+                type="button"
+                data-testid={`advanced-badge-${b.id}`}
+                onClick={() => toggleBadge(b.id)}
+                className={`px-3 py-1.5 text-xs font-semibold rounded border transition-colors ${on ? 'bg-brand-600 text-white border-brand-600' : 'bg-white text-ink-700 border-ink-200 hover:border-ink-400'}`}
+              >
+                {b.label}
+              </button>
+            );
+          })}
+        </div>
+      </section>
+    </div>
+  );
+}
+
+function LabeledInput({
+  label,
+  testid,
+  value,
+  onChange,
+  onBlur,
+  placeholder,
+}: {
+  label: string;
+  testid: string;
+  value: string;
+  onChange: (v: string) => void;
+  onBlur?: () => void;
+  placeholder?: string;
+}) {
+  return (
+    <label className="block">
+      <span className="block text-[11px] font-semibold uppercase tracking-wide text-ink-500 mb-0.5">{label}</span>
+      <input
+        type="text"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        onBlur={onBlur}
+        placeholder={placeholder}
+        data-testid={testid}
+        className="w-full px-2 py-1.5 border border-ink-200 rounded text-sm focus:outline-none focus:border-brand-600"
+      />
+    </label>
+  );
+}
+function IconLock({ size = 14 }: { size?: number } = {}) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="4" y="11" width="16" height="10" rx="2" />
+      <path d="M8 11V7a4 4 0 0 1 8 0v4" />
     </svg>
   );
 }

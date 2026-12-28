@@ -21,10 +21,12 @@ import {
   ensureLoaded,
   getPublishedLinkPageBySlug,
 } from '@/lib/link-page/store';
+import { getLinkPageCanonicalOrigin } from '@/lib/link-page/canonical-origin';
 import PhoneFrame from '@/components/PhoneFrame';
 import LinkPageView from '@/components/link-page/LinkPageView';
 import { getThemeDefinition, isThemeAllowed } from '@/lib/link-page/themes';
 import { linkPageTierForOwner } from '@/lib/link-page/entitlement';
+import { loadLinkPageTierForOwner } from '@/lib/link-page/entitlement.server';
 import { DEFAULT_LINK_PAGE_THEME_ID } from '@/lib/link-page/themes';
 import { getDefaultUploadAdapter } from '@/lib/link-page/backgrounds/uploads/adapter';
 import { getDefaultUploadLedger } from '@/lib/link-page/backgrounds/uploads/ledger';
@@ -40,6 +42,10 @@ export default async function PublicLinkPage({ params }: { params: Params }) {
   const page = getPublishedLinkPageBySlug(slug);
   if (!page) notFound();
 
+  // Hydrate the owner's entitlement tier from the DB-backed grant reader
+  // so the theme-allowed check sees the real tier (lapsed owners fall back
+  // to the default theme instead of leaking a premium one).
+  await loadLinkPageTierForOwner(page.ownerUserId);
   const ownerTier = linkPageTierForOwner(page.ownerUserId);
   const safeThemeId = isThemeAllowed(page.theme.id, ownerTier)
     ? page.theme.id
@@ -70,6 +76,7 @@ export default async function PublicLinkPage({ params }: { params: Params }) {
           theme={theme}
           visibleLinks={visibleLinks}
           uploadUrl={uploadUrl}
+          ownerTier={ownerTier}
         />
       </PhoneFrame>
     </main>
@@ -82,11 +89,33 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
   const page = getPublishedLinkPageBySlug(slug);
   if (!page) return { title: 'NEX Link Page' };
   const title = `${page.displayName} · NEX`;
-  const description = page.intro ?? `${page.displayName} on NEX.`;
+  const description = page.intro ?? page.description ?? `${page.displayName} on NEX.`;
+  const origin = getLinkPageCanonicalOrigin();
+  const canonicalUrl = `${origin}/link/${encodeURIComponent(slug)}`;
+  // Only include og:image when the avatar override is an https URL. Data
+  // URLs are inline and rejected by crawlers; the renderer handles them
+  // as a client-only visual.
+  const ogImage = page.avatarOverride?.startsWith('https://')
+    ? page.avatarOverride
+    : undefined;
   return {
     title,
     description,
-    openGraph: { type: 'website', title, description, siteName: 'NEX' },
-    twitter: { card: 'summary', title, description },
+    alternates: { canonical: canonicalUrl },
+    openGraph: {
+      type: 'website',
+      title,
+      description,
+      siteName: 'NEX',
+      url: canonicalUrl,
+      ...(ogImage ? { images: [{ url: ogImage }] } : {}),
+    },
+    twitter: {
+      card: ogImage ? 'summary_large_image' : 'summary',
+      title,
+      description,
+      ...(ogImage ? { images: [ogImage] } : {}),
+    },
+    robots: { index: true, follow: true },
   };
 }

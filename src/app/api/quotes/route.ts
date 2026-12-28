@@ -25,10 +25,8 @@ import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { getOrCreateVisitor } from '@/lib/session/session';
 import {
-  addMessage,
   basketClear,
   createQuoteRequest,
-  findOrCreateConversation,
   findQuoteByIdempotencyKey,
   getBasket,
   getProduct,
@@ -36,6 +34,10 @@ import {
   resolveUnitPrice,
   updateUser,
 } from '@/lib/data/store';
+import {
+  findOrCreateConversationTransactional,
+  insertMessageTransactional,
+} from '@/lib/chat/transactional';
 import { allow } from '@/lib/ratelimit';
 import { checkSameOrigin } from '@/lib/security/same-origin';
 import type { Currency, QuoteItemSnapshot, QuoteRequest } from '@/lib/types';
@@ -176,7 +178,7 @@ export async function POST(req: Request) {
   const subtotalMinor = snapshots.reduce((acc, s) => acc + s.unitPriceMinor * s.qty, 0);
 
   // Deliver into the chat conversation.
-  const conversation = await findOrCreateConversation(
+  const conversation = await findOrCreateConversationTransactional(
     owner.id,
     visitor.id,
     `Quote request submitted (${snapshots.length} item${snapshots.length === 1 ? '' : 's'})`
@@ -211,7 +213,7 @@ export async function POST(req: Request) {
     currency,
   });
   const body = renderStructuredMessage(draftQuote);
-  const message = await addMessage(conversation.id, visitor.id, body);
+  const message = await insertMessageTransactional(conversation.id, visitor.id, body);
   // Backfill messageId on the quote record for cross-reference.
   draftQuote.messageId = message.id;
 

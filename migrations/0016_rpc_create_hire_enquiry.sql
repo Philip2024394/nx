@@ -109,7 +109,15 @@ begin
   end if;
 
   if p_variant_id is not null then
-    select label, description, turnaround, price_minor, deleted_at
+    -- Variant price column is `price_minor_override` (0010:75): nullable
+    -- integer meaning "override product.price_minor for this variant" or
+    -- "fall back to the product price" when null. Earlier drafts of this
+    -- migration referenced a non-existent `price_minor` column here;
+    -- Stage E (2026-12-26) corrects that against the authoritative 0010
+    -- schema BEFORE first database application. 0014:53-56 only adds
+    -- `description`, `turnaround` and `deleted_at` — it never introduces
+    -- a plain `price_minor` column.
+    select label, description, turnaround, price_minor_override, deleted_at
       into v_variant_label, v_variant_description, v_variant_turnaround,
            v_variant_price_minor, v_variant_deleted_at
       from product_variants

@@ -1,22 +1,21 @@
 /**
- * NEX Link Page — entitlement adapter.
+ * NEX Link Page — entitlement adapter (client-safe surface).
  *
- * The app's canonical entitlement resolver (src/lib/billing/entitlement.ts)
- * is explicitly provisional and always returns the Free plan with
- * `billingActive: false`. Link Page therefore ships with every signed-in
- * owner at tier 'free'. Premium themes still render in the gallery but
- * `isThemeAllowed()` falls back to the default theme on render for any
- * owner below the theme's tierRequired — the renderer never leaks a
- * premium theme on a lapsed page.
+ * Pure utility functions callable from client components. The DB-backed
+ * grant loading lives in `./entitlement.server.ts` so client bundles do
+ * not import `@/lib/server/supabase-admin`.
  *
- * When the entitlement model is wired to Stripe-confirmed capability
- * grants (separate owner-authorised workstream), this adapter is the
- * single point that needs to change — swap the implementation to read
- * `byCapability['link_page_pro' | 'link_page_business' | 'link_page_creator']`
- * from the entitlement snapshot.
+ * Owner directive 2026-12-28: wire this to the DB-backed grant reader so
+ * a Pro-tier subscription from Stripe's confirmed webhook actually
+ * unlocks Pro features. The hydration happens server-side; per-request
+ * memo in `./entitlement.server.ts`. The sync accessors below read from
+ * that memo and deny-default to Free when no hydration has run — a
+ * missed hydration NEVER leaks Pro features.
  */
 import type { LinkPageTier } from './themes.ts';
-import { tierFromCapabilities } from './themes.ts';
+import {
+  readCachedTier as _readCachedTier,
+} from './entitlement-cache.ts';
 
 /** Predicate the Link Page module uses to resolve the owner's tier. */
 export type LinkPageCapabilityPredicate = (
@@ -24,17 +23,27 @@ export type LinkPageCapabilityPredicate = (
 ) => boolean;
 
 /**
- * Current build: every owner is Free. Returned predicate always returns
- * false for every Link Page capability. Replace this function body once
- * the entitlement resolver reads confirmed grants.
+ * Synchronous accessor — reads from the per-owner tier cache populated
+ * by `loadLinkPageTierForOwner` in `./entitlement.server.ts`. If no
+ * hydration ran, deny-defaults to Free. Callers in hot server paths
+ * should hydrate first.
  */
-export function linkPageCapabilityPredicateForOwner(_ownerUserId: string): LinkPageCapabilityPredicate {
-  return () => false;
+export function linkPageCapabilityPredicateForOwner(
+  ownerUserId: string,
+): LinkPageCapabilityPredicate {
+  const tier = _readCachedTier(ownerUserId);
+  return (cap) => {
+    switch (cap) {
+      case 'link_page_pro': return tier === 'pro';
+      case 'link_page_business': return tier === 'pro' || tier === 'business';
+      case 'link_page_creator': return tier === 'pro' || tier === 'business' || tier === 'creator';
+    }
+  };
 }
 
-/** Convenience wrapper — returns the owner's Link Page tier. */
+/** Convenience wrapper — reads the cached tier. */
 export function linkPageTierForOwner(ownerUserId: string): LinkPageTier {
-  return tierFromCapabilities(linkPageCapabilityPredicateForOwner(ownerUserId));
+  return _readCachedTier(ownerUserId);
 }
 
 /**

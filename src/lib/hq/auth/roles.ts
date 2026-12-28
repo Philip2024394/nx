@@ -29,6 +29,24 @@ export const PERMISSIONS = [
   // FX + alerts
   'hq:fx:refresh',
   'hq:alerts:acknowledge',
+  // HQ Managed Accounts (owner-sealed 2026-12-28). All eight permissions
+  // apply ONLY to NexUser rows flagged `managedByHq=true, accountOwner='hq'`.
+  // Every route that uses one of these MUST also verify the target row is
+  // HQ-managed, otherwise the permission is a no-op.
+  'hq:messages:send_as',
+  'hq:products:write',
+  'hq:products:delete',
+  'hq:posts:write',
+  'hq:posts:publish',
+  'hq:posts:delete',
+  'hq:users:profile:edit',
+  'hq:users:avatar:upload',
+  // HQ operations ledger reconciliation (Workstream B, 2026-12-28).
+  // Read-only operator surface that distinguishes confirmed success,
+  // confirmed failure and uncertain outcomes of send-as operations.
+  // Never mutates DB state — new attempts go through the normal
+  // hq:messages:send_as path with a NEW operation_id.
+  'hq:audit:reconcile',
 ] as const;
 export type Permission = typeof PERMISSIONS[number];
 
@@ -57,6 +75,16 @@ export const ROLE_PERMISSIONS: Record<Role, ReadonlyArray<Permission>> = {
     'hq:messages:redact',
     'hq:fx:refresh',
     'hq:alerts:acknowledge',
+    // HQ Managed Accounts — admins can operate the 20 operational accounts.
+    'hq:messages:send_as',
+    'hq:products:write',
+    'hq:products:delete',
+    'hq:posts:write',
+    'hq:posts:publish',
+    'hq:posts:delete',
+    'hq:users:profile:edit',
+    'hq:users:avatar:upload',
+    'hq:audit:reconcile',
   ],
   super_admin: [...PERMISSIONS],
 };

@@ -17,9 +17,9 @@
  *   - { ok: false, reason } with a stable machine reason on failure.
  */
 import { createHash } from 'node:crypto';
-import type { LinkPageUploadRow, LinkPageUploadMime } from './types.ts';
+import type { LinkPageUploadRow, LinkPageUploadImageMime } from './types.ts';
 import {
-  UPLOAD_ALLOWED_MIMES,
+  UPLOAD_ALLOWED_IMAGE_MIMES,
   UPLOAD_MAX_BYTES,
   UPLOAD_MIN_DIMENSION,
   UPLOAD_MAX_DIMENSION,
@@ -58,7 +58,7 @@ export interface UploadRequest {
   bytes: Uint8Array;
 }
 
-function detectMagic(bytes: Uint8Array): LinkPageUploadMime | null {
+function detectMagic(bytes: Uint8Array): LinkPageUploadImageMime | null {
   if (bytes.length < 12) return null;
   // JPEG: FF D8 FF
   if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'image/jpeg';
@@ -79,7 +79,7 @@ export async function storeUpload(req: UploadRequest, deps: UploadServiceDeps): 
   const { ownerUserId, claimedMime, bytes } = req;
   if (bytes.length === 0) return { ok: false, reason: 'bytes_empty' };
   if (bytes.length > UPLOAD_MAX_BYTES) return { ok: false, reason: 'bytes_too_large' };
-  if (!UPLOAD_ALLOWED_MIMES.includes(claimedMime as LinkPageUploadMime)) {
+  if (!UPLOAD_ALLOWED_IMAGE_MIMES.includes(claimedMime as LinkPageUploadImageMime)) {
     return { ok: false, reason: 'mime_not_allowed' };
   }
   const actualMime = detectMagic(bytes);
@@ -111,10 +111,12 @@ export async function storeUpload(req: UploadRequest, deps: UploadServiceDeps): 
     id,
     ownerUserId,
     storageKey,
+    kind: 'image',
     mime: actualMime,
     width: dims.width,
     height: dims.height,
     byteSize: bytes.length,
+    durationMs: null,
     sha256,
     createdAt: now(),
     state: 'active',

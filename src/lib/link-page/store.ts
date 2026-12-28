@@ -29,14 +29,22 @@ import path from 'node:path';
 import type {
   LinkEntry,
   LinkPage,
+  LinkPageBookingAvailability,
+  LinkPageContactActions,
+  LinkPageEcosystemBadgeId,
+  LinkPageEnquiryForm,
   LinkPageEvent,
   LinkPageEventKind,
+  LinkPageGalleryItem,
+  LinkPageLocation,
   LinkPageStats,
+  LinkPageTestimonial,
 } from './types.ts';
 import type { LinkPageBackground } from './backgrounds/types.ts';
-import type { LinkPageFontFamily, LinkPageFontScale } from './types.ts';
+import type { LinkLayout, LinkPageFontFamily, LinkPageFontScale, LinkPageButtonColor, LinkPageButtonEffect } from './types.ts';
 import { DEFAULT_BACKGROUND } from './backgrounds/types.ts';
 import { DEFAULT_LINK_PAGE_THEME_ID, toStoredTheme } from './themes.ts';
+import { resolvePersistenceMode } from './persistence-mode.ts';
 
 interface LinkPageStore {
   /** Keyed by LinkPage.id. */
@@ -111,6 +119,21 @@ function persistSoon(): void {
 
 /** Call at the top of each request handler. Idempotent. */
 export async function ensureLoaded(): Promise<void> {
+  // Persistence mode guard — fails LOUDLY when a production boot would
+  // otherwise silently default to the JSON sidecar. Caches the resolved
+  // mode after the first successful check so we don't re-parse env on
+  // every request.
+  const mode = resolvePersistenceMode();
+  if (mode === 'supabase') {
+    // Supabase adapter wiring is scheduled but not yet connected. Refuse
+    // to boot rather than silently serving the JSON sidecar in prod.
+    throw new Error(
+      'link_page_supabase_adapter_not_wired: ' +
+      'NX_LINK_PAGE_ADAPTER=supabase is set but the Supabase-backed ' +
+      'Link Page store is not yet connected. Apply migration 0012 and ' +
+      'wire the adapter before enabling this mode.',
+    );
+  }
   await load();
 }
 
@@ -303,6 +326,50 @@ export interface UpdateLinkPagePatch {
   background?: LinkPageBackground;
   fontFamily?: LinkPageFontFamily | null;
   fontScale?: LinkPageFontScale | null;
+  /**
+   * Owner-chosen link button layout. `null` clears the override so the
+   * renderer falls back to the free-tier default ('stack'). Link data
+   * is untouched — reorders, titles and URLs survive a layout change.
+   */
+  linkLayout?: LinkLayout | null;
+  /**
+   * Primary business location (Business+ feature, 2026-12-26). Pass
+   * `null` to clear. Passing a full object overwrites the saved
+   * location. Entitlement is a route-level concern — the store does
+   * not gate here.
+   */
+  primaryLocation?: LinkPageLocation | null;
+  /**
+   * Owner-chosen link-button colour token. `null` clears the override
+   * so the renderer falls back to the active theme's palette.
+   * Available to every tier — no gate.
+   */
+  buttonColor?: LinkPageButtonColor | null;
+  /**
+   * Owner-chosen 3D depth treatment. `null` clears (renderer falls
+   * back to 'flat'). Entitlement is a route-level concern — paid
+   * effects (raised / deep / glow) require Creator+ tier.
+   */
+  buttonEffect?: LinkPageButtonEffect | null;
+  /**
+   * Owner-chosen featured link reference. `null` clears (no featured
+   * surface rendered). Ownership — the referenced id must belong to
+   * this owner's own `links` — is a route-level concern; the store
+   * trusts the caller because `updateLinkPage` is scoped by
+   * `ownerUserId` already. Not entitlement-gated.
+   */
+  featuredLinkId?: string | null;
+  /**
+   * Wave 1 / Wave 2 capability patches (2026-12-28). Each is independent
+   * — the API handler composes them into a single PATCH so the editor
+   * can save any subset in one request. Pass `null` to clear.
+   */
+  contactActions?: LinkPageContactActions | null;
+  bookingAvailability?: LinkPageBookingAvailability | null;
+  testimonials?: readonly LinkPageTestimonial[] | null;
+  gallery?: readonly LinkPageGalleryItem[] | null;
+  enquiryForm?: LinkPageEnquiryForm | null;
+  ecosystemBadges?: readonly LinkPageEcosystemBadgeId[] | null;
 }
 
 /** Patch header/profile fields. Returns the updated page. */
@@ -322,6 +389,17 @@ export function updateLinkPage(
   if (patch.background !== undefined) page.background = patch.background;
   if (patch.fontFamily !== undefined) page.fontFamily = patch.fontFamily;
   if (patch.fontScale !== undefined) page.fontScale = patch.fontScale;
+  if (patch.linkLayout !== undefined) page.linkLayout = patch.linkLayout;
+  if (patch.primaryLocation !== undefined) page.primaryLocation = patch.primaryLocation;
+  if (patch.buttonColor !== undefined) page.buttonColor = patch.buttonColor;
+  if (patch.buttonEffect !== undefined) page.buttonEffect = patch.buttonEffect;
+  if (patch.featuredLinkId !== undefined) page.featuredLinkId = patch.featuredLinkId;
+  if (patch.contactActions !== undefined) page.contactActions = patch.contactActions;
+  if (patch.bookingAvailability !== undefined) page.bookingAvailability = patch.bookingAvailability;
+  if (patch.testimonials !== undefined) page.testimonials = patch.testimonials;
+  if (patch.gallery !== undefined) page.gallery = patch.gallery;
+  if (patch.enquiryForm !== undefined) page.enquiryForm = patch.enquiryForm;
+  if (patch.ecosystemBadges !== undefined) page.ecosystemBadges = patch.ecosystemBadges;
   page.updatedAt = new Date().toISOString();
   persistSoon();
   return page;
@@ -332,6 +410,7 @@ export interface NewLinkInput {
   url: string;
   category: LinkEntry['category'];
   style?: LinkEntry['style'];
+  color?: LinkPageButtonColor | null;
 }
 
 /** Append a link to the end of the owner's page. */
@@ -349,6 +428,7 @@ export function appendLink(
     url: input.url,
     category: input.category,
     style: input.style,
+    ...(input.color !== undefined ? { color: input.color } : {}),
     enabled: true,
     order: page.links.length,
     createdAt: now,
@@ -365,6 +445,7 @@ export interface LinkPatch {
   url?: string;
   category?: LinkEntry['category'];
   style?: LinkEntry['style'];
+  color?: LinkPageButtonColor | null;
   enabled?: boolean;
 }
 
@@ -383,6 +464,7 @@ export function updateLink(
   if (patch.url !== undefined) target.url = patch.url;
   if (patch.category !== undefined) target.category = patch.category;
   if (patch.style !== undefined) target.style = patch.style;
+  if (patch.color !== undefined) target.color = patch.color;
   if (patch.enabled !== undefined) target.enabled = patch.enabled;
   target.updatedAt = new Date().toISOString();
   page.updatedAt = target.updatedAt;
@@ -398,6 +480,12 @@ export function deleteLink(ownerUserId: string, linkId: string): boolean {
   page.links = page.links.filter((l) => l.id !== linkId);
   if (page.links.length === before) return false;
   page.links.forEach((l, i) => { l.order = i; });
+  // Featured-link integrity: if the deleted link was featured, clear the
+  // dangling reference so the public page never renders a broken
+  // featured surface. The owner can feature a different link afterwards.
+  if (page.featuredLinkId === linkId) {
+    page.featuredLinkId = null;
+  }
   page.updatedAt = new Date().toISOString();
   persistSoon();
   return true;

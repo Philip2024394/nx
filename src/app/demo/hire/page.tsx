@@ -28,10 +28,23 @@ export const dynamic = 'force-dynamic';
 export default async function HireIntakePage({
   searchParams,
 }: {
-  searchParams: Promise<{ serviceId?: string; packageId?: string }>;
+  searchParams: Promise<{
+    serviceId?: string;
+    packageId?: string;
+    /**
+     * Opt-in real-mode switch. When `mode=real`, the intake POSTs to
+     * `/api/hire/enquiries` and surfaces the server error — never
+     * falls back to sessionStorage on failure. This is the entry point
+     * the Hire API Playwright specs mount; it also lets the owner
+     * exercise the real pipe once the Supabase binding is in place.
+     * Default stays `demo` so the demo surface is unchanged.
+     */
+    mode?: string;
+  }>;
 }) {
   const sp = await searchParams;
   const serviceId = sp.serviceId ?? '';
+  const realMode = sp.mode === 'real';
 
   // No creator context → redirect to discovery.
   if (!serviceId) {
@@ -70,14 +83,24 @@ export default async function HireIntakePage({
             <h1 className="text-base font-bold text-ink-900">Hire creator</h1>
             <p className="text-xs text-ink-500">Hire an advertised gig or send a custom brief</p>
           </div>
-          <span className="rounded-full border border-brand-500/50 bg-brand-500/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-brand-600">
-            Demo
+          <span
+            data-testid="intake-mode-badge"
+            className="rounded-full border border-brand-500/50 bg-brand-500/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-brand-600"
+          >
+            {realMode ? 'Real' : 'Demo'}
           </span>
         </div>
       </header>
 
       <div className="mx-auto max-w-xl px-4 py-6">
-        <HireHandoffClient service={service} initialPackageId={initialPackageId} />
+        <HireHandoffClient
+          service={service}
+          initialPackageId={initialPackageId}
+          mode={realMode ? 'real' : 'demo'}
+          realCreatorUserId={realMode ? service.creator.id : undefined}
+          realProductId={realMode ? service.product.id : undefined}
+          realVariantId={realMode ? initialPackageId || null : undefined}
+        />
       </div>
     </main>
   );

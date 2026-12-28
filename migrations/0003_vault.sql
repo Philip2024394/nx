@@ -1,7 +1,10 @@
 -- =====================================================================
 -- NEX Vault + Business billing — review-only migration.
 --
--- Target project: ijvqdvsvwtwxzcqmoqit (canonical NEX Supabase).
+-- Target project: yhjbhovxzjpfsdktqenb (canonical NX Supabase per
+--                 CLAUDE.md § 8.a, sealed 2026-12-26). The ref
+--                 ijvqdvsvwtwxzcqmoqit is nexapp's production project
+--                 and is BLOCKED for NX.
 -- Status        : NOT APPLIED. Owner approval required before `supabase
 --                 db push` / `psql` / `supabase migration up`.
 --

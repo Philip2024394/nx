@@ -18,12 +18,15 @@ import {
 } from '@/lib/link-page/store';
 import {
   LINK_PAGE_LIMITS,
+  validateButtonColor,
   validateLinkCategory,
   validateLinkStyle,
   validateLinkTitle,
   validateLinkUrl,
 } from '@/lib/link-page/validation';
+import type { LinkPageButtonColor } from '@/lib/link-page/button-palette';
 import { linkPageTierForOwner, maxLinksForTier } from '@/lib/link-page/entitlement';
+import { loadLinkPageTierForOwner } from '@/lib/link-page/entitlement.server';
 import { getSession } from '@/lib/data/store';
 import { tryConsumeWriteOp } from '@/lib/session/write-bucket';
 import {
@@ -43,6 +46,10 @@ export async function POST(req: Request) {
   await ensureLoaded();
   const { visitor: me, sid } = await getOrCreateVisitorWithSid();
   if (!sid) return NextResponse.json({ error: 'no_session' }, { status: 401 });
+  // Hydrate the per-owner entitlement tier so the downstream synchronous
+  // `linkPageTierForOwner` + `maxLinksForTier` sees the owner's real tier,
+  // not the fail-closed default.
+  await loadLinkPageTierForOwner(me.id);
   sweepExpiredLinkPageDrafts(me.displayName ?? 'Your NEX page');
 
   if (!allow(`link_page_link_add:${me.id}`, 30, 60_000)) {
@@ -73,6 +80,17 @@ export async function POST(req: Request) {
   if (!category.ok) return NextResponse.json({ error: category.reason }, { status: 400 });
   const style = validateLinkStyle(body.style);
   if (!style.ok) return NextResponse.json({ error: style.reason }, { status: 400 });
+  // Per-link solid colour (Option A, owner directive 2026-12-26). Reuses
+  // the same sealed catalogue as the page-level `buttonColor`. No tier
+  // gate — every colour is free. Only accept the field when the body
+  // carries it so a POST without `color` leaves the entry's colour
+  // absent (renderer then inherits page/theme).
+  let colorValue: LinkPageButtonColor | null | undefined;
+  if ('color' in body) {
+    const r = validateButtonColor(body.color);
+    if (!r.ok) return NextResponse.json({ error: r.reason }, { status: 400 });
+    colorValue = r.value;
+  }
 
   getOrCreateLinkPage({ ownerUserId: me.id, displayName: me.displayName ?? 'Your NEX page' });
   const page = getLinkPageByOwner(me.id);
@@ -106,6 +124,7 @@ export async function POST(req: Request) {
     url: url.value,
     category: category.value,
     style: style.value,
+    ...(colorValue !== undefined ? { color: colorValue } : {}),
   });
   if (!entry) return NextResponse.json({ error: 'not_found' }, { status: 404 });
   void emitLinkPageOperation({

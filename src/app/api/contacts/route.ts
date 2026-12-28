@@ -27,10 +27,12 @@ import {
   listIncomingContactRequests,
   listOutgoingContactRequests,
   removeContact,
-  findOrCreateConversation,
-  addMessage,
-  updateConversationStatus,
 } from '@/lib/data/store';
+import {
+  findOrCreateConversationTransactional,
+  insertMessageTransactional,
+  updateConversationStatusTransactional,
+} from '@/lib/chat/transactional';
 import { allow } from '@/lib/ratelimit';
 import { checkSameOrigin } from '@/lib/security/same-origin';
 
@@ -137,7 +139,7 @@ export async function POST(req: Request) {
   if (res.outcome === 'invitation_sent' || res.outcome === 'auto_accepted') {
     try {
       const preview = 'Hey! Wants to connect with you on NEX';
-      const convo = await findOrCreateConversation(target.id, me.id, preview);
+      const convo = await findOrCreateConversationTransactional(target.id, me.id, preview);
       conversationId = convo.id;
       const requestPayload = {
         invitationId: res.invitation.id,
@@ -148,15 +150,15 @@ export async function POST(req: Request) {
         createdAt: res.invitation.createdAt,
         expiresAt: res.invitation.expiresAt ?? null,
       };
-      await addMessage(
+      await insertMessageTransactional(
         convo.id,
         me.id,
         `[CONNECTION_REQUEST]${JSON.stringify(requestPayload)}\nHey! 👋 I'd like to connect with you on NEX. Accept to start chatting in your language.`
       );
       if (res.outcome === 'auto_accepted') {
         // Record the acceptance in-thread too so both parties see the state.
-        await updateConversationStatus(convo.id, 'accepted');
-        await addMessage(
+        await updateConversationStatusTransactional(convo.id, target.id, 'accepted');
+        await insertMessageTransactional(
           convo.id,
           target.id,
           `[CONNECTION_STATUS]${JSON.stringify({

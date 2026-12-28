@@ -3,7 +3,10 @@
 -- =====================================================================
 -- Status: REVIEW ONLY. NOT APPLIED to any Supabase project.
 --
--- Target project: ijvqdvsvwtwxzcqmoqit (canonical NEX Supabase).
+-- Target project: yhjbhovxzjpfsdktqenb (canonical NX Supabase per
+--                 CLAUDE.md § 8.a, sealed 2026-12-26). The ref
+--                 ijvqdvsvwtwxzcqmoqit is nexapp's production project
+--                 and is BLOCKED for NX.
 -- Governance:     owner directive 2026-12-21 "Error Handling and HQ
 --                 Logger — server-side error logging to a dedicated
 --                 Supabase error table".

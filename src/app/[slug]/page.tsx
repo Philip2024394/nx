@@ -4,6 +4,7 @@ import { getOrCreateVisitor } from '@/lib/session/session';
 import PersonalDestination from '@/components/PersonalDestination';
 import PhoneFrame from '@/components/PhoneFrame';
 import SampleProfileRibbon from '@/components/landing/SampleProfileRibbon';
+import { CreatorGigContainer } from '@/components/creator/CreatorGigContainer';
 import { canViewProfile, isShopEnabled } from '@/lib/account/preferences';
 import { canonicalShopUrl } from '@/lib/share/urls';
 
@@ -81,6 +82,15 @@ export default async function SlugPage({
           shopDisabled={shopDisabled}
         />
       </PhoneFrame>
+      {/* Creator gig container — footer area for /[slug].
+          Renders ONLY when the owner has at least one published
+          creator_service product. Pure-shop owners see nothing. The
+          sealed /creator demo is NOT touched by this change. */}
+      {products.some((p) => p.productKind === 'creator_service') ? (
+        <div className="mx-auto mt-4 w-full max-w-md px-3 pb-6">
+          <CreatorGigContainer owner={owner} products={products} rating={null} />
+        </div>
+      ) : null}
     </main>
   );
 }

@@ -18,8 +18,19 @@
  * records. The real version of this panel will read from the trust
  * aggregator once the operational Hire journey ships.
  */
-import { useEffect } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { DemoCreatorIdentity, DemoCreatorTrust } from '@/lib/demo/creator-services';
+import {
+  describeReviewError,
+  findHireConversationByProjectCode,
+  getReviewsForCreator,
+  submitReview,
+  type SubmittedReview,
+} from '@/lib/demo/review-store';
+import {
+  isProjectCodeShape,
+  normaliseProjectCode,
+} from '@/lib/demo/project-code';
 
 export type TrustView =
   | 'performance'
@@ -73,12 +84,11 @@ export function CreatorTrustPanel({ creator, view, onClose }: Props) {
         {/* Drag-handle hint */}
         <div aria-hidden className="mx-auto mt-2 h-1 w-10 rounded-full bg-ink-200" />
 
-        {/* Header */}
+        {/* Header — creator name removed per owner directive
+            2026-12-26 pm; the panel slides up from the creator's own
+            feed post so the identity is already in context. */}
         <header className="flex items-center justify-between gap-3 px-5 pt-3 pb-2">
           <div className="min-w-0">
-            <div className="text-[10px] font-bold uppercase tracking-wider text-ink-500">
-              {creator.displayName}
-            </div>
             <h2 className="truncate text-lg font-semibold text-ink-900">
               {VIEW_TITLE[view]}
             </h2>
@@ -100,18 +110,14 @@ export function CreatorTrustPanel({ creator, view, onClose }: Props) {
           {t.isNewCreator ? (
             <NewCreatorCard trust={t} view={view} />
           ) : (
-            <TrustViewBody trust={t} view={view} />
+            <TrustViewBody trust={t} view={view} creator={creator} />
           )}
 
-          {/* Footer — last-updated + illustrative caveat, visible on
-              every view (trust rules 1 and 6). */}
+          {/* Footer — last-updated line only. The "illustrative
+              figures" caveat was removed per owner directive
+              2026-12-26 pm. */}
           <footer className="mt-5 border-t border-ink-100 pt-3 text-[11px] leading-snug text-ink-500">
             <div>Last updated · {formatUpdated(t.lastUpdated)}</div>
-            <div className="mt-1 text-ink-400">
-              Illustrative figures only, not actual creator data. Real
-              figures will come from NEX records once the operational
-              Hire journey is live.
-            </div>
           </footer>
         </div>
       </section>
@@ -165,9 +171,17 @@ function NewCreatorCard({ trust, view }: { trust: DemoCreatorTrust; view: TrustV
   );
 }
 
-function TrustViewBody({ trust, view }: { trust: DemoCreatorTrust; view: TrustView }) {
+function TrustViewBody({
+  trust,
+  view,
+  creator,
+}: {
+  trust: DemoCreatorTrust;
+  view: TrustView;
+  creator: DemoCreatorIdentity;
+}) {
   if (view === 'performance') return <PerformanceView trust={trust} />;
-  if (view === 'reviews') return <ReviewsView trust={trust} />;
+  if (view === 'reviews') return <ReviewsView trust={trust} creator={creator} />;
   if (view === 'delivery') return <DeliveryView trust={trust} />;
   if (view === 'trust') return <DisputesView trust={trust} />;
   if (view === 'projects') return <ProjectsView trust={trust} />;
@@ -214,25 +228,87 @@ function PerformanceView({ trust }: { trust: DemoCreatorTrust }) {
 }
 
 /* ─────────── Reviews ─────────── */
-function ReviewsView({ trust }: { trust: DemoCreatorTrust }) {
+function ReviewsView({
+  trust,
+  creator,
+}: {
+  trust: DemoCreatorTrust;
+  creator: DemoCreatorIdentity;
+}) {
   const { averageRating, reviewCount, verifiedReviewCount, distribution, featuredQuote } =
     trust.reviews;
-  const maxStar = Math.max(...distribution, 1);
   const stars = [5, 4, 3, 2, 1] as const;
+
+  // Submitted demo reviews — kept in state so the panel re-renders
+  // after a successful submission without needing the parent to
+  // pass data down.
+  const [submitted, setSubmitted] = useState<SubmittedReview[]>(() =>
+    getReviewsForCreator(creator.id),
+  );
+
+  // Merged view: seeded illustrative figures + any demo-submitted
+  // reviews pinned to a real project code. The merged distribution
+  // recomputes so the slider reflects both.
+  const merged = useMemo(() => {
+    const distCopy: number[] = [...distribution];
+    let totalRating = averageRating * reviewCount;
+    let totalCount = reviewCount;
+    let totalVerified = verifiedReviewCount;
+    for (const r of submitted) {
+      distCopy[r.rating - 1] = (distCopy[r.rating - 1] ?? 0) + 1;
+      totalRating += r.rating;
+      totalCount += 1;
+      totalVerified += 1;
+    }
+    const avg = totalCount === 0 ? 0 : totalRating / totalCount;
+    return {
+      distribution: distCopy,
+      averageRating: avg,
+      reviewCount: totalCount,
+      verifiedReviewCount: totalVerified,
+    };
+  }, [
+    submitted,
+    distribution,
+    averageRating,
+    reviewCount,
+    verifiedReviewCount,
+  ]);
+
+  const maxStar = Math.max(...merged.distribution, 1);
+  const [formOpen, setFormOpen] = useState(false);
 
   return (
     <div>
-      <Headline value={averageRating.toFixed(1)} label="Average rating" suffix="/ 5" />
-      <div className="mt-1 text-xs text-ink-500">
-        {verifiedReviewCount} verified · {reviewCount - verifiedReviewCount} unverified
-        {' · '}
-        <span className="text-ink-400">verified reviews come from
-          customers whose project was completed on NEX</span>
+      <Headline value={merged.averageRating.toFixed(1)} label="Average rating" suffix="/ 5" />
+      <div className="mt-1 flex items-center justify-between gap-2 text-xs text-ink-500">
+        <span>
+          {merged.verifiedReviewCount} verified ·{' '}
+          {Math.max(merged.reviewCount - merged.verifiedReviewCount, 0)} unverified
+        </span>
+        <button
+          type="button"
+          onClick={() => setFormOpen((v) => !v)}
+          data-testid="leave-review-toggle"
+          className="rounded-md bg-brand-500 px-2 py-0.5 text-[11px] font-semibold text-white shadow-[0_1px_4px_rgba(255,114,0,0.35)] hover:bg-brand-600"
+        >
+          {formOpen ? 'Cancel' : 'Leave a review'}
+        </button>
       </div>
+
+      {formOpen && (
+        <LeaveReviewForm
+          creator={creator}
+          onSubmitted={(r) => {
+            setSubmitted((prev) => [...prev, r]);
+            setFormOpen(false);
+          }}
+        />
+      )}
 
       <div className="mt-4 space-y-2">
         {stars.map((s) => {
-          const count = distribution[s - 1] ?? 0;
+          const count = merged.distribution[s - 1] ?? 0;
           const pct = (count / maxStar) * 100;
           return (
             <div key={s} className="flex items-center gap-3 text-xs">
@@ -251,7 +327,40 @@ function ReviewsView({ trust }: { trust: DemoCreatorTrust }) {
         })}
       </div>
 
-      {featuredQuote && (
+      {submitted.length > 0 && (
+        <div className="mt-4 space-y-2" data-testid="verified-review-list">
+          <div className="text-[11px] font-bold uppercase tracking-wider text-ink-500">
+            Verified reviews
+          </div>
+          {submitted
+            .slice()
+            .reverse()
+            .map((r) => (
+              <article
+                key={r.projectCode}
+                className="rounded-2xl border border-emerald-200 bg-emerald-50/60 p-3"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="text-amber-500" aria-label={`${r.rating} stars`}>
+                    {'★'.repeat(r.rating)}
+                    <span className="text-ink-300">{'★'.repeat(5 - r.rating)}</span>
+                  </div>
+                  <span className="font-mono text-[10px] text-emerald-800">
+                    {r.projectCode}
+                  </span>
+                </div>
+                <p className="mt-1 text-sm leading-snug text-ink-800 whitespace-pre-wrap">
+                  {r.body}
+                </p>
+                <div className="mt-1.5 text-[11px] text-ink-500">
+                  {r.authorName}
+                </div>
+              </article>
+            ))}
+        </div>
+      )}
+
+      {featuredQuote && submitted.length === 0 && (
         <figure className="mt-4 rounded-2xl border border-ink-100 bg-ink-50 p-3">
           <blockquote className="text-sm italic leading-snug text-ink-800">
             &ldquo;{featuredQuote.text}&rdquo;
@@ -262,6 +371,232 @@ function ReviewsView({ trust }: { trust: DemoCreatorTrust }) {
         </figure>
       )}
     </div>
+  );
+}
+
+function LeaveReviewForm({
+  creator,
+  onSubmitted,
+}: {
+  creator: DemoCreatorIdentity;
+  onSubmitted: (r: SubmittedReview) => void;
+}) {
+  const [code, setCode] = useState('');
+  const [rating, setRating] = useState<0 | 1 | 2 | 3 | 4 | 5>(0);
+  const [body, setBody] = useState('');
+  const [name, setName] = useState('');
+  const [err, setErr] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (submitting) return;
+    setSubmitting(true);
+    setErr(null);
+
+    // Fast client-side checks — preserve exact Stage A error copy and
+    // avoid round-tripping obviously invalid input through the network.
+    const normCode = normaliseProjectCode(code);
+    if (!isProjectCodeShape(normCode)) {
+      setSubmitting(false);
+      setErr(describeReviewError('bad_shape'));
+      return;
+    }
+    if (rating < 1 || rating > 5) {
+      setSubmitting(false);
+      setErr(describeReviewError('bad_rating'));
+      return;
+    }
+    const trimmedBody = body.trim();
+    if (!trimmedBody) {
+      setSubmitting(false);
+      setErr(describeReviewError('empty_body'));
+      return;
+    }
+    const trimmedName = name.trim();
+
+    // Route selection — demo vs real project (owner safety rule
+    // 2026-12-26 pm). A review may NEVER be written locally against a
+    // real server-backed project, because that produces conflicting
+    // "verified" state between the two participants. Demo mode is
+    // permitted only when the project code maps to a device-local
+    // conversation that has no server-side hire_enquiry_id attached.
+    //
+    //   • Code matches a local HireConversation without hireEnquiryId
+    //     → demo project → Stage A local submitReview() only.
+    //   • Code has no local match OR its local descriptor carries a
+    //     hireEnquiryId → treat as a real server project → the API
+    //     is the single source of truth. Any failure (503, network,
+    //     non-200) surfaces an honest error. No local write occurs.
+    const localDemoMatch = findHireConversationByProjectCode(normCode);
+    const isDemoProject =
+      localDemoMatch !== null && !localDemoMatch.hireEnquiryId;
+
+    if (isDemoProject) {
+      // Stage A local path — the conversation is demo-only.
+      const result = submitReview({
+        projectCode: normCode,
+        creatorId: creator.id,
+        rating,
+        body: trimmedBody,
+        authorName: trimmedName,
+      });
+      setSubmitting(false);
+      if (!result.ok) {
+        setErr(describeReviewError(result.error));
+        return;
+      }
+      onSubmitted(result.review);
+      return;
+    }
+
+    // Real-project path — server is authoritative. No local fallback.
+    try {
+      const res = await fetch(
+        `/api/hire/projects/${encodeURIComponent(normCode)}/reviews`,
+        {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            rating,
+            body: trimmedBody,
+            authorDisplayName: trimmedName || null,
+          }),
+        },
+      );
+      if (res.ok) {
+        const data = (await res.json()) as {
+          createdAtISO?: string;
+          authorDisplayName?: string | null;
+        };
+        setSubmitting(false);
+        onSubmitted({
+          projectCode: normCode,
+          creatorId: creator.id,
+          // serviceId is not returned by the review RPC; the trust
+          // panel does not display it, so an empty value is honest.
+          serviceId: '',
+          rating: rating as 1 | 2 | 3 | 4 | 5,
+          body: trimmedBody,
+          authorName:
+            data.authorDisplayName ?? (trimmedName || 'Anonymous'),
+          createdAtISO: data.createdAtISO || new Date().toISOString(),
+        });
+        return;
+      }
+      // Non-200 → honest error. No silent fall-through to local demo
+      // state: the project is real; a failed server submission is NOT
+      // a successful review.
+      setSubmitting(false);
+      if (res.status === 503) {
+        const payload = (await res.json().catch(() => null)) as
+          | { error?: string }
+          | null;
+        setErr(
+          payload?.error === 'supabase_not_bound'
+            ? 'The review service is not yet connected. Please try again later.'
+            : 'Review service temporarily unavailable.',
+        );
+        return;
+      }
+      const payload = (await res.json().catch(() => null)) as
+        | { error?: string; message?: string }
+        | null;
+      setErr(describeApiReviewError(payload?.error, payload?.message));
+    } catch {
+      // Network failure against a real project — honest error. Do NOT
+      // silently create a local-only review.
+      setSubmitting(false);
+      setErr(
+        'Could not reach the review service. Please check your connection and try again.',
+      );
+    }
+  }
+
+  return (
+    <form
+      onSubmit={handleSubmit}
+      data-testid="leave-review-form"
+      className="mt-3 rounded-2xl border border-brand-200 bg-brand-50/60 p-3"
+    >
+      <label className="block text-[11px] font-bold uppercase tracking-wider text-ink-600">
+        NEX project code
+      </label>
+      <input
+        type="text"
+        value={code}
+        onChange={(e) => setCode(e.target.value)}
+        placeholder="NX-XXXX-XXXX"
+        data-testid="review-code"
+        className="mt-1 w-full rounded-md border border-ink-200 bg-white px-2 py-1 font-mono text-sm uppercase tracking-wider outline-none focus:border-brand-500"
+        autoCapitalize="characters"
+        autoCorrect="off"
+        spellCheck={false}
+      />
+
+      <div className="mt-3 text-[11px] font-bold uppercase tracking-wider text-ink-600">
+        Your rating
+      </div>
+      <div className="mt-1 flex items-center gap-1" role="radiogroup" aria-label="Rating">
+        {[1, 2, 3, 4, 5].map((s) => (
+          <button
+            key={s}
+            type="button"
+            onClick={() => setRating(s as 1 | 2 | 3 | 4 | 5)}
+            role="radio"
+            aria-checked={rating === s}
+            data-testid={`review-star-${s}`}
+            className={`text-2xl leading-none transition ${
+              s <= rating ? 'text-amber-500' : 'text-ink-200 hover:text-amber-300'
+            }`}
+          >
+            ★
+          </button>
+        ))}
+      </div>
+
+      <label className="mt-3 block text-[11px] font-bold uppercase tracking-wider text-ink-600">
+        Your review
+      </label>
+      <textarea
+        value={body}
+        onChange={(e) => setBody(e.target.value)}
+        rows={3}
+        data-testid="review-body"
+        className="mt-1 w-full resize-none rounded-md border border-ink-200 bg-white px-2 py-1 text-sm outline-none focus:border-brand-500"
+      />
+
+      <label className="mt-3 block text-[11px] font-bold uppercase tracking-wider text-ink-600">
+        Your name
+      </label>
+      <input
+        type="text"
+        value={name}
+        onChange={(e) => setName(e.target.value)}
+        placeholder="From your NEX account"
+        data-testid="review-name"
+        className="mt-1 w-full rounded-md border border-ink-200 bg-white px-2 py-1 text-sm outline-none focus:border-brand-500"
+      />
+
+      {err && (
+        <p
+          role="alert"
+          data-testid="review-error"
+          className="mt-2 rounded-md bg-red-50 px-2 py-1 text-[11px] text-red-700"
+        >
+          {err}
+        </p>
+      )}
+
+      <button
+        type="submit"
+        disabled={submitting}
+        data-testid="review-submit"
+        className="mt-3 w-full rounded-lg bg-brand-500 px-3 py-2 text-sm font-semibold text-white shadow-[0_2px_8px_rgba(255,114,0,0.35)] hover:bg-brand-600 disabled:opacity-60"
+      >
+        Submit review
+      </button>
+    </form>
   );
 }
 
@@ -508,6 +843,42 @@ function KeyValue({
 function pct(part: number, whole: number): number {
   if (whole <= 0) return 0;
   return Math.round((part / whole) * 100);
+}
+
+/**
+ * Map server-side review RPC error codes (migrations/0027) to the same
+ * Stage A copy where a semantic match exists, so the UX is identical
+ * whether the review landed via the real API or the local fallback.
+ * Unmapped codes fall back to the server-supplied `message` so a
+ * legitimate new RPC error is still surfaced honestly.
+ */
+function describeApiReviewError(
+  code: string | undefined,
+  message: string | undefined,
+): string {
+  switch (code) {
+    case 'bad_project_code':
+      return describeReviewError('bad_shape');
+    case 'project_not_found':
+      return describeReviewError('not_found');
+    case 'project_not_eligible_for_review':
+      return describeReviewError('not_active');
+    case 'review_already_submitted':
+      return describeReviewError('duplicate');
+    case 'rating_out_of_range':
+      return describeReviewError('bad_rating');
+    case 'body_empty':
+      return describeReviewError('empty_body');
+    case 'not_project_customer':
+      return 'That project is not linked to your NEX account.';
+    case 'invalid_body':
+    case 'invalid_json':
+      return 'Review could not be submitted. Please check your entries.';
+    case 'forbidden_origin':
+      return 'Review could not be submitted from this page.';
+    default:
+      return message || 'Review could not be submitted.';
+  }
 }
 
 function formatUpdated(iso: string): string {

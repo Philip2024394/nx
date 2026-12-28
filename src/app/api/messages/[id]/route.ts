@@ -1,10 +1,10 @@
 import { NextResponse } from 'next/server';
 import { getOrCreateVisitor } from '@/lib/session/session';
 import {
-  deleteMessageForEveryone,
   getMessage,
   getConversation,
 } from '@/lib/data/store';
+import { softDeleteMessageTransactional } from '@/lib/chat/transactional';
 import { checkSameOrigin } from '@/lib/security/same-origin';
 import { allow } from '@/lib/ratelimit';
 
@@ -35,7 +35,7 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
     return bad('forbidden', 403);
   }
 
-  const result = await deleteMessageForEveryone(id, visitor.id);
+  const result = await softDeleteMessageTransactional(id, visitor.id);
   if (!result.ok) {
     if (result.code === 'not_found') return bad('not_found', 404);
     if (result.code === 'forbidden') return bad('forbidden', 403);

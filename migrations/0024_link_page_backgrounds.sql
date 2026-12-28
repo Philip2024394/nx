@@ -12,7 +12,10 @@
 --
 -- Governance:
 --   * Not applied by any build pipeline. Owner must apply this manually
---     via `supabase db push` on the canonical project ijvqdvsvwtwxzcqmoqit.
+--     via `supabase db push` on the canonical NX project
+--     `yhjbhovxzjpfsdktqenb` (per CLAUDE.md § 8.a, sealed 2026-12-26).
+--     NEVER apply against `ijvqdvsvwtwxzcqmoqit` — that is nexapp
+--     production and is blocked for NX per § 8.b.
 --   * No live data is inserted here. The library catalogue continues to
 --     be resolved from the application-layer manifest until the owner
 --     confirms licensing — the licence confirmation step is independent

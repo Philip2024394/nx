@@ -2,12 +2,12 @@ import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { getOrCreateVisitor } from '@/lib/session/session';
 import {
-  addReplyMessage,
   getConversation,
   getMessage,
   getSubscription,
   getUser,
 } from '@/lib/data/store';
+import { addReplyMessageTransactional } from '@/lib/chat/transactional';
 import { checkSameOrigin } from '@/lib/security/same-origin';
 import { allow } from '@/lib/ratelimit';
 import { classifyAccount } from '@/lib/policy/account-class';
@@ -93,7 +93,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     );
   }
 
-  const message = await addReplyMessage(c.id, visitor.id, body, id);
+  const message = await addReplyMessageTransactional(c.id, visitor.id, body, id);
   if (!message) return bad('not_found', 404);
   return NextResponse.json({ conversation: c, message });
 }

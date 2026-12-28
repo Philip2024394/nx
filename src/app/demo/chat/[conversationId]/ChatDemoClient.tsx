@@ -74,7 +74,12 @@ import {
 } from '@/lib/demo/hire-attachment-store';
 import {
   type ConversationDescriptor,
+  type HireConversation,
+  type HireProjectState,
+  acceptHireProject,
+  cancelHireProject,
   loadConversation,
+  saveConversation,
   shouldShowPaymentSafetyNotice,
 } from '@/lib/demo/conversation-types';
 import { createDeviceStore, type DeliveryState, type DeviceMessageRecord } from '@/lib/device/idb';
@@ -92,12 +97,34 @@ interface Props {
  */
 const DEMO_SELF_ID = 'demo_self';
 
+/** System-message sender id — centered neutral bubble, not attributed
+ *  to either party. */
+const NEX_SYSTEM_SENDER_ID = 'nex_system';
+
+/** Demo-only perspective toggle. Removed in Stage C when real auth
+ *  identifies customer vs creator from the session. */
+type ViewAs = 'customer' | 'creator';
+
 export function ChatDemoClient({ conversationId }: Props) {
   const [descriptor, setDescriptor] = useState<ConversationDescriptor | null>(null);
   const [notFound, setNotFound] = useState(false);
   const [msgs, setMsgs] = useState<DeviceMessageRecord[]>([]);
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
+  // Demo-only: which side of the conversation is the viewer pretending
+  // to be? The Hire project workflow requires creator-side Accept /
+  // Cancel buttons to be visible only to the creator — until real auth
+  // lands this is a scaffold toggle, clearly labelled as such.
+  const [viewAs, setViewAs] = useState<ViewAs>('customer');
+  // Honest server-ops error state for real projects. When a real
+  // enquiry's accept / decline fails against the server we must NOT
+  // silently fall back to demo acceptance — the pending status
+  // stays, and the error is surfaced here so the user sees that the
+  // server did not confirm the operation.
+  const [decisionError, setDecisionError] = useState<string | null>(null);
+  const [decisionBusy, setDecisionBusy] = useState<
+    'none' | 'accept' | 'cancel'
+  >('none');
   const bottomRef = useRef<HTMLDivElement | null>(null);
 
   // ONE engine per mount. The underlying DeviceStore binds to the same
@@ -247,6 +274,206 @@ export function ChatDemoClient({ conversationId }: Props) {
     }
   }
 
+  /**
+   * Seed a system-attributed message with a deterministic id so the
+   * engine's idempotent seeding prevents duplicates on refresh. Used
+   * after accept / cancel to append the required system notice to the
+   * chat transcript.
+   */
+  async function seedSystemMessage(
+    id: string,
+    body: string,
+    createdAt: string,
+  ): Promise<void> {
+    try {
+      await engine.seedConversation(conversationId, [
+        {
+          id,
+          senderUserId: NEX_SYSTEM_SENDER_ID,
+          body,
+          createdAt,
+          origin: 'incoming-accepted',
+        },
+      ]);
+    } catch {
+      /* IDB unavailable — accept/cancel state still landed on the
+         descriptor, so the pinned card is still updated. */
+    }
+  }
+
+  /**
+   * Dual-mode accept with server-authoritative safety (owner rule
+   * 2026-12-26 pm):
+   *
+   *   • Descriptor has no `hireEnquiryId` → demo-only conversation.
+   *     Apply the Stage A pure transition (`acceptHireProject`) and
+   *     mint a demo code locally. This never touches the network.
+   *   • Descriptor has a `hireEnquiryId` → REAL enquiry. The server
+   *     is the single source of truth. POST the accept and apply
+   *     the server's authoritative project_code / acceptedAt. ANY
+   *     failure (501, 503, non-2xx, network error, timeout) leaves
+   *     the project in `pending`, shows an honest error in the UI,
+   *     and does NOT write a local demo code. The customer must
+   *     never see "accepted" while the creator saw a failure.
+   */
+  async function handleAccept() {
+    if (!descriptor || descriptor.kind !== 'hire') return;
+    if (descriptor.project.status !== 'pending') return;
+    if (decisionBusy !== 'none') return;
+
+    setDecisionError(null);
+
+    // Demo-only path: no server enquiry exists.
+    if (!descriptor.hireEnquiryId) {
+      const next = acceptHireProject(descriptor);
+      saveConversation(next);
+      setDescriptor(next);
+      const code = next.project.projectCode!;
+      const acceptedAt =
+        next.project.acceptedAtISO ?? new Date().toISOString();
+      await seedSystemMessage(
+        `activation_${code}`,
+        `Your NEX project is now active!\n\n` +
+          `Your project reference code is ${code}.\n\n` +
+          `Keep this code safe. It is your reference for this project and its NEX chat record. ` +
+          `You will need this code if you wish to leave a review for your creator. ` +
+          `You can also provide this code to NEX Support if you need help with this project.`,
+        acceptedAt,
+      );
+      return;
+    }
+
+    // Real-project path: server is authoritative.
+    setDecisionBusy('accept');
+    try {
+      const res = await fetch(
+        `/api/hire/enquiries/${encodeURIComponent(descriptor.hireEnquiryId)}/accept`,
+        {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({}),
+        },
+      );
+      if (!res.ok) {
+        const payload = (await res.json().catch(() => null)) as
+          | { error?: string; message?: string }
+          | null;
+        setDecisionError(describeDecisionError('accept', res.status, payload));
+        return;
+      }
+      const data = (await res.json().catch(() => null)) as {
+        projectCode?: string;
+        workOrderId?: string;
+        acceptedAtISO?: string;
+      } | null;
+      if (!data?.projectCode) {
+        setDecisionError(
+          'The server accepted the request but did not return a project code. Refresh to see the current status.',
+        );
+        return;
+      }
+      const next: HireConversation = {
+        ...descriptor,
+        project: {
+          ...descriptor.project,
+          status: 'active',
+          projectCode: data.projectCode,
+          acceptedAtISO: data.acceptedAtISO || new Date().toISOString(),
+        },
+      };
+      saveConversation(next);
+      setDescriptor(next);
+      await seedSystemMessage(
+        `activation_${data.projectCode}`,
+        `Your NEX project is now active!\n\n` +
+          `Your project reference code is ${data.projectCode}.\n\n` +
+          `Keep this code safe. It is your reference for this project and its NEX chat record. ` +
+          `You will need this code if you wish to leave a review for your creator. ` +
+          `You can also provide this code to NEX Support if you need help with this project.`,
+        next.project.acceptedAtISO!,
+      );
+    } catch {
+      setDecisionError(
+        'Could not reach the server. The project has not been accepted — please check your connection and try again.',
+      );
+    } finally {
+      setDecisionBusy('none');
+    }
+  }
+
+  /**
+   * Dual-mode cancel with the same server-authoritative safety:
+   *
+   *   • No `hireEnquiryId` → demo-only; apply the Stage A pure
+   *     transition locally.
+   *   • `hireEnquiryId` present → server is authoritative. On any
+   *     failure the request stays pending; the user sees an error.
+   *     A failed cancellation NEVER locally transitions the project
+   *     to cancelled.
+   */
+  async function handleCancel() {
+    if (!descriptor || descriptor.kind !== 'hire') return;
+    if (descriptor.project.status !== 'pending') return;
+    if (decisionBusy !== 'none') return;
+
+    setDecisionError(null);
+
+    if (!descriptor.hireEnquiryId) {
+      // Demo-only path.
+      const next = cancelHireProject(descriptor, 'creator');
+      saveConversation(next);
+      setDescriptor(next);
+      const cancelledAt =
+        next.project.cancelledAtISO ?? new Date().toISOString();
+      const firstName = next.intake.creatorDisplayName.split(' ')[0];
+      await seedSystemMessage(
+        `cancellation_${cancelledAt}`,
+        `${firstName} has cancelled this request.\n\n` +
+          `No project has been activated. You are welcome to send a new request at any time.`,
+        cancelledAt,
+      );
+      return;
+    }
+
+    setDecisionBusy('cancel');
+    try {
+      const res = await fetch(
+        `/api/hire/enquiries/${encodeURIComponent(descriptor.hireEnquiryId)}/decline`,
+        {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ reason: null }),
+        },
+      );
+      if (!res.ok) {
+        const payload = (await res.json().catch(() => null)) as
+          | { error?: string; message?: string }
+          | null;
+        setDecisionError(describeDecisionError('cancel', res.status, payload));
+        return;
+      }
+      // Server confirmed decline. Apply the transition locally.
+      const next = cancelHireProject(descriptor, 'creator');
+      saveConversation(next);
+      setDescriptor(next);
+      const cancelledAt =
+        next.project.cancelledAtISO ?? new Date().toISOString();
+      const firstName = next.intake.creatorDisplayName.split(' ')[0];
+      await seedSystemMessage(
+        `cancellation_${cancelledAt}`,
+        `${firstName} has cancelled this request.\n\n` +
+          `No project has been activated. You are welcome to send a new request at any time.`,
+        cancelledAt,
+      );
+    } catch {
+      setDecisionError(
+        'Could not reach the server. The cancellation has not been recorded — please check your connection and try again.',
+      );
+    } finally {
+      setDecisionBusy('none');
+    }
+  }
+
   // For Hire conversations, resolve the service for deeper package
   // details. Personal conversations never need this.
   const hireIntake: HireIntake | null =
@@ -292,12 +519,26 @@ export function ChatDemoClient({ conversationId }: Props) {
 
   return (
     <div className="mx-auto flex max-w-xl flex-1 flex-col">
+      {/* Demo-only perspective toggle. In production the viewer is the
+          authenticated NexUser — this scaffold exists so the demo can
+          honestly show the creator-side Accept / Cancel affordance
+          without inventing fake auth. Removed in Stage C. */}
+      {descriptor.kind === 'hire' && (
+        <DemoViewAsToggle viewAs={viewAs} onChange={setViewAs} />
+      )}
+
       {/* Header chrome varies by conversation kind. */}
       {descriptor.kind === 'hire' ? (
         <PinnedBriefCard
           intake={descriptor.intake}
+          project={descriptor.project}
           service={service}
           attachmentPreviews={attachmentPreviews}
+          viewAs={viewAs}
+          onAccept={handleAccept}
+          onCancel={handleCancel}
+          decisionBusy={decisionBusy}
+          decisionError={decisionError}
         />
       ) : (
         <PersonalHeader descriptor={descriptor} />
@@ -366,12 +607,24 @@ export function ChatDemoClient({ conversationId }: Props) {
 
 function PinnedBriefCard({
   intake,
+  project,
   service,
   attachmentPreviews,
+  viewAs,
+  onAccept,
+  onCancel,
+  decisionBusy,
+  decisionError,
 }: {
   intake: HireIntake;
+  project: HireProjectState;
   service: DemoCreatorService | null;
   attachmentPreviews: Record<string, string>;
+  viewAs: ViewAs;
+  onAccept: () => void;
+  onCancel: () => void;
+  decisionBusy: 'none' | 'accept' | 'cancel';
+  decisionError: string | null;
 }) {
   const brief = intake.brief;
 
@@ -391,6 +644,12 @@ function PinnedBriefCard({
       className="mx-4 mt-4 overflow-hidden rounded-2xl border border-ink-100 bg-white"
       data-testid="pinned-brief"
     >
+      {/* Project-status strip — visible above the creator identity.
+          Shows Pending / Active (+ code) / Cancelled. Owner-directed
+          2026-12-26 pm: the project code must be prominent in the
+          project information area for both customer and creator. */}
+      <ProjectStatusStrip project={project} />
+
       {/* Creator identity */}
       <div className="flex items-center gap-3 border-b border-ink-100 bg-ink-50/40 px-4 py-3">
         {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -535,11 +794,228 @@ function PinnedBriefCard({
         </div>
       )}
 
+      {/* Creator-side decision — visible only to the creator AND
+          only while the request is pending. Owner directive
+          2026-12-26 pm: the customer must not be able to activate a
+          project on behalf of the creator. */}
+      {viewAs === 'creator' && project.status === 'pending' && (
+        <CreatorDecisionActions
+          onAccept={onAccept}
+          onCancel={onCancel}
+          busy={decisionBusy}
+          error={decisionError}
+        />
+      )}
+
       {/* Pinned-brief commercial line removed 2026-12-26: payment
           guidance now lives in the standalone `PaymentSafetyNotice`
           rendered at the top of the conversation. Keeping a second
           footer line here would contradict that notice. */}
     </section>
+  );
+}
+
+// ─── Project status strip ───────────────────────────────────────────────
+
+function ProjectStatusStrip({ project }: { project: HireProjectState }) {
+  const [copied, setCopied] = useState(false);
+
+  async function copyCode() {
+    if (!project.projectCode) return;
+    try {
+      await navigator.clipboard.writeText(project.projectCode);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {
+      /* clipboard denied — swallow */
+    }
+  }
+
+  if (project.status === 'pending') {
+    return (
+      <div
+        data-testid="project-status-pending"
+        className="flex items-center justify-between gap-3 border-b border-amber-200 bg-amber-50 px-4 py-2 text-xs"
+      >
+        <span className="inline-flex items-center gap-1.5 font-semibold text-amber-900">
+          <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-amber-500" />
+          Awaiting creator decision
+        </span>
+        <span className="text-[11px] text-amber-800">Pending request</span>
+      </div>
+    );
+  }
+  if (project.status === 'active') {
+    return (
+      <div
+        data-testid="project-status-active"
+        className="flex items-center justify-between gap-3 border-b border-emerald-200 bg-emerald-50 px-4 py-2 text-xs"
+      >
+        <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-900">
+          <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+          Project active
+        </span>
+        {project.projectCode && (
+          <button
+            type="button"
+            onClick={copyCode}
+            aria-label={`Copy project code ${project.projectCode}`}
+            data-testid="project-code-copy"
+            className="inline-flex items-center gap-1 rounded-md bg-white px-2 py-0.5 font-mono text-[11px] font-semibold text-emerald-900 ring-1 ring-emerald-200 hover:bg-emerald-100"
+          >
+            <span>{project.projectCode}</span>
+            <span aria-hidden className="text-[9px] uppercase tracking-wider text-emerald-700">
+              {copied ? 'copied' : 'copy'}
+            </span>
+          </button>
+        )}
+      </div>
+    );
+  }
+  // cancelled
+  return (
+    <div
+      data-testid="project-status-cancelled"
+      className="flex items-center justify-between gap-3 border-b border-ink-200 bg-ink-50 px-4 py-2 text-xs"
+    >
+      <span className="inline-flex items-center gap-1.5 font-semibold text-ink-700">
+        <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-ink-400" />
+        Request cancelled
+      </span>
+      <span className="text-[11px] text-ink-500">No project activated</span>
+    </div>
+  );
+}
+
+// ─── Creator decision actions (pending → active | cancelled) ────────────
+
+function CreatorDecisionActions({
+  onAccept,
+  onCancel,
+  busy,
+  error,
+}: {
+  onAccept: () => void;
+  onCancel: () => void;
+  busy: 'none' | 'accept' | 'cancel';
+  error: string | null;
+}) {
+  return (
+    <div className="border-t border-ink-100 bg-ink-50/40 px-4 py-3">
+      <div className="flex items-center gap-2">
+        <button
+          type="button"
+          onClick={onAccept}
+          disabled={busy !== 'none'}
+          data-testid="project-accept"
+          className="flex-1 rounded-lg bg-brand-500 px-3 py-2 text-xs font-semibold text-white shadow-[0_2px_8px_rgba(255,114,0,0.35)] hover:bg-brand-600 disabled:opacity-60"
+        >
+          {busy === 'accept' ? 'Accepting…' : 'Accept & Start Project'}
+        </button>
+        <button
+          type="button"
+          onClick={onCancel}
+          disabled={busy !== 'none'}
+          data-testid="project-cancel"
+          className="flex-1 rounded-lg border border-ink-200 bg-white px-3 py-2 text-xs font-semibold text-ink-700 hover:bg-ink-50 disabled:opacity-60"
+        >
+          {busy === 'cancel' ? 'Cancelling…' : 'Cancel Request'}
+        </button>
+      </div>
+      {error && (
+        <p
+          role="alert"
+          data-testid="project-decision-error"
+          className="mt-2 rounded-md bg-red-50 px-2 py-1 text-[11px] text-red-700"
+        >
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Map server-side accept/decline error codes to honest copy for the
+ * creator. Never swallows the error as "it worked offline" — a real
+ * enquiry's status must only change when the server confirms it.
+ */
+function describeDecisionError(
+  op: 'accept' | 'cancel',
+  status: number,
+  payload: { error?: string; message?: string } | null,
+): string {
+  const code = payload?.error;
+  const label = op === 'accept' ? 'accept' : 'cancel';
+  if (status === 503) {
+    return code === 'supabase_not_bound'
+      ? `The ${label} service is not yet connected. The request remains pending.`
+      : `The ${label} service is temporarily unavailable. The request remains pending.`;
+  }
+  if (status === 501) {
+    return `The ${label} endpoint is not ready yet. The request remains pending.`;
+  }
+  switch (code) {
+    case 'not_found':
+      return `This request is no longer available. Refresh to see the current status.`;
+    case 'only_creator_may_decline':
+    case 'only_creator_may_accept':
+      return `Only the creator can ${label} this request.`;
+    case 'hire_enquiry_not_open':
+    case 'enquiry_not_open':
+      return `This request has already been ${op === 'accept' ? 'decided' : 'closed'}. Refresh to see the current status.`;
+    case 'missing_scope_snapshot':
+      return `The request is missing required scope details. It cannot be accepted until the customer resubmits.`;
+    case 'invalid_json':
+    case 'invalid_body':
+      return `The server could not read the request. The ${label} has not been recorded.`;
+    case 'forbidden_origin':
+      return `This action cannot be performed from this page.`;
+    default:
+      return (
+        payload?.message ||
+        `The ${label} did not complete (server returned ${status}). The request remains pending.`
+      );
+  }
+}
+
+// ─── Demo-only "view as" toggle ─────────────────────────────────────────
+
+function DemoViewAsToggle({
+  viewAs,
+  onChange,
+}: {
+  viewAs: ViewAs;
+  onChange: (v: ViewAs) => void;
+}) {
+  return (
+    <div
+      data-testid="demo-view-as-toggle"
+      className="mx-4 mt-3 flex items-center justify-between gap-3 rounded-xl border border-dashed border-ink-200 bg-ink-50/60 px-3 py-2 text-[11px] text-ink-600"
+    >
+      <span>
+        <strong className="text-ink-800">Demo scaffolding</strong> — view as
+      </span>
+      <div className="inline-flex overflow-hidden rounded-full border border-ink-200 bg-white">
+        {(['customer', 'creator'] as const).map((v) => (
+          <button
+            key={v}
+            type="button"
+            onClick={() => onChange(v)}
+            data-testid={`demo-view-as-${v}`}
+            aria-pressed={viewAs === v}
+            className={[
+              'px-2.5 py-0.5 text-[11px] font-semibold capitalize transition',
+              viewAs === v
+                ? 'bg-brand-500 text-white'
+                : 'text-ink-700 hover:bg-ink-50',
+            ].join(' ')}
+          >
+            {v}
+          </button>
+        ))}
+      </div>
+    </div>
   );
 }
 
@@ -792,6 +1268,18 @@ function MessageBubble({
   counterpartyName: string;
   onRetry: (id: string) => void;
 }) {
+  // System messages (sender id = nex_system) render as a centered
+  // neutral card — no author label, no delivery chrome.
+  if (record.senderUserId === NEX_SYSTEM_SENDER_ID) {
+    return (
+      <div className="flex justify-center" data-testid="chat-system-message">
+        <div className="max-w-[88%] rounded-xl border border-ink-100 bg-ink-50 px-3 py-2 text-xs leading-snug text-ink-700 whitespace-pre-wrap">
+          {record.body}
+        </div>
+      </div>
+    );
+  }
+
   const mine = record.senderUserId === selfUserId;
   const state = record.deliveryState ?? 'saved';
   const canRetry = mine && (state === 'failed' || state === 'offline');

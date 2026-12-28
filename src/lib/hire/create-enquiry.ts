@@ -18,6 +18,10 @@ import type {
   CreateHireEnquiryInput,
   CreateHireEnquiryResult,
 } from "./types";
+import {
+  createHireEnquiryLocal,
+  hireLocalFallbackEnabled,
+} from "./create-enquiry-local";
 
 export type CreateHireEnquiryOutcome =
   | { ok: true; result: CreateHireEnquiryResult }
@@ -31,6 +35,14 @@ export async function createHireEnquiry(
   }
   if (input.firstMessageBody.length === 0) {
     return { ok: false, code: "empty_first_message", message: "First message cannot be empty." };
+  }
+
+  // Launch-day dev/test crutch — guarded by NEX_HIRE_LOCAL_FALLBACK=1.
+  // Production leaves the flag unset, so the Supabase RPC path below
+  // is the only path that writes. Keeps the API testable without ever
+  // mutating prod data.
+  if (hireLocalFallbackEnabled()) {
+    return createHireEnquiryLocal(input);
   }
 
   const client = adminOrNull();
@@ -50,6 +62,17 @@ export async function createHireEnquiry(
     p_variant_id: input.variantId,
     p_client_request_id: input.clientRequestId,
     p_first_message_body: input.firstMessageBody,
+    // Customer-agreed scope snapshot — stored IMMUTABLY in the enquiry
+    // row and consumed by activate_work_order() at accept time. The
+    // caller (POST /api/hire/enquiries) is responsible for validating
+    // shape + ranges before this call; the RPC additionally raises
+    // P0007–P0010 if any required field is missing or malformed.
+    p_customer_scope_description: input.scope.scopeDescription,
+    p_customer_deliverables: input.scope.deliverables,
+    p_customer_price_minor: input.scope.priceMinor,
+    p_customer_currency: input.scope.currency,
+    p_customer_deadline_at: input.scope.deadlineAtISO,
+    p_customer_milestones: input.scope.milestones,
   });
 
   if (error) {

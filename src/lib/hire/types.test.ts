@@ -24,6 +24,17 @@ describe("HireEnquiry shape", () => {
     assert.ok(codes.includes("product_soft_deleted"));
     assert.ok(codes.includes("variant_soft_deleted"));
   });
+
+  it("exports the Stage D scope-validation RPC error codes (P0007–P0010)", () => {
+    // Pins the public contract added by migration 0030. A regression that
+    // drops any of these codes would mean the create route silently stops
+    // surfacing crisp validation errors for a bad scope snapshot.
+    const codes = Object.values(HIRE_ENQUIRY_ERROR_CODES);
+    assert.ok(codes.includes("deadline_must_be_future"));
+    assert.ok(codes.includes("missing_scope_description"));
+    assert.ok(codes.includes("missing_or_invalid_price"));
+    assert.ok(codes.includes("missing_or_invalid_currency"));
+  });
 });
 
 describe("WorkOrder invariants", () => {

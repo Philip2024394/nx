@@ -164,13 +164,57 @@ async function load(): Promise<Store> {
       upgradeAlexDemo(store);
       ensureClareDemo(store);
       upgradeClareDemo(store);
+      // HQ Managed Accounts seed (owner-sealed 2026-12-28). Runs after
+      // Alex + Clare are backfilled so they get the HQ-managed stamp in
+      // the same cold-boot pass. Idempotent: subsequent boots are no-ops
+      // once every seeded row carries the flag.
+      await applyHqSeedOnBoot(store);
     } catch {
       store = emptyStore();
       await seed(store);
+      await applyHqSeedOnBoot(store);
     }
     return store;
   })();
   return loadPromise;
+}
+
+/**
+ * Boot-time hook for the HQ Managed Accounts seed. The authoritative seed
+ * logic lives in `src/lib/hq/accounts/apply-seed.ts` and composes on the
+ * unsafe loader — but `load()` is actively executing right now, so we
+ * mutate the live store directly here using the same primitives the
+ * apply-seed module uses and rely on it for the CLI / tests.
+ *
+ * Gated by `isHqSeedBootAllowed()` (owner-sealed D-1, 2026-12-28). The
+ * gate requires explicit NEX_DEPLOYMENT_ENV + NEX_HQ_SEED_OPT_IN for any
+ * production-NODE_ENV runtime; defaults to allow in development and
+ * blocks in test. See `src/lib/hq/accounts/seed-gate.ts` for the full
+ * decision table.
+ */
+async function applyHqSeedOnBoot(_s: Store): Promise<void> {
+  // Dynamic import to avoid a circular dependency: the hq/accounts module
+  // imports from data/store.ts to perform its mutations.
+  try {
+    const gateMod: typeof import('../hq/accounts/seed-gate') = await import(
+      '../hq/accounts/seed-gate'
+    );
+    const decision = gateMod.isHqSeedBootAllowed();
+    if (!decision.allow) {
+      // eslint-disable-next-line no-console
+      console.info(
+        `[hq-seed] skipped on boot: ${decision.code} — ${decision.reason}`,
+      );
+      return;
+    }
+    const mod: typeof import('../hq/accounts/apply-seed') = await import(
+      '../hq/accounts/apply-seed'
+    );
+    await mod.applyHqSeed();
+  } catch (err) {
+    // eslint-disable-next-line no-console
+    console.error('[hq-seed] boot apply failed', err);
+  }
 }
 
 /**

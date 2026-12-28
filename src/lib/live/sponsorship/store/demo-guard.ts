@@ -67,7 +67,7 @@ export function requireDemoMode(): void {
 export function sanitiseIncomingPayload<T extends Record<string, unknown>>(
   payload: T,
 ): Omit<T, '__demo' | 'id'> {
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  // eslint-disable-next-line no-unused-vars
   const { __demo, id, ...rest } = payload as T & {
     __demo?: unknown;
     id?: unknown;

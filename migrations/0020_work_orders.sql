@@ -19,7 +19,11 @@ create extension if not exists pgcrypto;
 
 create table if not exists work_orders (
   id uuid primary key default gen_random_uuid(),
-  reference text unique not null,                         -- 'WO-NX-######'
+  -- Public-facing project code in the format 'NX-XXXX-XXXX'. The code is
+  -- minted by activate_work_order() using an ambiguity-safe alphabet
+  -- (no I/O/0/1) so the owner and customer can read it aloud or paste
+  -- it between devices without confusion.
+  project_code text unique not null check (project_code ~ '^NX-[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}$'),
   hire_enquiry_id uuid not null references hire_enquiries(id) on delete restrict,
   conversation_id text not null references conversations(id) on delete restrict,
   customer_user_id uuid not null references users(id) on delete restrict,
@@ -337,7 +341,7 @@ begin
      or (new.creator_confirmed_at is distinct from old.creator_confirmed_at)
      or (new.customer_confirmed_at is distinct from old.customer_confirmed_at)
      or (new.deadline_original is distinct from old.deadline_original)
-     or (new.reference is distinct from old.reference)
+     or (new.project_code is distinct from old.project_code)
      or (new.client_request_id is distinct from old.client_request_id)
   then
     raise exception 'work_order_snapshot_immutable' using errcode = 'P0001';

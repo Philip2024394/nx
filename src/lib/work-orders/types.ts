@@ -92,7 +92,12 @@ export interface WorkOrderSnapshot {
 
 export interface WorkOrder {
   readonly id: string;
-  readonly reference: string;
+  /**
+   * Public-facing project code in the format NX-XXXX-XXXX (see
+   * migrations/0020 and the alphabet constant in activate_work_order).
+   * Formerly `reference` (`WO-NX-######`); renamed per owner spec.
+   */
+  readonly projectCode: string;
   readonly hireEnquiryId: string;
   readonly conversationId: string;
   readonly customerUserId: string;
@@ -227,5 +232,5 @@ export interface WorkOrderTip {
 type _NoPaidInTipIntent = Extract<WorkOrderTipIntent, `${string}paid${string}`> extends never
   ? true
   : never;
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
+// eslint-disable-next-line no-unused-vars
 const _assertNoPaidInTipIntent: _NoPaidInTipIntent = true;

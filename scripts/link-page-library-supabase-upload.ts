@@ -14,13 +14,15 @@
  *   - If an object exists with a different byte length, re-uploads with
  *     the Storage `upsert` header so the latest bytes win.
  *
- * Scope: 97 files only, from three on-disk source directories:
+ * Scope: four on-disk source directories (owner directive 2026-12-26):
  *   - public/link-page/backgrounds/library/*      (70)
  *   - public/link-page/backgrounds/ireland/*      (10)
  *   - public/link-page/backgrounds/wallpapers/*   (17)
+ *   - public/link-page/backgrounds/shop/*         (~281, NX commercial verticals)
  *
- * Does NOT upload the retired library-preview directory and does NOT
- * touch any other bucket.
+ * Does NOT upload the retired library-preview directory (those are
+ * identical-filename previews of library/) and does NOT touch any
+ * other bucket.
  *
  * Usage:
  *   node --env-file=.env.local --experimental-strip-types \
@@ -36,6 +38,7 @@ const SOURCES: Array<{ dir: string; prefix: string }> = [
   { dir: 'public/link-page/backgrounds/library', prefix: 'library' },
   { dir: 'public/link-page/backgrounds/ireland', prefix: 'ireland' },
   { dir: 'public/link-page/backgrounds/wallpapers', prefix: 'wallpapers' },
+  { dir: 'public/link-page/backgrounds/shop', prefix: 'shop' },
 ];
 
 interface Env {

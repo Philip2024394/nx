@@ -21,9 +21,12 @@
  */
 
 import type { LinkPageBackground } from './backgrounds/types.ts';
+import type { LinkPageButtonColor, LinkPageButtonEffect } from './button-palette.ts';
 
 /** Re-export so existing import sites don't have to reach into backgrounds/. */
 export type { LinkPageBackground, LinkPageBackgroundKind } from './backgrounds/types.ts';
+/** Re-export so existing import sites don't have to reach into button-palette.ts. */
+export type { LinkPageButtonColor, LinkPageButtonEffect } from './button-palette.ts';
 
 /** Which preset category a link belongs to — drives icon selection. */
 export type LinkCategoryId =
@@ -43,6 +46,29 @@ export type LinkButtonStyle =
   | 'soft'
   | 'glass';
 
+/**
+ * Owner-chosen *presentation* for the entire link list. Separate from a
+ * single `LinkEntry.style` (which is the per-button fill/outline/soft/glass)
+ * and completely independent of the link data itself: changing the layout
+ * NEVER modifies, reorders or removes a single link entry.
+ *
+ * Owner directive 2026-12-26 — introduce a Link Button Style system:
+ *   - 'stack'      → full-width stacked buttons (free tier default).
+ *   - 'pill'       → rounded horizontal buttons in a single column.
+ *   - 'compact'    → two-column compact icon+text cards.
+ *   - 'icon-grid'  → three-column round icon tiles, label below.
+ *   - 'card-grid'  → two-column square link tiles.
+ *
+ * Grid layouts fill automatically from the enabled link list — the owner
+ * cannot hand-position tiles, so the grid can never be broken.
+ */
+export type LinkLayout =
+  | 'stack'
+  | 'pill'
+  | 'compact'
+  | 'icon-grid'
+  | 'card-grid';
+
 export interface LinkEntry {
   /** Stable id, unique within a Link Page. */
   id: string;
@@ -54,6 +80,16 @@ export interface LinkEntry {
   category: LinkCategoryId;
   /** Button visual style. Falls back to theme default when absent. */
   style?: LinkButtonStyle;
+  /**
+   * Per-link solid colour token. Owner directive 2026-12-26 (Option A):
+   * each link button can pick its own colour from the sealed catalogue in
+   * src/lib/link-page/button-palette.ts. All tokens are free — colour
+   * has NO entitlement gate. Absent / null = inherit the page's
+   * `buttonColor` (if set) or the theme palette (if not). Cascade order
+   * at render time:
+   *     link.color  >  page.buttonColor  >  theme palette.
+   */
+  color?: LinkPageButtonColor | null;
   /** When false, the row is hidden on the public page but kept on the record. */
   enabled: boolean;
   /** Owner-set sort key; smaller = higher. We renumber on reorder. */
@@ -116,8 +152,110 @@ export interface LinkPage {
    *  a size multiplier to the header/body text. Null / absent means the
    *  theme's own size tokens win. */
   fontScale?: LinkPageFontScale | null;
+  /**
+   * Owner-chosen link button layout. Absent = 'stack' (the free-tier
+   * default). Separate from palette + typography so changing the
+   * layout cannot mutate colour, fonts or any link's URL / title /
+   * category / order. Paid-only layouts render through
+   * `resolveLinkLayout()` which falls back to 'stack' for owners
+   * below the required tier, so a lapsed page never leaks a paid
+   * layout on the public URL.
+   */
+  linkLayout?: LinkLayout | null;
+  /**
+   * Owner-chosen link-button colour token. Absent = use the active
+   * theme's own palette. All colour tokens are free per owner
+   * directive 2026-12-26 — only the 3D effect is tier-gated. See
+   * src/lib/link-page/button-palette.ts for the sealed catalogue.
+   */
+  buttonColor?: LinkPageButtonColor | null;
+  /**
+   * Owner-chosen 3D depth treatment for every link button on this
+   * page. Absent / 'flat' = free default; 'raised' / 'deep' / 'glow'
+   * require Creator+ tier. `resolveButtonEffect(stored, tier)`
+   * downgrades to 'flat' for lapsed owners so a public page never
+   * leaks a paid effect.
+   */
+  buttonEffect?: LinkPageButtonEffect | null;
+  /**
+   * Optional single primary business location (2026-12-26 directive).
+   * When present AND `enabled === true` AND the page is published AND
+   * the owner's tier is Business+, the public page shows a "Visit us"
+   * pin on the main view that transitions to a dedicated Location view
+   * with map, address and directions. See
+   * `src/lib/link-page/location.ts` for the public resolver.
+   */
+  primaryLocation?: LinkPageLocation | null;
   /** The ordered link list. */
   links: LinkEntry[];
+  /**
+   * Owner-chosen featured link — a reference to exactly one entry in
+   * `links` by id. When set AND the referenced link is enabled, the
+   * public renderer lifts that link out of the main list and displays it
+   * as a prominent card above the list. When null/absent, no featured
+   * surface renders — there is no empty featured state.
+   *
+   * Deliberate shape:
+   *   - Reference-by-id, not duplicated data. The owner edits one link
+   *     entry; featuring it is purely a presentation flag.
+   *   - Nullable singleton — at most one link can be featured. Multi-
+   *     featured would compete with the normal list visually and
+   *     requires a different UI pattern (a future enhancement).
+   *   - Auto-clears on `deleteLink` of the referenced id (store.ts).
+   *     Disabled featured link is preserved but hidden — turning the
+   *     link back on restores the featured surface.
+   *   - No entitlement gate (owner directive: free for every tier).
+   *
+   * 2026-12-28.
+   */
+  featuredLinkId?: string | null;
+  /**
+   * Contact action chips (Wave 1 — 2026-12-28). Free on every tier.
+   * Each field is optional. The public page renders up to four small
+   * chips above the link list; absent / empty fields are not rendered.
+   * Values are user-typed; the page builds the right URI scheme at
+   * render time (`tel:`, `mailto:`, `https://wa.me/<digits>`,
+   * `sms:`). No PII is stored beyond what the owner enters.
+   */
+  contactActions?: LinkPageContactActions | null;
+  /**
+   * Booking availability (Wave 1 scheduling — 2026-12-28). When
+   * `enabled`, the public page renders a small "Book an appointment"
+   * surface above the link list with a CTA pointing at
+   * `bookingUrl` (an external scheduler like Calendly) and a short
+   * `note` describing availability. Free on every tier; not a
+   * replacement for a real reservation system.
+   */
+  bookingAvailability?: LinkPageBookingAvailability | null;
+  /**
+   * Testimonials (Wave 2 — 2026-12-28). Short quotes shown below the
+   * link list. Ordered by `order`. Max 10 entries enforced at
+   * validation. All fields are owner-authored; no third-party fetch.
+   */
+  testimonials?: readonly LinkPageTestimonial[] | null;
+  /**
+   * Gallery (Wave 2 — 2026-12-28). Owner-curated image row. Each
+   * entry points at an image URL (uploads land via the existing
+   * background-upload path or any third-party host). Rendered below
+   * the link list as a horizontal strip on mobile. Max 12 entries.
+   */
+  gallery?: readonly LinkPageGalleryItem[] | null;
+  /**
+   * Enquiry form (Wave 2 — 2026-12-28). When enabled, a compact form
+   * on the public page lets a visitor send the owner a one-shot
+   * message. v1 uses a `mailto:` fallback (no server storage) so the
+   * feature ships without a new DB migration; `recipientEmail` is the
+   * target. A later pass will replace the mailto with a stored
+   * enquiry record.
+   */
+  enquiryForm?: LinkPageEnquiryForm | null;
+  /**
+   * NEX ecosystem badges (2026-12-28). Owner-selected list of which
+   * NEX products they want to surface on their Link Page. Each badge
+   * resolves to a canonical NEX URL at render time (see
+   * `LINK_PAGE_ECOSYSTEM_BADGES` in `src/lib/link-page/ecosystem.ts`).
+   */
+  ecosystemBadges?: readonly LinkPageEcosystemBadgeId[] | null;
   /** Publish state. */
   published: boolean;
   publishedAt: string | null;
@@ -135,6 +273,171 @@ export interface LinkPage {
    */
   lastClientSeq: number | null;
 }
+
+/* -------------------------------------------------------------------------- *
+ *  Location View (paid Business+ feature, 2026-12-26)
+ *
+ *  A Link Page may optionally carry ONE primary business location. When
+ *  configured AND the owner's tier is Business+ AND the page is published,
+ *  a small "Visit us" pin on the main view flips to a dedicated location
+ *  view with a map, address and directions link.
+ *
+ *  Deliberate shape:
+ *   - `primaryLocation` is a SINGULAR field, not an array. v1 launches
+ *     with exactly one location per the owner directive. A future v2
+ *     can add `secondaryLocations: LinkPageLocation[]` without
+ *     disturbing this field.
+ *   - `enabled` on the location itself lets the owner save their address
+ *     without publishing the location pin — useful for a staged rollout
+ *     or a seasonal pause.
+ *   - `addressVisibility` is owner-controlled (business-controlled
+ *     visibility per 2026-12-26 directive). The pin + map always show;
+ *     the printed address string is what this toggle governs.
+ *   - `hours` is OPTIONAL — businesses that don't want to publish hours
+ *     leave it null. When present, each weekday is either `{closed:true}`
+ *     or `{closed:false, open: 'HH:mm', close: 'HH:mm'}`.
+ *   - Entitlement expiry: `resolveLocation(stored, tier)` returns null
+ *     for owners below Business tier so a lapsed page never leaks the
+ *     map pin or location view publicly. See src/lib/link-page/location.ts.
+ * -------------------------------------------------------------------------- */
+
+/** Owner-controlled printed-address visibility for the Location view. */
+export type LocationAddressVisibility = 'full' | 'city' | 'hidden';
+
+/** Opening hours for a single weekday. */
+export type WeekdayHours =
+  | { closed: true }
+  | { closed: false; open: string; close: string };
+
+/**
+ * Named-weekday hours block. Keyed by lowercase 3-letter names to keep
+ * the JSON human-readable and avoid Date.getDay() ordering ambiguity on
+ * the wire.
+ */
+export interface WeeklyHours {
+  sun: WeekdayHours;
+  mon: WeekdayHours;
+  tue: WeekdayHours;
+  wed: WeekdayHours;
+  thu: WeekdayHours;
+  fri: WeekdayHours;
+  sat: WeekdayHours;
+}
+
+export interface LinkPageLocation {
+  /**
+   * Latitude in decimal degrees. -90..90, stored at full precision from
+   * the owner's input. The public renderer centres the map on this value.
+   */
+  lat: number;
+  /** Longitude in decimal degrees. -180..180, full precision. */
+  lng: number;
+  /**
+   * Printed address shown on the location card ("Find us"). Subject to
+   * `addressVisibility` — the renderer may render a reduced form even
+   * when this is set.
+   */
+  address: string | null;
+  /** Short display label for the pin and map centre (e.g. the business name). */
+  label: string | null;
+  /**
+   * Optional per-location description, shown on the Location view below
+   * the address. Separate from `LinkPage.description` — a business can
+   * have one page tagline AND a different location-specific blurb
+   * ("Tucked above Warung Lily, ring the bell for upstairs.").
+   */
+  description: string | null;
+  /** Owner-controlled printed-address visibility. */
+  addressVisibility: LocationAddressVisibility;
+  /** Optional weekly opening hours. Absent = not published. */
+  hours: WeeklyHours | null;
+  /**
+   * Owner-stated parking availability. Tri-state so the renderer can
+   * distinguish "no parking" from "owner has not answered". Null = not
+   * stated (hide from public card); true/false = show "Parking: Yes/No".
+   */
+  hasParking: boolean | null;
+  /**
+   * Whether the location is visible on the public page. False = saved
+   * but not shown (pin hidden, location view inaccessible). Matches the
+   * directive "map icon only appears when configured AND enabled".
+   */
+  enabled: boolean;
+}
+
+/* -------------------------------------------------------------------------- *
+ *  Wave 1 / Wave 2 capability types (2026-12-28)
+ *
+ *  Additive-only shapes for the advanced Link Page capabilities. Every
+ *  field is optional on the parent `LinkPage` record so legacy pages
+ *  remain valid without migration. All features are free on every tier
+ *  unless an explicit gate is noted.
+ * -------------------------------------------------------------------------- */
+
+/** Owner-provided contact handles. Any subset may be set. */
+export interface LinkPageContactActions {
+  /** E.164 or free-form phone number. Rendered as a `tel:` chip. */
+  phone?: string | null;
+  /** Email address. Rendered as a `mailto:` chip. */
+  email?: string | null;
+  /** Phone number. Rendered as a WhatsApp chip linking to `wa.me`. */
+  whatsapp?: string | null;
+  /** Phone number. Rendered as an `sms:` chip. */
+  sms?: string | null;
+}
+
+export interface LinkPageBookingAvailability {
+  /** When false, no booking surface renders publicly. */
+  enabled: boolean;
+  /** External scheduler URL (Calendly, Cal.com, etc.). */
+  bookingUrl?: string | null;
+  /** Short human note shown next to the CTA. 0..160 chars. */
+  note?: string | null;
+  /** Minimum notice in whole hours. 0..336 (two weeks). */
+  leadTimeHours?: number | null;
+}
+
+export interface LinkPageTestimonial {
+  id: string;
+  /** Required. 1..400 chars after trim. */
+  quote: string;
+  /** Required. 1..80 chars after trim. */
+  author: string;
+  /** Optional role / city / company. 0..80 chars. */
+  context?: string | null;
+  /** Sort key. Smaller = earlier. */
+  order: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface LinkPageGalleryItem {
+  id: string;
+  /** Absolute https URL to the image. */
+  url: string;
+  /** Optional caption. 0..160 chars. */
+  caption?: string | null;
+  /** Sort key. Smaller = earlier. */
+  order: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface LinkPageEnquiryForm {
+  enabled: boolean;
+  /** Prompt shown above the textarea. Defaults to "Message me" at render. */
+  prompt?: string | null;
+  /** Email the mailto: form targets. If null, the form does not render. */
+  recipientEmail?: string | null;
+}
+
+/** Sealed set of NEX ecosystem badge ids. */
+export type LinkPageEcosystemBadgeId =
+  | 'shop'
+  | 'chat'
+  | 'live'
+  | 'hire'
+  | 'creator';
 
 /** Analytics event — one row per pageview or click. */
 export type LinkPageEventKind = 'pageview' | 'click';

@@ -900,7 +900,7 @@ Not just positive paths. The plan above explicitly includes:
 
 ### REMAINING (ordered, before Work Order v1 can ship)
 
-1. **Supabase project binding** under owner approval (canonical ref `ijvqdvsvwtwxzcqmoqit`).
+1. **Supabase project binding** under owner approval (canonical NX ref `yhjbhovxzjpfsdktqenb` per `CLAUDE.md` § 8.a, sealed 2026-12-26; ref `ijvqdvsvwtwxzcqmoqit` is nexapp production and BLOCKED for NX).
 2. **Shared `/api/claim` extension** (email OTP + `email_verified_at` + `email_hash`) — owned by create-first-onboarding workstream; Work Order depends on recoverable handle for guest Hire continuity.
 3. **Migration 0014** — hire_enquiries + products/variants/messages column additions + `message_reactions` table.
 4. **Migration 0015** — `create_hire_enquiry()` RPC.

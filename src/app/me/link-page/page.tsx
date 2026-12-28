@@ -21,6 +21,7 @@
 import { getOrCreateVisitor } from '@/lib/session/session';
 import { ensureLoaded, getOrCreateLinkPage } from '@/lib/link-page/store';
 import { linkPageTierForOwner } from '@/lib/link-page/entitlement';
+import { loadLinkPageTierForOwner } from '@/lib/link-page/entitlement.server';
 import LinkPageEditor from '@/components/link-page/LinkPageEditor';
 import {
   isBackgroundLibraryEnabled,
@@ -37,6 +38,9 @@ export default async function LinkPageEditorPage() {
     ownerUserId: me.id,
     displayName: me.displayName ?? 'Your NEX page',
   });
+  // Hydrate the per-owner entitlement tier from the DB-backed grant reader
+  // before the synchronous accessor below reads the cache.
+  await loadLinkPageTierForOwner(me.id);
   const tier = linkPageTierForOwner(me.id);
   const isGuest = me.state !== 'claimed';
 

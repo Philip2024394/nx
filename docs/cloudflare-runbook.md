@@ -87,8 +87,10 @@ Do not run the deploy until **all** of the following are green:
 - `pnpm typecheck` — clean
 - `pnpm lint` — no new errors
 - `node --test scripts/preflight-env.test.ts` — all required vars set
-- `migrations/0006_rls_lockdown.sql` applied to the canonical Supabase
-  project (`ijvqdvsvwtwxzcqmoqit`)
+- `migrations/0006_rls_lockdown.sql` applied to the canonical NX Supabase
+  project (`yhjbhovxzjpfsdktqenb`, sealed in `CLAUDE.md` § 8.a).
+  **DO NOT apply any migration against `ijvqdvsvwtwxzcqmoqit` — that is
+  the nexapp production project and is blocked for NX per § 8.b.**
 - `migrations/0007_error_log.sql` applied
 - A fresh backup taken and verified (`scripts/supabase-backup.sh`,
   `scripts/supabase-restore-verify.sh`)

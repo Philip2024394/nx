@@ -18,7 +18,6 @@ import {
   basketRemoveItem,
   basketUpdateQty,
   createQuoteRequest,
-  findOrCreateConversation,
   findQuoteByIdempotencyKey,
   getBasket,
   getProduct,
@@ -27,6 +26,7 @@ import {
   resolveUnitPrice,
   updateProduct,
 } from '@/lib/data/store';
+import { findOrCreateConversationTransactional } from '@/lib/chat/transactional';
 
 type Check = { name: string; ok: boolean; detail?: string };
 
@@ -154,7 +154,7 @@ export async function GET() {
   await basketClear(alex.id, vB);
 
   // ── 6. QUOTE SNAPSHOT PRESERVATION + IDEMPOTENCY ────────────────────
-  const conv = await findOrCreateConversation(alex.id, vA, '__smoke first');
+  const conv = await findOrCreateConversationTransactional(alex.id, vA, '__smoke first');
   const snapshotPrice = p0.priceMinor;
   const key = `__smoke_idem_${Date.now()}`;
   const q1 = await createQuoteRequest({

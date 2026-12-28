@@ -87,7 +87,7 @@ create or replace function activate_work_order(
 )
 returns table (
   work_order_id uuid,
-  reference text,
+  project_code text,
   opener_message_id text,
   is_new boolean
 )
@@ -98,9 +98,14 @@ as $$
 declare
   v_existing work_orders%rowtype;
   v_wo_id uuid := gen_random_uuid();
-  v_reference text;
+  v_project_code text;
   v_msg_id text := 'msg_' || encode(gen_random_bytes(12), 'hex');
-  v_seq bigint;
+  v_alphabet constant text := 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  v_rand bytea;
+  v_chars text;
+  v_attempt int := 0;
+  v_exists int;
+  i int;
 begin
   if p_customer_user_id = p_creator_user_id then
     raise exception 'self_work_order_forbidden' using errcode = 'P0001';
@@ -116,7 +121,7 @@ begin
      and client_request_id = p_client_request_id;
   if found then
     return query
-      select v_existing.id, v_existing.reference,
+      select v_existing.id, v_existing.project_code,
              (select m.id from messages m
                where m.work_order_id = v_existing.id
                  and m.kind = 'work_order_opener'
@@ -142,16 +147,31 @@ begin
     raise exception 'hire_enquiry_not_found_or_mismatched' using errcode = 'P0003';
   end if;
 
-  -- Generate reference WO-NX-######. Uses a dedicated sequence created lazily.
-  perform 1 from pg_class where relname = 'work_order_reference_seq';
-  if not found then
-    execute 'create sequence if not exists work_order_reference_seq start 100001';
-  end if;
-  select nextval('work_order_reference_seq') into v_seq;
-  v_reference := 'WO-NX-' || lpad(v_seq::text, 6, '0');
+  -- Generate project_code in the format NX-XXXX-XXXX using an ambiguity-safe
+  -- alphabet (no I/O/0/1). Retry on the vanishingly rare collision; abort
+  -- after 8 attempts so a misbehaving RNG cannot deadlock the caller.
+  loop
+    v_attempt := v_attempt + 1;
+    v_rand := gen_random_bytes(8);
+    v_chars := '';
+    for i in 0..7 loop
+      v_chars := v_chars || substr(
+        v_alphabet,
+        (get_byte(v_rand, i) % length(v_alphabet)) + 1,
+        1
+      );
+    end loop;
+    v_project_code := 'NX-' || substr(v_chars, 1, 4) || '-' || substr(v_chars, 5, 4);
+    select count(*) into v_exists
+      from work_orders where project_code = v_project_code;
+    exit when v_exists = 0;
+    if v_attempt >= 8 then
+      raise exception 'project_code_generation_exhausted' using errcode = 'P0004';
+    end if;
+  end loop;
 
   insert into work_orders (
-    id, reference, hire_enquiry_id, conversation_id,
+    id, project_code, hire_enquiry_id, conversation_id,
     customer_user_id, creator_user_id,
     scope_description_snapshot, deliverables_snapshot,
     price_minor_snapshot, currency_snapshot, milestones_snapshot,
@@ -159,7 +179,7 @@ begin
     creator_confirmed_at, customer_confirmed_at,
     status, created_at, updated_at, client_request_id
   ) values (
-    v_wo_id, v_reference, p_hire_enquiry_id, p_conversation_id,
+    v_wo_id, v_project_code, p_hire_enquiry_id, p_conversation_id,
     p_customer_user_id, p_creator_user_id,
     p_scope_description, p_deliverables,
     p_price_minor, p_currency, p_milestones,
@@ -184,13 +204,13 @@ begin
   -- Timeline: creation + both confirmations.
   perform _wo_emit_event(v_wo_id, 'work_order_created',
     p_creator_user_id, null, null, null, null, null,
-    jsonb_build_object('reference', v_reference));
+    jsonb_build_object('project_code', v_project_code));
   perform _wo_emit_event(v_wo_id, 'creator_confirmed_scope',
     p_creator_user_id, null, null, null, null, null, null);
   perform _wo_emit_event(v_wo_id, 'customer_confirmed_scope',
     p_customer_user_id, null, null, null, null, null, null);
 
-  return query select v_wo_id, v_reference, v_msg_id, true;
+  return query select v_wo_id, v_project_code, v_msg_id, true;
 end;
 $$;
 

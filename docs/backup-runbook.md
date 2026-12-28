@@ -23,9 +23,12 @@ the owner has.
 
 ```bash
 # Get the pooler connection string from:
-#   Supabase → ijvqdvsvwtwxzcqmoqit → Project Settings → Database →
+#   Supabase → yhjbhovxzjpfsdktqenb → Project Settings → Database →
 #   Connection string → URI → "Transaction" pooler (port 6543).
-export NEX_BACKUP_PGURI="postgresql://postgres.ijvqdvsvwtwxzcqmoqit:<PASSWORD>@aws-0-<region>.pooler.supabase.com:6543/postgres?sslmode=require"
+# (yhjbhovxzjpfsdktqenb is the canonical NX project per CLAUDE.md § 8.a,
+# sealed 2026-12-26. Do NOT use ijvqdvsvwtwxzcqmoqit — that is nexapp's
+# production project and is BLOCKED for NX.)
+export NEX_BACKUP_PGURI="postgresql://postgres.yhjbhovxzjpfsdktqenb:<PASSWORD>@aws-0-<region>.pooler.supabase.com:6543/postgres?sslmode=require"
 
 # Default output root: D:/nex-backups/<timestamp>/
 bash D:/nx/scripts/supabase-backup.sh

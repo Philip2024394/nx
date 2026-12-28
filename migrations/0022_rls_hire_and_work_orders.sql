@@ -236,6 +236,36 @@ create policy user_private_contact_read_self
   );
 
 -- =============================================================================
+-- project_reviews (added 0026)
+-- =============================================================================
+--
+-- Reads: either the customer who submitted the review, or the creator who
+-- was reviewed (derived via JOIN work_orders), or anyone who can read the
+-- creator's public profile (future — currently constrained to participants).
+-- Writes: blocked at RLS. The sole write path is 0027's
+-- submit_hire_project_review() RPC, which runs as security-definer with
+-- its own ownership check.
+
+alter table project_reviews enable row level security;
+alter table project_reviews force row level security;
+drop policy if exists project_reviews_read_own on project_reviews;
+create policy project_reviews_read_own
+  on project_reviews for select
+  using (
+    current_nex_user_id() is not null
+    and exists (
+      select 1 from work_orders wo
+       where wo.id = project_reviews.work_order_id
+         and (wo.customer_user_id = current_nex_user_id()
+              or wo.creator_user_id = current_nex_user_id())
+    )
+  );
+
+-- No insert/update/delete policies — participant writes go through the
+-- submit_hire_project_review() RPC. A direct insert from a session role
+-- without a policy is denied by RLS default-deny.
+
+-- =============================================================================
 -- quote_requests
 -- =============================================================================
 

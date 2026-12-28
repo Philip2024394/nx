@@ -17,6 +17,7 @@ import {
   updateLink,
 } from '@/lib/link-page/store';
 import {
+  validateButtonColor,
   validateLinkCategory,
   validateLinkStyle,
   validateLinkTitle,
@@ -85,6 +86,13 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ linkId: strin
     const r = validateLinkStyle(body.style);
     if (!r.ok) return NextResponse.json({ error: r.reason }, { status: 400 });
     patch.style = r.value;
+  }
+  if ('color' in body) {
+    // Per-link solid colour — reuses validateButtonColor (same sealed
+    // catalogue, no tier gate per owner directive 2026-12-26).
+    const r = validateButtonColor(body.color);
+    if (!r.ok) return NextResponse.json({ error: r.reason }, { status: 400 });
+    patch.color = r.value;
   }
   if ('enabled' in body) {
     if (typeof body.enabled !== 'boolean') {

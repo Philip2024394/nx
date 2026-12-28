@@ -22,10 +22,12 @@ import { getOrCreateVisitor } from '@/lib/session/session';
 import {
   acceptContactRequest,
   rejectContactRequest,
-  findOrCreateConversation,
-  addMessage,
-  updateConversationStatus,
 } from '@/lib/data/store';
+import {
+  findOrCreateConversationTransactional,
+  insertMessageTransactional,
+  updateConversationStatusTransactional,
+} from '@/lib/chat/transactional';
 import { allow } from '@/lib/ratelimit';
 import { checkSameOrigin } from '@/lib/security/same-origin';
 
@@ -71,9 +73,9 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     // Owner = recipient (me), visitor = requester — matches the direction
     // POST /api/contacts uses when it seeds the CONNECTION_REQUEST bubble.
     try {
-      const convo = await findOrCreateConversation(me.id, res.requester.id, 'Connection accepted');
-      await updateConversationStatus(convo.id, 'accepted');
-      await addMessage(
+      const convo = await findOrCreateConversationTransactional(me.id, res.requester.id, 'Connection accepted');
+      await updateConversationStatusTransactional(convo.id, me.id, 'accepted');
+      await insertMessageTransactional(
         convo.id,
         me.id,
         `[CONNECTION_STATUS]${JSON.stringify({
@@ -114,8 +116,8 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   }
 
   try {
-    const convo = await findOrCreateConversation(me.id, res.requester.id, 'Connection declined');
-    await addMessage(
+    const convo = await findOrCreateConversationTransactional(me.id, res.requester.id, 'Connection declined');
+    await insertMessageTransactional(
       convo.id,
       me.id,
       `[CONNECTION_STATUS]${JSON.stringify({

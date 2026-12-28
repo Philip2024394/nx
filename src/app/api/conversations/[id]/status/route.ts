@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { getOrCreateVisitor } from '@/lib/session/session';
-import { getConversation, updateConversationStatus } from '@/lib/data/store';
+import { getConversation } from '@/lib/data/store';
+import { updateConversationStatusTransactional } from '@/lib/chat/transactional';
 import { checkSameOrigin } from '@/lib/security/same-origin';
 import { allow } from '@/lib/ratelimit';
 
@@ -35,7 +36,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   if (!c) return bad('not_found', 404);
   if (c.ownerUserId !== visitor.id) return bad('forbidden', 403);
 
-  const updated = await updateConversationStatus(id, parsed.data.status);
+  const updated = await updateConversationStatusTransactional(id, visitor.id, parsed.data.status);
   return NextResponse.json({ conversation: updated });
 }
 

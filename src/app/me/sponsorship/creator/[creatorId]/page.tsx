@@ -111,7 +111,7 @@ export default async function CreatorSponsorshipPage(
               <dl className="mt-3 grid grid-cols-2 gap-2 text-xs">
                 <div className="rounded-lg bg-surface-mist px-2 py-1.5">
                   <dt className="text-[10px] uppercase tracking-wide text-ink-400">
-                    Sponsor's locked rate
+                    Sponsor&apos;s locked rate
                   </dt>
                   <dd
                     data-testid="sponsor-locked-rate"
@@ -133,7 +133,7 @@ export default async function CreatorSponsorshipPage(
                 </div>
               </dl>
               <p className="mt-2 text-[11px] leading-snug text-ink-700">
-                The locked rate protects the sponsor's price for the full
+                The locked rate protects the sponsor&apos;s price for the full
                 3-month term. When renewing, they would be offered the
                 current rate; you are not committing to that renewal.
               </p>

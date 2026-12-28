@@ -34,18 +34,33 @@ import {
 import {
   validateAvatarOverride,
   validateBackgroundChoice,
+  validateBookingAvailability,
+  validateButtonColor,
+  validateButtonEffect,
+  validateContactActions,
   validateDescription,
   validateDisplayName,
+  validateEcosystemBadges,
+  validateEnquiryForm,
+  validateFeaturedLinkId,
   validateFontFamily,
   validateFontScale,
+  validateGalleryPatch,
   validateIntro,
+  validateLinkLayout,
+  validateLocation,
   validateLocationLabel,
+  validateTestimonialsPatch,
 } from '@/lib/link-page/validation';
+import { isLinkLayoutAllowed } from '@/lib/link-page/layouts';
+import { isButtonEffectAllowed } from '@/lib/link-page/button-palette';
+import { isLocationAllowed } from '@/lib/link-page/location';
 import { isBackgroundLibraryEnabled } from '@/lib/link-page/backgrounds/flag';
 import { markReplaced } from '@/lib/link-page/backgrounds/uploads/lifecycle';
 import { getDefaultUploadLedger } from '@/lib/link-page/backgrounds/uploads/ledger';
 import { getThemeDefinition, isThemeAllowed } from '@/lib/link-page/themes';
 import { linkPageTierForOwner } from '@/lib/link-page/entitlement';
+import { loadLinkPageTierForOwner } from '@/lib/link-page/entitlement.server';
 import { getSession } from '@/lib/data/store';
 import { tryConsumeWriteOp } from '@/lib/session/write-bucket';
 import {
@@ -60,6 +75,8 @@ export const dynamic = 'force-dynamic';
 export async function GET() {
   await ensureLoaded();
   const { visitor: me } = await getOrCreateVisitorWithSid();
+  // Hydrate the per-owner entitlement tier before any tier-gated read.
+  await loadLinkPageTierForOwner(me.id);
   sweepExpiredLinkPageDrafts(me.displayName ?? 'Your NEX page');
   const page = getOrCreateLinkPage({
     ownerUserId: me.id,
@@ -76,6 +93,10 @@ export async function PATCH(req: Request) {
   await ensureLoaded();
   const { visitor: me, sid } = await getOrCreateVisitorWithSid();
   if (!sid) return NextResponse.json({ error: 'no_session' }, { status: 401 });
+  // Hydrate the entitlement tier so the downstream synchronous
+  // `linkPageTierForOwner` + `isLinkLayoutAllowed` + `isThemeAllowed`
+  // see the owner's real tier, not the fail-closed default.
+  await loadLinkPageTierForOwner(me.id);
   sweepExpiredLinkPageDrafts(me.displayName ?? 'Your NEX page');
 
   if (!allow(`link_page_patch:${me.id}`, 30, 60_000)) {
@@ -144,6 +165,112 @@ export async function PATCH(req: Request) {
     const r = validateFontScale(body.fontScale);
     if (!r.ok) return NextResponse.json({ error: r.reason }, { status: 400 });
     patch.fontScale = r.value;
+  }
+  if ('linkLayout' in body) {
+    const r = validateLinkLayout(body.linkLayout);
+    if (!r.ok) return NextResponse.json({ error: r.reason }, { status: 400 });
+    // Entitlement gate: a paid layout requires the matching tier. Clears
+    // (null) are always accepted so an owner can downgrade to 'stack'.
+    if (r.value !== null) {
+      const tier = linkPageTierForOwner(me.id);
+      if (!isLinkLayoutAllowed(r.value, tier)) {
+        return NextResponse.json(
+          { error: 'layout_locked', layout: r.value, tier },
+          { status: 403 },
+        );
+      }
+    }
+    patch.linkLayout = r.value;
+  }
+  if ('buttonColor' in body) {
+    const r = validateButtonColor(body.buttonColor);
+    if (!r.ok) return NextResponse.json({ error: r.reason }, { status: 400 });
+    // Colour has NO entitlement gate per owner directive 2026-12-26 —
+    // every colour is available on every tier. Only the 3D effect is
+    // gated, and it is a separate field.
+    patch.buttonColor = r.value;
+  }
+  if ('buttonEffect' in body) {
+    const r = validateButtonEffect(body.buttonEffect);
+    if (!r.ok) return NextResponse.json({ error: r.reason }, { status: 400 });
+    // Entitlement gate: 3D effects (raised / deep / glow) require
+    // Creator+. Clears (null) and 'flat' are always accepted so an
+    // owner can downgrade to flat without hitting the gate.
+    if (r.value !== null && r.value !== 'flat') {
+      const tier = linkPageTierForOwner(me.id);
+      if (!isButtonEffectAllowed(r.value, tier)) {
+        return NextResponse.json(
+          { error: 'button_effect_locked', effect: r.value, tier },
+          { status: 403 },
+        );
+      }
+    }
+    patch.buttonEffect = r.value;
+  }
+  if ('primaryLocation' in body) {
+    const r = validateLocation(body.primaryLocation);
+    if (!r.ok) return NextResponse.json({ error: r.reason }, { status: 400 });
+    // Entitlement gate: a saved Location requires Business+ tier. Clears
+    // (null) are always accepted so an owner downgrading can remove the
+    // location without hitting the gate.
+    if (r.value !== null) {
+      const tier = linkPageTierForOwner(me.id);
+      if (!isLocationAllowed(tier)) {
+        return NextResponse.json(
+          { error: 'location_locked', tier },
+          { status: 403 },
+        );
+      }
+    }
+    patch.primaryLocation = r.value;
+  }
+  if ('featuredLinkId' in body) {
+    const r = validateFeaturedLinkId(body.featuredLinkId);
+    if (!r.ok) return NextResponse.json({ error: r.reason }, { status: 400 });
+    // Ownership check: when setting a non-null id, verify it belongs to
+    // THIS owner's own links. A hostile caller could otherwise point
+    // their featured slot at a stranger's link id — the public renderer
+    // only renders ids from the same page's `links` array so this is
+    // defence in depth, not a security-critical gate, but it ensures the
+    // 400 error is explicit instead of silently storing a bad reference.
+    if (r.value !== null) {
+      const current = getLinkPageByOwner(me.id);
+      const owned = current?.links.some((l) => l.id === r.value) ?? false;
+      if (!owned) {
+        return NextResponse.json({ error: 'featured_link_id_not_found' }, { status: 400 });
+      }
+    }
+    patch.featuredLinkId = r.value;
+  }
+  if ('contactActions' in body) {
+    const r = validateContactActions(body.contactActions);
+    if (!r.ok) return NextResponse.json({ error: r.reason }, { status: 400 });
+    patch.contactActions = r.value;
+  }
+  if ('bookingAvailability' in body) {
+    const r = validateBookingAvailability(body.bookingAvailability);
+    if (!r.ok) return NextResponse.json({ error: r.reason }, { status: 400 });
+    patch.bookingAvailability = r.value;
+  }
+  if ('testimonials' in body) {
+    const r = validateTestimonialsPatch(body.testimonials);
+    if (!r.ok) return NextResponse.json({ error: r.reason }, { status: 400 });
+    patch.testimonials = r.value;
+  }
+  if ('gallery' in body) {
+    const r = validateGalleryPatch(body.gallery);
+    if (!r.ok) return NextResponse.json({ error: r.reason }, { status: 400 });
+    patch.gallery = r.value;
+  }
+  if ('enquiryForm' in body) {
+    const r = validateEnquiryForm(body.enquiryForm);
+    if (!r.ok) return NextResponse.json({ error: r.reason }, { status: 400 });
+    patch.enquiryForm = r.value;
+  }
+  if ('ecosystemBadges' in body) {
+    const r = validateEcosystemBadges(body.ecosystemBadges);
+    if (!r.ok) return NextResponse.json({ error: r.reason }, { status: 400 });
+    patch.ecosystemBadges = r.value;
   }
   if ('themeId' in body) {
     if (typeof body.themeId !== 'string') {

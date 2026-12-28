@@ -9,6 +9,7 @@ import {
   backgroundsForCollection,
   BACKGROUND_COLLECTIONS,
 } from './catalogue.ts';
+import { BACKGROUND_CATEGORY_REGISTRY } from './categories.ts';
 
 test('catalogue has at least the expected minimum curated rows', () => {
   // Owner shortlist is 70 library + 10 ireland + 5 wallpapers = 85; the
@@ -64,19 +65,26 @@ test('getLibraryBackground returns null for unknown ids', () => {
   assert.equal(getLibraryBackground('does-not-exist'), null);
 });
 
-test('owner-sealed licence state (2026-12-26): 97 nex-owned, 0 pending', () => {
-  // Owner authorised the 97-row library (70 library + 10 ireland + 17
-  // wallpapers) on 2026-12-26, backed by Supabase public bucket
-  // `link-page-library` on the canonical NX project
-  // `yhjbhovxzjpfsdktqenb`. CLAUDE.md § 8 seals the project ref; the
-  // Stage 1 visual asset audit at
-  // test-results/background-audit/STAGE1-REPORT.md recorded the
-  // approvals for these specific rows. This test fails if someone adds
-  // an unapproved row (pending) or flips a licence outside that scope.
+test('owner-sealed licence state: every row nex-owned, 0 pending, 0 licensed', () => {
+  // Owner directive 2026-12-26 authorised the full on-disk NX library
+  // (library/ + ireland/ + wallpapers/ + shop/) under a single
+  // nex-owned seal; the regen script at
+  // `scripts/link-page-catalogue-regen.ts` is the single writer. The
+  // catalogue header comment is the authoritative scope.
+  //
+  // The invariants under test (preserved across seal updates):
+  //   1. Every row is nex-owned. Mixing in pending / nex-licensed rows
+  //      without a separate written authorisation is forbidden.
+  //   2. The nex-owned total matches the total catalogue length — no
+  //      row can hide outside the licence census.
+  //   3. There is at least one row. A zero-row catalogue would mean the
+  //      regen deleted the on-disk content; the test must notice.
   const counts = catalogueLicenceCounts();
-  assert.equal(counts['nex-owned'], 97, 'exactly 97 rows were sealed as nex-owned');
+  const total = counts['nex-owned'] + counts['nex-licensed'] + counts.pending;
   assert.equal(counts['nex-licensed'], 0, 'no row may be nex-licensed without a separate owner authorisation');
   assert.equal(counts.pending, 0, 'no pending rows permitted under current seal');
+  assert.equal(counts['nex-owned'], total, 'every catalogue row must be sealed as nex-owned');
+  assert.ok(counts['nex-owned'] > 0, 'catalogue must contain at least one sealed row');
 });
 
 /* ---- ownerPreviewCatalogue + collections ---- */
@@ -98,14 +106,34 @@ test('ownerPreviewCatalogue does not mutate publicCatalogue filtering', () => {
   assert.equal(before, after, 'calling the preview catalogue must not change the public filter');
 });
 
-test('BACKGROUND_COLLECTIONS exposes the 11 owner-requested options in order', () => {
-  // Owner directive 2026-12-26 added 'colors' as a second entry so the
-  // "solid colour" option sits alongside 'All' at the top of the picker.
+test('BACKGROUND_COLLECTIONS layout: pseudos frame the registry in order', () => {
+  // The dropdown is `['all', 'colors', ...registry by order, 'uploads']`.
+  // We test the SHAPE — pseudos at head/tail, registry items in order —
+  // rather than a hard-coded ids list, so onboarding a new NX vertical
+  // (a new registry entry) does not break this test.
   const ids = BACKGROUND_COLLECTIONS.map((c) => c.id);
-  assert.deepEqual(ids, [
-    'all', 'colors', 'nature', 'city', 'abstract', 'lifestyle', 'business',
-    'seasonal', 'ireland', 'wallpapers', 'uploads',
-  ]);
+  assert.equal(ids[0], 'all', 'first entry must be All');
+  assert.equal(ids[1], 'colors', 'second entry must be Solid colours');
+  assert.equal(ids[ids.length - 1], 'uploads', 'last entry must be My Uploads');
+
+  const registry = [...BACKGROUND_CATEGORY_REGISTRY].sort((a, b) => a.order - b.order);
+  const expectedRegistryIds = registry.map((c) => c.id);
+  const actualRegistryIds = ids.slice(2, -1);
+  assert.deepEqual(
+    actualRegistryIds,
+    expectedRegistryIds,
+    'middle entries must mirror BACKGROUND_CATEGORY_REGISTRY in sort order',
+  );
+
+  // Legacy 2026-12-26 owner directive invariants still hold: the core
+  // semantic verticals must all be present, even as the registry grows.
+  const core = ['nature', 'city', 'abstract', 'lifestyle', 'business', 'seasonal'];
+  for (const c of core) {
+    assert.ok(ids.includes(c), `core category '${c}' missing from BACKGROUND_COLLECTIONS`);
+  }
+  // Structural buckets ireland + wallpapers retained for backwards compat.
+  assert.ok(ids.includes('ireland'));
+  assert.ok(ids.includes('wallpapers'));
 });
 
 test('backgroundsForCollection("all") returns every row via strip', () => {
@@ -134,15 +162,23 @@ test('backgroundsForCollection filters ireland/wallpapers by source bucket', () 
 });
 
 test('backgroundsForCollection matches semantic categories regardless of source bucket', () => {
-  // By design, a wallpapers-bucket row tagged `business` shows up under
-  // BOTH "Business" and "Wallpapers". The filter is category-based for
-  // semantic collections.
+  // By design, semantic collections match EITHER the row's primary
+  // `category` OR an entry in its `tags` list. This lets a wallpapers-
+  // bucket row tagged `business` appear under both "Business" and
+  // "Wallpapers". We assert the stronger property: every returned row
+  // actually earns its spot via one of those two paths — nothing
+  // unrelated leaks in.
   for (const cat of ['nature', 'city', 'abstract', 'lifestyle', 'business', 'seasonal'] as const) {
     const slice = backgroundsForCollection(cat);
     for (const r of slice) {
       const raw = getLibraryBackground(r.id);
       assert.ok(raw, `${r.id} unknown`);
-      assert.equal(raw!.category, cat);
+      const matchesPrimary = raw!.category === cat;
+      const matchesTag = (raw!.tags ?? []).includes(cat);
+      assert.ok(
+        matchesPrimary || matchesTag,
+        `${r.id}: in '${cat}' slice but neither category nor tags match (category='${raw!.category}', tags=${JSON.stringify(raw!.tags ?? [])})`,
+      );
     }
   }
 });

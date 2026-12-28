@@ -154,6 +154,70 @@ export interface NexUser {
   acceptedPrivacyVersion?: string;
   acceptedAt?: string;
   acceptedFromVisitorId?: string;
+  /**
+   * sha256(lowercase-trimmed-email) — bound to the user row on first
+   * successful OTP verify (Stage G P1, 2026-12-26). Matches migration
+   * 0018 `users.email_hash`. Enforces one-email-per-account via a
+   * unique index once the migration is applied. Optional today because
+   * (a) migration 0018 is not applied, (b) legacy claimed rows were
+   * written before this field existed.
+   */
+  emailHash?: string | null;
+  /**
+   * ISO timestamp of the first successful OTP proof of this email
+   * (Stage G P1, 2026-12-26). Matches migration 0018
+   * `users.email_verified_at`. Gate for operations that require
+   * out-of-band proof of account ownership. Never cleared by ordinary
+   * displayName / slug edits.
+   */
+  emailVerifiedAt?: string | null;
+  /**
+   * Monotonic session-invalidation counter (Stage F P1.5, 2026-12-26).
+   *
+   * Bumped by identity-critical mutations (claim, account recovery, and
+   * future sensitive actions such as display-name change or email
+   * rebind). Each Session row records the version at mint time; a
+   * middleware-side `getOrCreateVisitor()` check rejects any session
+   * whose stamped version is lower than the user's current one.
+   *
+   * Legacy rows (claimed before this field existed) treat `undefined`
+   * as `0`; existing sessions whose row also lacks a stamp are allowed
+   * through unchanged so we do not mass-log-out the existing claimed
+   * user base when the field first ships.
+   */
+  sessionVersion?: number;
+  /**
+   * HQ-managed operational accounts (owner-sealed 2026-12-28).
+   *
+   * When `managedByHq === true`, this NexUser row is a NEX HQ operational
+   * demo / seeded account — not a claimed-by-end-user account. HQ staff
+   * with the appropriate permission may edit profile fields, upload
+   * avatars, author Shop products, publish Live posts, and reply to
+   * conversations AS this user via the HQ Accounts surface
+   * (src/app/hq/accounts/*).
+   *
+   * All four fields are optional on the TypeScript type so legacy records
+   * remain valid. The persistence shape is extended in migration
+   * 0040_hq_managed_accounts.sql (REVIEW ONLY — not applied).
+   *
+   *   managedByHq        true when this row is an HQ operational account.
+   *   accountOwner       'hq' for HQ-managed; 'user' for regular claimed
+   *                      accounts. Treated as 'user' when absent.
+   *   hqManagedAt        ISO timestamp of the first HQ marking.
+   *   hqLastActorNexId   NexUser.id of the last HQ staff member to mutate
+   *                      this row through an HQ Accounts action.
+   *   hqSuspendedAt      ISO timestamp when HQ suspended operational use.
+   *                      Suspended HQ accounts refuse all outbound actions
+   *                      (reply-as, publish-as) until restored.
+   *   hqSuspensionReason Short human-readable reason recorded at suspend
+   *                      time. Cleared when restored.
+   */
+  managedByHq?: boolean;
+  accountOwner?: 'hq' | 'user';
+  hqManagedAt?: string;
+  hqLastActorNexId?: string;
+  hqSuspendedAt?: string;
+  hqSuspensionReason?: string;
 }
 
 /**
@@ -605,6 +669,18 @@ export interface Session {
    * lazily when `date` rolls over. Absent on legacy rows.
    */
   writeOpsBucket?: { date: string; count: number };
+  /**
+   * Session-version stamp at mint time (Stage F P1.5, 2026-12-26).
+   *
+   * The reader (`getOrCreateVisitor()`) compares this to the user's
+   * current `NexUser.sessionVersion`. If the user's version is higher,
+   * the session has been invalidated by a sensitive mutation (claim,
+   * recovery, future rebind) and the request MUST be treated as if
+   * the cookie had expired. Absent on legacy rows minted before this
+   * field existed — treated as `0` for the compare, same default as
+   * a legacy user with no stamped version.
+   */
+  sessionVersion?: number;
 }
 
 // ---------------------------------------------------------------------------

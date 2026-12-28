@@ -18,6 +18,7 @@
  * enters the viewport; pauses when it leaves. Each post snaps to full
  * viewport so only one plays at a time.
  */
+import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import type { DemoCreatorService } from '@/lib/demo/creator-services';
 import { CreatorFooterCard } from './CreatorFooterCard';
@@ -28,11 +29,42 @@ interface Props {
   service: DemoCreatorService;
 }
 
+const TRUST_RAIL_AUTO_COLLAPSE_MS = 10_000;
+
 export function DemoFeedPost({ service }: Props) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const sectionRef = useRef<HTMLElement | null>(null);
   const [trustView, setTrustView] = useState<TrustView | null>(null);
   const [footerExpanded, setFooterExpanded] = useState(false);
+  const [trustRailOpen, setTrustRailOpen] = useState(false);
+  const trustRailTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  function clearTrustRailTimer() {
+    if (trustRailTimerRef.current !== null) {
+      clearTimeout(trustRailTimerRef.current);
+      trustRailTimerRef.current = null;
+    }
+  }
+
+  function toggleTrustRail() {
+    setTrustRailOpen((v) => {
+      const next = !v;
+      clearTrustRailTimer();
+      if (next) {
+        trustRailTimerRef.current = setTimeout(
+          () => setTrustRailOpen(false),
+          TRUST_RAIL_AUTO_COLLAPSE_MS,
+        );
+      }
+      return next;
+    });
+  }
+
+  function handleTrustSelect(view: TrustView) {
+    clearTrustRailTimer();
+    setTrustRailOpen(false);
+    setTrustView(view);
+  }
 
   useEffect(() => {
     const el = sectionRef.current;
@@ -53,6 +85,9 @@ export function DemoFeedPost({ service }: Props) {
     io.observe(el);
     return () => io.disconnect();
   }, []);
+
+  // Clean up the auto-collapse timer on unmount.
+  useEffect(() => clearTrustRailTimer, []);
 
   const { creator, feedPost, product } = service;
 
@@ -77,11 +112,12 @@ export function DemoFeedPost({ service }: Props) {
         aria-label={feedPost.caption}
       />
 
-      {/* TOP OVERLAY — identity, earpiece-safe. `pr-16` leaves room for
-          the right-side trust rail so identity text never crosses it. */}
+      {/* TOP OVERLAY — header: identity on the left, Back on the right
+          (owner directive 2026-12-26 pm). Earpiece-safe via the
+          safe-area top padding. */}
       <div
         data-testid="creator-identity-overlay"
-        className="absolute inset-x-0 top-0 z-10 flex items-start gap-3 bg-gradient-to-b from-black/60 via-black/30 to-transparent px-4 pb-6 pr-16"
+        className="absolute inset-x-0 top-0 z-10 flex items-start gap-3 bg-gradient-to-b from-black/60 via-black/30 to-transparent px-4 pb-6"
         style={{
           paddingTop: 'max(0.75rem, env(safe-area-inset-top))',
         }}
@@ -121,28 +157,67 @@ export function DemoFeedPost({ service }: Props) {
             </span>
           </div>
         </div>
+
+        {/* Back button — right side of the header, orange so it reads
+            as the primary nav escape on dark video. */}
+        <Link
+          href="/"
+          aria-label="Back"
+          data-testid="creator-header-back"
+          className="flex h-10 w-10 flex-none items-center justify-center rounded-full bg-brand-500 text-white shadow-[0_2px_8px_rgba(255,114,0,0.45)] transition hover:bg-brand-600"
+        >
+          <svg viewBox="0 0 24 24" className="h-5 w-5 fill-current" aria-hidden>
+            <path d="M15.4 7.4L14 6l-6 6 6 6 1.4-1.4L10.8 12z" />
+          </svg>
+        </Link>
       </div>
 
-      {/* RIGHT-SIDE TRUST RAIL — Back + Performance/Reviews/Delivery/
-          Trust/Projects/About buttons. Each opens a popup over the
-          feed without navigating away. Hidden while the footer's
-          "More from this creator" panel is expanded so the rail
-          doesn't fight the expanded gig list for the same screen. */}
-      {!footerExpanded && <CreatorTrustRail onOpen={(v) => setTrustView(v)} />}
+      {/* RIGHT-SIDE TRUST RAIL — 6-button drawer (Performance / Reviews
+          / Delivery / Trust / Projects / About). Only mounted when the
+          3-dots trigger has opened it AND the footer "More from this
+          creator" panel is closed, so the rail doesn't fight the
+          expanded gig list for the same screen. Auto-collapse timer
+          lives on the parent (see `toggleTrustRail`). */}
+      {!footerExpanded && trustRailOpen && (
+        <CreatorTrustRail onSelect={handleTrustSelect} />
+      )}
 
-      {/* Mid-overlay — social counters, sitting over the gig
-          description text in the bottom overlay stack. */}
-      <div className="pointer-events-none absolute bottom-[210px] left-3 z-20 flex items-center gap-2 text-[11px] font-medium text-white">
-        <span className="rounded-full bg-black/55 px-2 py-0.5 backdrop-blur-sm">
-          ♥ {feedPost.likeCount.toLocaleString('en-US')}
-        </span>
-        <span className="rounded-full bg-black/55 px-2 py-0.5 backdrop-blur-sm">
-          💬 {feedPost.commentCount.toLocaleString('en-US')}
-        </span>
-        <span className="rounded-full bg-black/55 px-2 py-0.5 backdrop-blur-sm">
-          👁 {feedPost.viewCount.toLocaleString('en-US')}
-        </span>
-      </div>
+      {/* 3-DOTS TRUST-RAIL TRIGGER — owner directive 2026-12-26 pm:
+          moved from the header to the LOWER RIGHT edge of the post,
+          sitting just above the description overlay. Dances while
+          collapsed to draw attention; tapping opens the 6-button
+          drawer above it. Hidden when the footer "More from this
+          creator" panel is expanded so the rail doesn't fight the
+          gig list. */}
+      {!footerExpanded && (
+        <button
+          type="button"
+          onClick={toggleTrustRail}
+          aria-expanded={trustRailOpen}
+          aria-label={
+            trustRailOpen ? 'Hide trust options' : 'Show trust options'
+          }
+          data-testid="creator-trust-rail-toggle"
+          className="absolute right-3 bottom-[199px] z-20 flex h-11 w-11 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-sm transition hover:bg-black/75"
+        >
+          <span className="flex items-end gap-1" aria-hidden>
+            {[0, 150, 300].map((delay) => (
+              <span
+                key={delay}
+                className={`block h-1.5 w-1.5 rounded-full bg-white ${
+                  trustRailOpen ? '' : 'dot-dance'
+                }`}
+                style={{ animationDelay: `${delay}ms` }}
+              />
+            ))}
+          </span>
+        </button>
+      )}
+
+      {/* Mid-overlay social counter pills removed per owner directive
+          2026-12-26 pm — the same likes · chat · seen info now lives
+          as plain text at the bottom of the footer card, so the
+          floating badges over the description text were redundant. */}
 
       {/* BOTTOM STACK — description overlay + tinted-black gig
           container, pinned to the bottom of the post. */}
@@ -152,11 +227,35 @@ export function DemoFeedPost({ service }: Props) {
       >
         {/* Description overlay sits immediately above the tinted
             container, so both read as one visual stack on top of the
-            video. */}
+            video. The pull-up chevron sits above the description text
+            (owner directive 2026-12-26 pm) — it was moved out of the
+            footer card so the arrow reads as a direct affordance over
+            the service description. */}
         <div
           data-testid="creator-description-overlay"
           className="bg-gradient-to-t from-black/70 via-black/35 to-transparent px-4 pb-3 pt-10"
         >
+          <button
+            type="button"
+            onClick={() => setFooterExpanded((v) => !v)}
+            aria-expanded={footerExpanded}
+            aria-controls={`creator-more-${service.product.id}`}
+            aria-label={
+              footerExpanded ? 'Hide more from this creator' : 'More from this creator'
+            }
+            data-testid="creator-footer-expand"
+            className="mx-auto mb-2 flex h-8 w-8 items-center justify-center rounded-full bg-brand-500 text-white shadow-[0_2px_8px_rgba(255,114,0,0.45)] transition hover:bg-brand-600"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              className={`h-4 w-4 fill-current transition-transform ${
+                footerExpanded ? 'rotate-180' : ''
+              }`}
+              aria-hidden
+            >
+              <path d="M12 8l-6 6 1.4 1.4L12 10.8l4.6 4.6L18 14z" />
+            </svg>
+          </button>
           <p className="line-clamp-2 text-sm font-medium leading-snug text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.65)]">
             {product.description}
           </p>
@@ -167,7 +266,20 @@ export function DemoFeedPost({ service }: Props) {
         <div className="px-3 pb-3">
           <CreatorFooterCard
             service={service}
-            onExpandedChange={setFooterExpanded}
+            expanded={footerExpanded}
+            onSelectOtherGig={() => {
+              // The `otherGigs` entries are illustrative strings, not
+              // real feed items — each demo creator has exactly one
+              // feed post. Honest demo behaviour: close the "More from
+              // this creator" panel and smoothly bring this creator's
+              // post back into the viewport. In production this would
+              // navigate to the selected feed post.
+              setFooterExpanded(false);
+              sectionRef.current?.scrollIntoView({
+                block: 'start',
+                behavior: 'smooth',
+              });
+            }}
           />
         </div>
       </div>

@@ -46,13 +46,55 @@ import {
 interface Props {
   service: DemoCreatorService;
   initialPackageId: string;
+  /**
+   * Which world the form is running in.
+   *
+   *   • `demo` (default) — sessionStorage + IndexedDB handoff, no fetch,
+   *     no Supabase. Used from `/demo/hire/*` to let people try the
+   *     intake without an account.
+   *
+   *   • `real` — POST `/api/hire/enquiries`. On success, navigate to
+   *     `/my-hires/{enquiryId}` where both parties see the server-
+   *     authoritative immutable scope. On failure the form NEVER
+   *     silently falls back to sessionStorage — it renders the server
+   *     error so the customer knows the enquiry did not reach the
+   *     creator.
+   *
+   * `realCreatorUserId` / `realProductId` / `realVariantId` are only
+   * consulted in `real` mode. In demo mode they are ignored and the
+   * ids from the DemoCreatorService are used for the stub payload.
+   */
+  mode?: 'demo' | 'real';
+  realCreatorUserId?: string;
+  realProductId?: string;
+  realVariantId?: string | null;
 }
 
 type BudgetKind = BudgetIntent['kind'];
 
-export function HireHandoffClient({ service, initialPackageId }: Props) {
+interface MilestoneDraft {
+  localId: string;
+  label: string;
+  dueAt: string; // yyyy-mm-dd
+  note: string;
+}
+
+interface SubmitError {
+  code: string;
+  message: string;
+}
+
+export function HireHandoffClient({
+  service,
+  initialPackageId,
+  mode = 'demo',
+  realCreatorUserId,
+  realProductId,
+  realVariantId,
+}: Props) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
+  const [submitError, setSubmitError] = useState<SubmitError | null>(null);
 
   const { creator, packages, product } = service;
   const currency = product.currency;
@@ -106,6 +148,34 @@ export function HireHandoffClient({ service, initialPackageId }: Props) {
   const [budgetFixed, setBudgetFixed] = useState(''); // e.g. "250"
   const [budgetMin, setBudgetMin] = useState('');
   const [budgetMax, setBudgetMax] = useState('');
+
+  // Milestones — optional list. Owner-sealed rule: this is a customer
+  // intent, not a billed schedule. NX does NOT process payments against
+  // milestones. The server stores the array as jsonb; the shape is
+  // mirrored in POST /api/hire/enquiries' zod schema.
+  const [milestones, setMilestones] = useState<MilestoneDraft[]>([]);
+
+  function addMilestone() {
+    setMilestones((list) => [
+      ...list,
+      {
+        localId: `m_${Math.random().toString(36).slice(2, 10)}`,
+        label: '',
+        dueAt: '',
+        note: '',
+      },
+    ]);
+  }
+
+  function updateMilestone(localId: string, patch: Partial<MilestoneDraft>) {
+    setMilestones((list) =>
+      list.map((m) => (m.localId === localId ? { ...m, ...patch } : m)),
+    );
+  }
+
+  function removeMilestone(localId: string) {
+    setMilestones((list) => list.filter((m) => m.localId !== localId));
+  }
 
   // ─── Attachments (shared across routes) ──────────────────────────────
   const [attachments, setAttachments] = useState<AttachmentRef[]>([]);
@@ -213,8 +283,184 @@ export function HireHandoffClient({ service, initialPackageId }: Props) {
     return { kind: 'range', minMinor: Math.min(lo, hi), maxMinor: Math.max(lo, hi), currency };
   }
 
+  /**
+   * Build the server scope object from the current form state. Shared
+   * by the real-mode POST path and the demo-mode preview so the two
+   * stay structurally identical. Returns null if the form state cannot
+   * be mapped (missing required real-mode fields).
+   */
+  function buildServerScope():
+    | null
+    | {
+        description: string;
+        deliverables: Array<{ label: string; note: string | null }> | null;
+        priceMinor: number;
+        currency: string;
+        deadlineAtISO: string;
+        milestones: Array<{
+          label: string;
+          dueAtISO: string | null;
+          note: string | null;
+        }> | null;
+      } {
+    // Deliverables: we capture a textarea in the form (one per line).
+    // Each non-empty line becomes a deliverable row with no separate note.
+    const deliverableLines =
+      route === 'custom'
+        ? deliverables
+            .split('\n')
+            .map((l) => l.trim())
+            .filter((l) => l.length > 0)
+        : [];
+    const deliverableRows =
+      deliverableLines.length === 0
+        ? null
+        : deliverableLines.map((l) => ({ label: l, note: null }));
+
+    // Price: we only have a committed minor amount when the customer
+    // picks "fixed". "Range" / "open" cannot be sent to the server —
+    // the server scope.priceMinor is non-negative integer. For the
+    // advertised route we use the selected package's price.
+    let priceMinor: number | null = null;
+    if (route === 'advertised') {
+      priceMinor = selectedPkg.priceMinor;
+    } else if (budgetKind === 'fixed') {
+      priceMinor = parseMoneyToMinor(budgetFixed);
+    }
+    if (priceMinor == null) return null;
+
+    // Deadline: the form collects yyyy-mm-dd; the server expects a full
+    // ISO datetime. Normalise to end-of-day UTC so the deadline is
+    // "any time on that date".
+    let deadlineAtISO: string;
+    if (route === 'advertised') {
+      // No explicit deadline input on the advertised path — derive a
+      // placeholder 14 days out. Owner may choose to require an
+      // explicit input here; for now this keeps the field non-empty
+      // so the server-side validator does not reject on `deadline_must_be_future`.
+      const t = new Date();
+      t.setUTCDate(t.getUTCDate() + 14);
+      deadlineAtISO = t.toISOString();
+    } else {
+      if (!deadline) return null;
+      // Append end-of-day so "today" is still in the future when sent.
+      const parsed = new Date(`${deadline}T23:59:59.000Z`);
+      if (!Number.isFinite(parsed.getTime())) return null;
+      deadlineAtISO = parsed.toISOString();
+    }
+
+    const milestoneRows =
+      milestones
+        .map((m) => ({
+          label: m.label.trim(),
+          dueAtISO: m.dueAt
+            ? new Date(`${m.dueAt}T23:59:59.000Z`).toISOString()
+            : null,
+          note: m.note.trim() || null,
+        }))
+        .filter((m) => m.label.length > 0);
+
+    return {
+      description:
+        route === 'advertised'
+          ? advertisedNotes.trim()
+          : description.trim(),
+      deliverables: deliverableRows,
+      priceMinor,
+      currency,
+      deadlineAtISO,
+      milestones: milestoneRows.length === 0 ? null : milestoneRows,
+    };
+  }
+
+  async function submitReal(): Promise<void> {
+    setSubmitError(null);
+
+    const creatorUserId = realCreatorUserId ?? '';
+    const productId = realProductId ?? '';
+    if (!creatorUserId || !productId) {
+      setSubmitError({
+        code: 'missing_real_ids',
+        message:
+          'Internal error: the real-mode intake is missing creator/product ids. The enquiry was not sent.',
+      });
+      return;
+    }
+
+    const scope = buildServerScope();
+    if (!scope) {
+      setSubmitError({
+        code: 'invalid_scope',
+        message:
+          'A required scope field is missing. Check that the price is a fixed amount and the deadline is set.',
+      });
+      return;
+    }
+
+    const firstMessageBody =
+      route === 'advertised' ? advertisedNotes.trim() : description.trim();
+    const clientRequestId = `cli_${Math.random()
+      .toString(36)
+      .slice(2, 10)}${Date.now().toString(36)}`;
+
+    try {
+      const res = await fetch('/api/hire/enquiries', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          creatorUserId,
+          productId,
+          variantId: realVariantId ?? null,
+          clientRequestId,
+          firstMessageBody,
+          scope,
+        }),
+      });
+      const body = (await res.json().catch(() => null)) as
+        | {
+            error?: string;
+            message?: string;
+            enquiryId?: string;
+            conversationId?: string;
+          }
+        | null;
+
+      // Owner-sealed rule: NEVER claim success on a non-ok status. Show
+      // the server's code verbatim so the customer can see exactly what
+      // was rejected (e.g. `account_not_claimed`, `self_party_forbidden`,
+      // `deadline_must_be_future`). NEVER fall back to sessionStorage.
+      if (!res.ok || !body || !body.enquiryId) {
+        setSubmitError({
+          code: body?.error ?? 'network_error',
+          message:
+            body?.message ??
+            `Could not send the enquiry (status ${res.status}). Nothing has been saved — please try again.`,
+        });
+        return;
+      }
+
+      const target = `/my-hires/${body.enquiryId}`;
+      startTransition(() => {
+        router.push(target);
+      });
+    } catch (err) {
+      setSubmitError({
+        code: 'network_error',
+        message:
+          err instanceof Error
+            ? `Could not send the enquiry: ${err.message}`
+            : 'Could not send the enquiry: network error.',
+      });
+    }
+  }
+
   async function handleSubmit() {
     if (!canSubmit || pending) return;
+
+    if (mode === 'real') {
+      await submitReal();
+      return;
+    }
 
     const conversationId = `demo_conv_${Math.random().toString(36).slice(2, 10)}`;
 
@@ -553,6 +799,72 @@ export function HireHandoffClient({ service, initialPackageId }: Props) {
               />
             </Field>
 
+            <Field
+              label="Milestones"
+              hint="Optional. Break the project into checkpoints. NEX does NOT process payments against milestones — this is an intent only."
+            >
+              <div className="space-y-2" data-testid="milestones-panel">
+                {milestones.map((m) => (
+                  <div
+                    key={m.localId}
+                    className="rounded-xl border border-ink-100 p-3"
+                    data-testid={`milestone-${m.localId}`}
+                  >
+                    <input
+                      type="text"
+                      value={m.label}
+                      onChange={(e) =>
+                        updateMilestone(m.localId, { label: e.target.value })
+                      }
+                      placeholder="Milestone label (e.g. First draft)"
+                      maxLength={200}
+                      className="w-full rounded-lg border border-ink-100 px-3 py-2 text-sm outline-none focus:border-brand-500"
+                      data-testid={`milestone-label-${m.localId}`}
+                    />
+                    <div className="mt-2 flex items-center gap-2">
+                      <input
+                        type="date"
+                        value={m.dueAt}
+                        onChange={(e) =>
+                          updateMilestone(m.localId, { dueAt: e.target.value })
+                        }
+                        className="flex-1 rounded-lg border border-ink-100 px-3 py-2 text-sm outline-none focus:border-brand-500"
+                        data-testid={`milestone-due-${m.localId}`}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => removeMilestone(m.localId)}
+                        aria-label="Remove milestone"
+                        className="rounded-lg px-2 py-1 text-xs text-ink-500 hover:bg-ink-100 hover:text-ink-900"
+                        data-testid={`milestone-remove-${m.localId}`}
+                      >
+                        Remove
+                      </button>
+                    </div>
+                    <textarea
+                      value={m.note}
+                      onChange={(e) =>
+                        updateMilestone(m.localId, { note: e.target.value })
+                      }
+                      rows={2}
+                      maxLength={1000}
+                      placeholder="Note (optional)"
+                      className="mt-2 w-full resize-y rounded-lg border border-ink-100 px-3 py-2 text-sm outline-none focus:border-brand-500"
+                      data-testid={`milestone-note-${m.localId}`}
+                    />
+                  </div>
+                ))}
+                <button
+                  type="button"
+                  onClick={addMilestone}
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-ink-200 px-4 py-2 text-xs font-semibold text-ink-700 hover:border-brand-500 hover:text-brand-600"
+                  data-testid="milestone-add"
+                >
+                  + Add milestone
+                </button>
+              </div>
+            </Field>
+
             <Field label="Additional instructions" hint="Anything else the creator should know.">
               <textarea
                 value={customNotes}
@@ -664,6 +976,23 @@ export function HireHandoffClient({ service, initialPackageId }: Props) {
         </div>
       </section>
 
+      {/* Submit error — real-mode only. Surfaced BEFORE the CTA so the
+          customer cannot miss it and never gets a false sense of success. */}
+      {submitError && (
+        <section
+          role="alert"
+          data-testid="submit-error"
+          className="overflow-hidden rounded-2xl border border-red-200 bg-red-50"
+        >
+          <div className="px-4 py-3">
+            <div className="font-mono text-xs text-red-800">
+              {submitError.code}
+            </div>
+            <p className="mt-1 text-sm text-red-900">{submitError.message}</p>
+          </div>
+        </section>
+      )}
+
       {/* Continue CTA + honest demo footer */}
       <section className="overflow-hidden rounded-2xl border border-ink-100 bg-white">
         <div className="px-4 py-4">
@@ -674,7 +1003,13 @@ export function HireHandoffClient({ service, initialPackageId }: Props) {
             data-testid="send-to-chat"
             className="flex w-full items-center justify-center gap-2 rounded-xl bg-brand-500 px-4 py-3 text-sm font-semibold text-white shadow-[0_4px_12px_rgba(255,114,0,0.35)] transition hover:bg-brand-600 disabled:opacity-60"
           >
-            {pending ? 'Opening Chat…' : 'Continue to NEX Chat'}
+            {pending
+              ? mode === 'real'
+                ? 'Sending to creator…'
+                : 'Opening Chat…'
+              : mode === 'real'
+              ? 'Send enquiry to creator'
+              : 'Continue to NEX Chat'}
             <span aria-hidden className="text-base leading-none">→</span>
           </button>
 

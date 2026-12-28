@@ -18,11 +18,31 @@ import { getSessionSecret } from '@/lib/session/secret';
  */
 
 const COOKIE = 'nex_sid';
-const COOKIE_MAX_AGE = 60 * 60 * 24 * 365;
+// Stage F P1.1 (2026-12-26): reduced from 365d → 14d. The old year-long
+// lifetime meant a stolen cookie was usable for a year even with no
+// out-of-band verification. 14d keeps unauthenticated-guest UX smooth
+// (same-browser return within a fortnight stays warm) while shrinking
+// the exposure window by ~26×. Existing guest sessions keep working —
+// their store rows remain; only the Set-Cookie age tightens on the next
+// response, which is the standard renew-on-touch pattern.
+const COOKIE_MAX_AGE = 60 * 60 * 24 * 14;
 
 /** Edge-safe module-scoped mint-SID limiter. */
 const MINT_WINDOW_MS = 10 * 60 * 1000;
-const MINT_CAP = 30;
+// Dev-only override so Playwright e2e suites that mint many ephemeral
+// claimed sessions in one run don't hit the production-grade 30-per-10-
+// min ceiling. Set NEX_MINT_CAP_DEV=500 in the e2e dev server env.
+// In production the override is never honoured.
+const MINT_CAP = (() => {
+  if (process.env.NODE_ENV !== 'production') {
+    const raw = process.env.NEX_MINT_CAP_DEV;
+    if (raw) {
+      const n = Number(raw);
+      if (Number.isFinite(n) && n >= 30 && n <= 10_000) return n;
+    }
+  }
+  return 30;
+})();
 const mintBuckets = new Map<string, number[]>();
 
 function mintAllow(ipKey: string): boolean {

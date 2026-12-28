@@ -2,7 +2,7 @@
 
 **Status:** Executable plan + inventory of authored artifacts. No applied migrations, no commits, no deployment.
 **Repo:** `D:/nx` (canonical `Philip2024394/nx.git`).
-**Canonical Supabase project ref:** `ijvqdvsvwtwxzcqmoqit` (sealed). Superseded sandbox ref `msdonkkechxzgagyguoe` blacklisted.
+**Canonical Supabase project ref:** `yhjbhovxzjpfsdktqenb` (canonical NX per `CLAUDE.md` § 8.a, sealed 2026-12-26). The ref `ijvqdvsvwtwxzcqmoqit` is nexapp's production project and is BLOCKED for NX. Superseded sandbox ref `msdonkkechxzgagyguoe` remains blacklisted.
 **Date:** 2026-12-25.
 
 This document is the single ordered implementation plan. Research specs (CREATOR-SERVICES-* , SUPABASE-MIGRATION-READINESS, WORK-ORDER-SYSTEM) are predecessors. Do not re-expand them. This file is the "what to do, in what order, with what approval" plan.
@@ -23,7 +23,7 @@ This document is the single ordered implementation plan. Research specs (CREATOR
 
 | # | Task | Authored artifact | Approval gate before next step |
 |---|---|---|---|
-| A1 | Canonical project binding | (owner action) | **Owner binds `ijvqdvsvwtwxzcqmoqit` + commits `.env.production` secrets out of band** |
+| A1 | Canonical project binding | (owner action) | **Owner binds `yhjbhovxzjpfsdktqenb` (canonical NX per `CLAUDE.md` § 8.a, sealed 2026-12-26) + commits `.env.production` secrets out of band.** The ref `ijvqdvsvwtwxzcqmoqit` is nexapp's production project and is BLOCKED for NX. |
 | A2 | Products column additions (`product_kind`, variant `description`/`turnaround`, soft-delete alignment) | `migrations/0014_product_kind_and_message_discriminator.sql` | — |
 | A3 | Message discriminator + reactions normalisation | same as A2 | — |
 | A4 | HireEnquiry table | `migrations/0015_hire_enquiries.sql` | — |

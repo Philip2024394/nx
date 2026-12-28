@@ -34,6 +34,13 @@ import { getLibraryBackground, publicCatalogue } from './catalogue.ts';
 export interface ResolveBackgroundContext {
   /** Returns the full-resolution URL for an upload ref, or null if unavailable. */
   uploadResolver?: (uploadRef: string) => string | null;
+  /**
+   * Returns the playable video URL + mime for a video-upload ref, or null
+   * if unavailable or the caller has no Pro entitlement. The route /
+   * component wiring this resolver is responsible for the entitlement
+   * check — the resolver itself never consults the entitlement system.
+   */
+  videoResolver?: (videoRef: string) => { url: string; mime: 'video/mp4' | 'video/webm' } | null;
   /** Override library lookup — used by tests to inject a filtered catalogue. */
   libraryLookup?: (id: string) => LibraryBackground | null;
   /**
@@ -131,6 +138,45 @@ export function resolveBackground(
       buttonAdaptClass: '',
       usedPaletteFallback: false,
     };
+  } else if (bg.kind === 'video-upload') {
+    // Pro-tier video background. The entitlement check lives at the
+    // route/component layer that builds `context.videoResolver` — if
+    // the caller has no entitlement OR the video row is gone, the
+    // resolver returns null and we fall back to the poster image
+    // alone (which remains the reduced-motion / lapsed-Pro view).
+    const video = context.videoResolver ? context.videoResolver(bg.ref) : null;
+    const posterUrl = bg.posterRef && context.uploadResolver
+      ? context.uploadResolver(bg.posterRef)
+      : null;
+
+    if (!video && !posterUrl) return paletteFallback();
+
+    const x = clampPos(bg.positionX);
+    const y = clampPos(bg.positionY);
+    // Video defaults to the defensive medium contrast tier (no luminance
+    // probe on video uploads — the poster frame is what the user sees
+    // when motion is paused, so the scrim is calibrated against it).
+    const { scrimClass, buttonAdaptClass } = contrastTierForLuminance(null);
+
+    const style: RenderedBackground['style'] = {};
+    if (posterUrl) {
+      style.backgroundImage = `url("${posterUrl}")`;
+      style.backgroundPosition = `${x}% ${y}%`;
+      style.backgroundSize = 'cover';
+      style.backgroundRepeat = 'no-repeat';
+    }
+    const out: RenderedBackground = {
+      style,
+      scrimClass,
+      buttonAdaptClass,
+      usedPaletteFallback: false,
+    };
+    if (video) {
+      out.videoUrl = video.url;
+      out.videoMime = video.mime;
+      if (posterUrl) out.posterUrl = posterUrl;
+    }
+    return out;
   } else {
     return paletteFallback();
   }

@@ -70,17 +70,25 @@ export interface RotateResult {
 /**
  * Testable orchestrator. Writes a new session, deletes the old one if
  * known, returns the signed cookie. No knowledge of the real store.
+ *
+ * Stage F P1.5 (2026-12-26): accepts an optional `sessionVersion` stamp
+ * to mint onto the new row. Reader-side compare against the user's
+ * current version is what gives sensitive mutations (claim, recovery)
+ * an immediate-logout effect on every OTHER session that was alive at
+ * the time. The parameter stays optional so pure-test callers can keep
+ * their existing call sites.
  */
 export async function rotateSessionWithStore(
   ops: SessionStoreOps,
   userId: string,
   previousSid: string | null,
   now: Date = new Date(),
+  sessionVersion?: number,
 ): Promise<RotateResult> {
   if (!userId) throw new Error('rotateSession: userId required');
   const sid = randomSid();
   const iso = now.toISOString();
-  await ops.putSession({ sid, userId, createdAt: iso, lastSeenAt: iso });
+  await ops.putSession({ sid, userId, createdAt: iso, lastSeenAt: iso, sessionVersion });
   if (previousSid && (await ops.hasSession(previousSid))) {
     await ops.deleteSession(previousSid);
   }
@@ -99,7 +107,11 @@ export const COOKIE_OPTS = {
   sameSite: 'lax' as const,
   secure: process.env.NODE_ENV === 'production',
   path: '/',
-  maxAge: 60 * 60 * 24 * 365,
+  // Stage F P1.1 (2026-12-26): matched to middleware's reduced 14d TTL.
+  // Rotation emits this maxAge whenever the cookie is re-stamped (claim,
+  // recovery, or future sensitive action). Kept in lockstep with
+  // `COOKIE_MAX_AGE` in middleware.ts so the two minters cannot drift.
+  maxAge: 60 * 60 * 24 * 14,
 };
 
 // ---------------------------------------------------------------------------
@@ -123,7 +135,12 @@ export async function rotateSession(
     deleteSession: (sid) => { delete store.sessions[sid]; },
     hasSession: (sid) => Boolean(store.sessions[sid]),
   };
-  const result = await rotateSessionWithStore(ops, userId, previousSid);
+  // Stage F P1.5: stamp the user's CURRENT sessionVersion onto the new
+  // row. If the user has no stamp yet (legacy), stamp 0 — the compare
+  // treats absent as 0 so no false logouts.
+  const user = store.users[userId];
+  const stamp = user?.sessionVersion ?? 0;
+  const result = await rotateSessionWithStore(ops, userId, previousSid, new Date(), stamp);
   await __unsafe_persistSoon();
   return result;
 }

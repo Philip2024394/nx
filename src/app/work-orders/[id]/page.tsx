@@ -17,7 +17,7 @@ import type { WorkOrderStatus, WorkOrderTimelineEventType } from "@/lib/work-ord
 
 interface WorkOrderRow {
   id: string;
-  reference: string;
+  project_code: string;
   customer_user_id: string;
   creator_user_id: string;
   scope_description_snapshot: string;
@@ -72,7 +72,7 @@ export default async function WorkOrderPage({
   const { data: wo, error: woErr } = await client
     .from("work_orders")
     .select(
-      "id, reference, customer_user_id, creator_user_id, scope_description_snapshot, price_minor_snapshot, currency_snapshot, deadline_at, deadline_original, status, created_at",
+      "id, project_code, customer_user_id, creator_user_id, scope_description_snapshot, price_minor_snapshot, currency_snapshot, deadline_at, deadline_original, status, created_at",
     )
     .eq("id", id)
     .maybeSingle();
@@ -113,7 +113,7 @@ export default async function WorkOrderPage({
     <main className="mx-auto max-w-3xl p-6 space-y-6">
       <header>
         <div className="text-xs uppercase tracking-wide text-gray-500">
-          {order.reference}
+          {order.project_code}
         </div>
         <h1 className="text-2xl font-semibold">Work Order</h1>
         <div className="mt-1 text-sm text-gray-700">

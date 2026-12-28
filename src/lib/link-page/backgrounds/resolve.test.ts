@@ -164,3 +164,55 @@ test('resolveBackground applies the contrast tier picked by luminance', () => {
   });
   assert.equal(rUnk.scrimClass, 'bg-black/30');
 });
+
+/* ------------------------------------------------------------------ *
+ * video-upload kind — Pro-tier video backgrounds (owner directive 2026-12-28).
+ * ------------------------------------------------------------------ */
+
+test('kind=video-upload resolves with videoUrl + posterUrl when both available', () => {
+  const r = resolveBackground(
+    { background: { kind: 'video-upload', ref: 'vid-1', positionX: 50, positionY: 50, posterRef: 'post-1' } },
+    {
+      videoResolver: (ref) => ref === 'vid-1' ? { url: 'blob:vid-1', mime: 'video/mp4' } : null,
+      uploadResolver: (ref) => ref === 'post-1' ? 'blob:post-1' : null,
+    },
+  );
+  assert.equal(r.usedPaletteFallback, false);
+  assert.equal(r.videoUrl, 'blob:vid-1');
+  assert.equal(r.videoMime, 'video/mp4');
+  assert.equal(r.posterUrl, 'blob:post-1');
+  assert.equal(r.style.backgroundImage, 'url("blob:post-1")');
+});
+
+test('kind=video-upload with no videoResolver falls back to poster-only (reduced-motion / lapsed Pro)', () => {
+  const r = resolveBackground(
+    { background: { kind: 'video-upload', ref: 'vid-1', positionX: 50, positionY: 50, posterRef: 'post-1' } },
+    {
+      // no videoResolver
+      uploadResolver: (ref) => ref === 'post-1' ? 'blob:post-1' : null,
+    },
+  );
+  assert.equal(r.usedPaletteFallback, false);
+  assert.equal(r.videoUrl, undefined);
+  assert.equal(r.style.backgroundImage, 'url("blob:post-1")');
+});
+
+test('kind=video-upload with no video and no poster → palette fallback', () => {
+  const r = resolveBackground(
+    { background: { kind: 'video-upload', ref: 'vid-1', positionX: 50, positionY: 50 } },
+    {},
+  );
+  assert.equal(r.usedPaletteFallback, true);
+});
+
+test('kind=video-upload uses defensive medium-contrast scrim', () => {
+  const r = resolveBackground(
+    { background: { kind: 'video-upload', ref: 'vid-1', positionX: 50, positionY: 50, posterRef: 'post-1' } },
+    {
+      videoResolver: () => ({ url: 'blob:vid-1', mime: 'video/webm' }),
+      uploadResolver: () => 'blob:post-1',
+    },
+  );
+  assert.equal(r.scrimClass, 'bg-black/30');
+  assert.equal(r.buttonAdaptClass, 'ring-1 ring-white/20');
+});

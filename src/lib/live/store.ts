@@ -74,9 +74,29 @@ const DATA_FILE = path.join(process.cwd(), 'data', 'live.json');
 
 export const LIVE_CONNECT_TTL_MS = CONNECT_TTL_MS;
 
-let mem: LiveStore | null = null;
-let loadPromise: Promise<LiveStore> | null = null;
-let persistTimer: NodeJS.Timeout | null = null;
+// Hoist mutable state onto globalThis so Next.js dev-mode HMR reloads
+// of this module do not reset the in-memory store between a mutation
+// and its debounced persist. Under production / node --test the globals
+// start empty and behave like plain module-scope `let`s.
+declare global {
+  // eslint-disable-next-line no-var
+  var __nex_live_store_state__:
+    | {
+        mem: LiveStore | null;
+        loadPromise: Promise<LiveStore> | null;
+        persistTimer: NodeJS.Timeout | null;
+        dirty: boolean;
+        persistChain: Promise<void>;
+      }
+    | undefined;
+}
+const __state = (globalThis.__nex_live_store_state__ ??= {
+  mem: null,
+  loadPromise: null,
+  persistTimer: null,
+  dirty: false,
+  persistChain: Promise.resolve(),
+});
 
 function emptyStore(): LiveStore {
   return {
@@ -95,13 +115,13 @@ function emptyStore(): LiveStore {
 }
 
 async function load(): Promise<LiveStore> {
-  if (mem) return mem;
-  if (loadPromise) return loadPromise;
-  loadPromise = (async () => {
+  if (__state.mem) return __state.mem;
+  if (__state.loadPromise) return __state.loadPromise;
+  __state.loadPromise = (async () => {
     try {
       const raw = await fs.readFile(DATA_FILE, 'utf8');
       const parsed = JSON.parse(raw) as Partial<LiveStore>;
-      mem = {
+      __state.mem = {
         posts: parsed.posts ?? {},
         reactions: parsed.reactions ?? {},
         comments: parsed.comments ?? {},
@@ -115,36 +135,148 @@ async function load(): Promise<LiveStore> {
         follows: parsed.follows ?? {},
       };
     } catch {
-      mem = emptyStore();
+      __state.mem = emptyStore();
     }
-    return mem;
+    return __state.mem;
   })();
-  return loadPromise;
+  return __state.loadPromise;
 }
 
 function persistSoon(): void {
-  if (persistTimer) return;
-  persistTimer = setTimeout(() => {
-    persistTimer = null;
+  __state.dirty = true;
+  if (__state.persistTimer) return;
+  __state.persistTimer = setTimeout(() => {
+    __state.persistTimer = null;
     void persistNow();
   }, 50);
 }
 
+/**
+ * Serialise in-flight writes so two overlapping persistNow() calls
+ * cannot interleave their temp-file races. (persistChain lives on
+ * __state so it survives HMR reloads of this module.)
+ */
+
 async function persistNow(): Promise<void> {
-  if (!mem) return;
+  if (!__state.mem) return;
+  __state.persistChain = __state.persistChain.then(() => persistNowInner()).catch(() => {});
+  await __state.persistChain;
+}
+
+async function persistNowInner(): Promise<void> {
+  if (!__state.mem) return;
+  if (!__state.dirty) return;
   try {
     await fs.mkdir(path.dirname(DATA_FILE), { recursive: true });
-    await fs.writeFile(DATA_FILE, JSON.stringify(mem, null, 2), 'utf8');
+    // Atomic write: write to a sibling .tmp-<pid> and rename over the
+    // target. Rename within one directory is atomic on every FS we
+    // support, so a reader is guaranteed to see either the previous
+    // valid file or the new complete file — never a half-written one.
+    const payload = JSON.stringify(__state.mem, null, 2);
+    const tmp = `${DATA_FILE}.tmp-${process.pid}`;
+    await fs.writeFile(tmp, payload, 'utf8');
+    // Windows occasionally throws EPERM on rename when a reader has
+    // the destination open for an instant (antivirus, another Node
+    // process). Retry a few times with short backoff; if still
+    // failing, best-effort copy + unlink so we don't leak a .tmp.
+    let attempt = 0;
+    const maxAttempts = 5;
+    // eslint-disable-next-line no-constant-condition
+    while (true) {
+      try {
+        await fs.rename(tmp, DATA_FILE);
+        break;
+      } catch (e) {
+        const err = e as NodeJS.ErrnoException;
+        if ((err.code === 'EPERM' || err.code === 'EBUSY') && attempt < maxAttempts) {
+          attempt += 1;
+          await new Promise((res) => setTimeout(res, 25 * attempt));
+          continue;
+        }
+        // Last-ditch copy-then-unlink. This is non-atomic but keeps
+        // the ratchet moving so a user doesn't permanently lose the
+        // most recent writes to a rename contention they can't fix.
+        try {
+          await fs.copyFile(tmp, DATA_FILE);
+          await fs.unlink(tmp).catch(() => {});
+        } catch {
+          // Give up quietly; the next persist will try again.
+          await fs.unlink(tmp).catch(() => {});
+        }
+        break;
+      }
+    }
+    __state.dirty = false;
   } catch (err) {
     // eslint-disable-next-line no-console
     console.warn('[live/store] persist failed:', err);
   }
 }
 
+/**
+ * Flush any pending debounced write synchronously-ish. Safe to call
+ * multiple times; safe to call before process exit. Returns a promise
+ * that resolves once the on-disk file is consistent with the current
+ * in-memory state.
+ */
+export async function __flushNow(): Promise<void> {
+  if (__state.persistTimer) {
+    clearTimeout(__state.persistTimer);
+    __state.persistTimer = null;
+  }
+  await persistNow();
+}
+
+// Shutdown hooks. Install exactly once per process so repeated module
+// reloads during dev don't pile listeners up. Each signal flushes and
+// then re-emits default behaviour so the process actually exits.
+declare global {
+  // eslint-disable-next-line no-var
+  var __nex_live_store_shutdown_installed__: boolean | undefined;
+}
+// Suppress the hook under `node --test`. The runner forks a child per
+// test file and those children already exit cleanly; a global beforeExit
+// flush there races on the real data file across many PIDs. We keep
+// the hook active under the dev server / production node where there
+// is a single long-lived process to protect.
+const isTestRunner =
+  !!process.env.NODE_TEST_CONTEXT ||
+  process.argv.some((a) => a === '--test') ||
+  process.env.NEX_SKIP_LIVE_SHUTDOWN_HOOK === '1';
+
+if (!isTestRunner && !globalThis.__nex_live_store_shutdown_installed__) {
+  globalThis.__nex_live_store_shutdown_installed__ = true;
+  const bye = (signal: NodeJS.Signals) => {
+    void (async () => {
+      try {
+        await __flushNow();
+      } finally {
+        // Re-raise with default handler by removing our listener and
+        // re-sending the signal. On Windows SIGINT is translated by
+        // Node into a normal exit, so if we can't re-raise we exit.
+        process.removeListener(signal, bye as never);
+        try {
+          process.kill(process.pid, signal);
+        } catch {
+          process.exit(0);
+        }
+      }
+    })();
+  };
+  process.on('SIGINT', bye);
+  process.on('SIGTERM', bye);
+  // beforeExit fires when the loop would otherwise exit cleanly; a
+  // final sync flush protects the "ran a script, let it finish" case.
+  process.on('beforeExit', () => {
+    void __flushNow();
+  });
+}
+
 /** Test-only reset. Does not touch disk. */
 export function __resetInMemoryForTests(): void {
-  mem = emptyStore();
-  loadPromise = null;
+  __state.mem = emptyStore();
+  __state.loadPromise = null;
+  __state.dirty = false;
 }
 
 /** Public ensure-loaded hook for request handlers. */

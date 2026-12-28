@@ -242,3 +242,27 @@ body {
 .animate-stat-sweep {
   animation: stat-sweep 3.6s ease-in-out infinite;
 }
+
+/* Running glow — used on the "Nexapp.id" attribution link at the bottom
+ * of every public Link Page and its editor preview. Owner directive
+ * 2026-12-26: the link is the only NX-branded element the page visitor
+ * sees, so it earns a continuous orange-to-white pulse to draw the eye
+ * without flicker. The text colour stays set by the enclosing theme —
+ * only the halo pulses. Pure cosmetic; no JS. */
+@keyframes nx-brand-glow {
+  0%, 100% {
+    text-shadow:
+      0 0 4px rgba(255, 114, 0, 0.55),
+      0 0 10px rgba(255, 114, 0, 0.35),
+      0 0 18px rgba(255, 114, 0, 0.18);
+  }
+  50% {
+    text-shadow:
+      0 0 8px rgba(255, 184, 120, 0.9),
+      0 0 18px rgba(255, 114, 0, 0.6),
+      0 0 28px rgba(255, 114, 0, 0.35);
+  }
+}
+.animate-nx-brand-glow {
+  animation: nx-brand-glow 2.4s ease-in-out infinite;
+}

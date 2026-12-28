@@ -22,7 +22,7 @@ interface HireEnquiryRow {
 
 interface WorkOrderIndexRow {
   id: string;
-  reference: string;
+  project_code: string;
   status: WorkOrderStatus;
   deadline_at: string;
   customer_user_id: string;
@@ -55,7 +55,7 @@ export default async function MyHiresPage() {
       .limit(100),
     client
       .from("work_orders")
-      .select("id, reference, status, deadline_at, customer_user_id, creator_user_id")
+      .select("id, project_code, status, deadline_at, customer_user_id, creator_user_id")
       .or(`customer_user_id.eq.${visitor.id},creator_user_id.eq.${visitor.id}`)
       .order("created_at", { ascending: false })
       .limit(100),
@@ -83,7 +83,7 @@ export default async function MyHiresPage() {
                   <Link href={`/work-orders/${w.id}`} className="block hover:underline">
                     <div className="flex items-center justify-between">
                       <div>
-                        <div className="font-mono text-xs text-gray-500">{w.reference}</div>
+                        <div className="font-mono text-xs text-gray-500">{w.project_code}</div>
                         <div className="text-sm">
                           <span className="font-medium">{w.status}</span>
                           <span className="text-gray-500"> · {role}</span>
@@ -113,13 +113,15 @@ export default async function MyHiresPage() {
               const role = e.creator_user_id === visitor.id ? "creator" : "customer";
               return (
                 <li key={e.id} className="py-3">
-                  <div className="text-sm">
-                    <span className="font-medium">{e.service_title_snapshot}</span>
-                    <span className="text-gray-500"> · {e.status} · {role}</span>
-                  </div>
-                  <div className="text-xs text-gray-500">
-                    created {new Date(e.created_at).toISOString().slice(0, 10)}
-                  </div>
+                  <Link href={`/my-hires/${e.id}`} className="block hover:underline">
+                    <div className="text-sm">
+                      <span className="font-medium">{e.service_title_snapshot}</span>
+                      <span className="text-gray-500"> · {e.status} · {role}</span>
+                    </div>
+                    <div className="text-xs text-gray-500">
+                      created {new Date(e.created_at).toISOString().slice(0, 10)}
+                    </div>
+                  </Link>
                 </li>
               );
             })}

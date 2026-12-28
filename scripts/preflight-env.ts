@@ -23,8 +23,20 @@ interface Rule {
   check: (env: NodeJS.ProcessEnv) => string | null; // returns error message or null
 }
 
-const BANNED_SUPABASE_REFS = ['msdonkkechxzgagyguoe'];
-const CANONICAL_SUPABASE_REF = 'ijvqdvsvwtwxzcqmoqit';
+// Banned Supabase project refs for NX.
+//   `msdonkkechxzgagyguoe` — superseded sandbox, permanently blacklisted.
+//   `ijvqdvsvwtwxzcqmoqit` — SEALED PRODUCTION of the canonical nexapp
+//     repository (`C:/Users/Victus/nexapp`). NX writes against it would
+//     breach the nexapp § 8.a seal. NX must NEVER bind to it. See
+//     `D:/nx/CLAUDE.md` § 8 for the 2026-12-26 resolution audit.
+const BANNED_SUPABASE_REFS = [
+  'msdonkkechxzgagyguoe',
+  'ijvqdvsvwtwxzcqmoqit',
+];
+// Canonical NX Supabase project ref. Owner-sealed 2026-12-26 per
+// `D:/nx/CLAUDE.md` § 8. All other refs — including the nexapp
+// production ref above — must be rejected by this preflight.
+const CANONICAL_SUPABASE_REF = 'yhjbhovxzjpfsdktqenb';
 
 export const RULES: Rule[] = [
   {

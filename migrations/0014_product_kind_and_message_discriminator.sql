@@ -29,7 +29,9 @@
 -- (soft_deleted_at), 0013_live_feed.sql (precedent for discriminator columns).
 --
 -- Governance: no production apply by this file. Owner reviews + applies to
--- `ijvqdvsvwtwxzcqmoqit` (canonical) manually.
+-- `yhjbhovxzjpfsdktqenb` (canonical NX Supabase per CLAUDE.md § 8.a,
+-- sealed 2026-12-26) manually. The ref `ijvqdvsvwtwxzcqmoqit` is
+-- nexapp's production project and is BLOCKED for NX.
 --
 -- Rollback: `0014_rollback.sql` is NOT bundled. A rollback must be authored
 -- against the then-current state before any apply.

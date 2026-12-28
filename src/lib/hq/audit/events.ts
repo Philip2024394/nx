@@ -21,6 +21,33 @@ export const AUDIT_ACTIONS = [
   'acknowledge_alert',
   'extend_rollback_sla',
   'seal_cutover',
+  // HQ Managed Accounts (owner-sealed 2026-12-28). Every action has a
+  // dedicated verb so the audit log can be filtered per capability. The
+  // target.table/id names the HQ-managed NexUser, Message, Product, or
+  // FeedPost row that was mutated; details.account_user_id names the
+  // HQ-managed account speaking / being edited when it isn't the target.
+  'account.profile.updated_by_hq',
+  'account.avatar.uploaded_by_hq',
+  'account.suspended_by_hq',
+  'account.restored_by_hq',
+  'message.sent_as_user_by_hq',
+  // Workstream B — three-verb send-as lifecycle (owner-sealed 2026-12-28).
+  // `requested` is written by the NX server before calling
+  // hq_send_as_managed; `completed` is written INSIDE the RPC
+  // transaction so it commits atomically with the message;
+  // `failed` is written by the NX server after the RPC returns
+  // non-success. All three share a `details.operation_id` key that
+  // joins back to hq_operations.
+  'message.send_as_requested_by_hq',
+  'message.send_as_completed_by_hq',
+  'message.send_as_failed_by_hq',
+  'message.redacted_by_hq',
+  'product.created_by_hq',
+  'product.updated_by_hq',
+  'product.deleted_by_hq',
+  'post.created_by_hq',
+  'post.published_by_hq',
+  'post.deleted_by_hq',
 ] as const;
 
 export const AuditEventSchema = z.object({

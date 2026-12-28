@@ -28,8 +28,11 @@ const {
   conversationStorageKey,
   saveConversation,
   loadConversation,
+  acceptHireProject,
+  cancelHireProject,
 } = await import('./conversation-types.ts');
 const { hireIntakeStorageKey } = await import('./hire-types.ts');
+const { isProjectCodeShape } = await import('./project-code.ts');
 
 function installMemoryStorage(): void {
   const store = new Map<string, string>();
@@ -86,6 +89,51 @@ test('buildHireConversation wraps an intake under a given id', () => {
   assert.strictEqual(desc.kind, 'hire');
   assert.strictEqual(desc.conversationId, 'demo_conv_xyz');
   assert.strictEqual(desc.intake, intake);
+  assert.strictEqual(desc.project.status, 'pending');
+  assert.strictEqual(desc.project.projectCode, undefined);
+  assert.ok(desc.project.createdAtISO);
+});
+
+test('acceptHireProject transitions pending → active with a code', () => {
+  const svc = DEMO_CREATOR_SERVICES[0]!;
+  const intake = buildAdvertisedIntakeFromService(svc, svc.packages[0]!.id);
+  const desc = buildHireConversation('demo_conv_accept', intake);
+  const accepted = acceptHireProject(desc);
+  assert.strictEqual(accepted.project.status, 'active');
+  assert.ok(accepted.project.projectCode);
+  assert.ok(isProjectCodeShape(accepted.project.projectCode!));
+  assert.ok(accepted.project.acceptedAtISO);
+});
+
+test('acceptHireProject is idempotent — does not re-mint a code', () => {
+  const svc = DEMO_CREATOR_SERVICES[0]!;
+  const intake = buildAdvertisedIntakeFromService(svc, svc.packages[0]!.id);
+  const desc = buildHireConversation('demo_conv_double', intake);
+  const once = acceptHireProject(desc);
+  const twice = acceptHireProject(once);
+  assert.strictEqual(twice, once);
+  assert.strictEqual(twice.project.projectCode, once.project.projectCode);
+});
+
+test('cancelHireProject transitions pending → cancelled with an actor', () => {
+  const svc = DEMO_CREATOR_SERVICES[0]!;
+  const intake = buildAdvertisedIntakeFromService(svc, svc.packages[0]!.id);
+  const desc = buildHireConversation('demo_conv_cancel', intake);
+  const cancelled = cancelHireProject(desc, 'creator');
+  assert.strictEqual(cancelled.project.status, 'cancelled');
+  assert.strictEqual(cancelled.project.cancelledBy, 'creator');
+  assert.strictEqual(cancelled.project.projectCode, undefined);
+  assert.ok(cancelled.project.cancelledAtISO);
+});
+
+test('cancelHireProject refuses to cancel an already-active project', () => {
+  const svc = DEMO_CREATOR_SERVICES[0]!;
+  const intake = buildAdvertisedIntakeFromService(svc, svc.packages[0]!.id);
+  const desc = buildHireConversation('demo_conv_active_cancel', intake);
+  const accepted = acceptHireProject(desc);
+  const result = cancelHireProject(accepted, 'creator');
+  assert.strictEqual(result, accepted);
+  assert.strictEqual(result.project.status, 'active');
 });
 
 test('saveConversation → loadConversation round-trip for personal', () => {

@@ -13,8 +13,8 @@ import { runPreflight } from './preflight-env.ts';
 const GOOD: NodeJS.ProcessEnv = {
   NEX_SESSION_SECRET: 'a'.repeat(64),
   NEX_PUBLIC_BASE_URL: 'https://nx.app',
-  NEX_SUPABASE_URL: 'https://ijvqdvsvwtwxzcqmoqit.supabase.co',
-  NEX_SUPABASE_PROJECT_REF: 'ijvqdvsvwtwxzcqmoqit',
+  NEX_SUPABASE_URL: 'https://yhjbhovxzjpfsdktqenb.supabase.co',
+  NEX_SUPABASE_PROJECT_REF: 'yhjbhovxzjpfsdktqenb',
   NEX_SUPABASE_ANON_KEY: 'sb_publishable_example_1234567890',
   NEX_SUPABASE_SERVICE_ROLE: 'sb_secret_example_0987654321',
   NEX_VAULT_PIN_PEPPER: 'b'.repeat(48),
@@ -53,6 +53,28 @@ test('preflight: banned legacy Supabase ref fails', () => {
   const urlFail = res.failures.find((f) => f.name === 'NEX_SUPABASE_URL');
   assert.ok(urlFail);
   assert.match(urlFail!.detail, /banned/);
+});
+
+test('preflight: sealed nexapp production ref is REJECTED (NX must not bind to it)', () => {
+  // Regression guard — see D:/nx/CLAUDE.md § 8. Binding NX to the
+  // sealed nexapp production project would breach nexapp's § 8.a
+  // seal. The preflight MUST reject this ref even though NX previously
+  // (before the 2026-12-26 audit) mis-documented it as canonical.
+  const env = {
+    ...GOOD,
+    NEX_SUPABASE_URL: 'https://ijvqdvsvwtwxzcqmoqit.supabase.co',
+    NEX_SUPABASE_PROJECT_REF: 'ijvqdvsvwtwxzcqmoqit',
+  };
+  const res = runPreflight(env);
+  assert.equal(res.ok, false);
+  const urlFail = res.failures.find((f) => f.name === 'NEX_SUPABASE_URL');
+  assert.ok(urlFail, 'URL rule must flag the sealed nexapp ref');
+  assert.match(urlFail!.detail, /banned/);
+  const refFail = res.failures.find(
+    (f) => f.name === 'NEX_SUPABASE_PROJECT_REF',
+  );
+  assert.ok(refFail, 'PROJECT_REF rule must flag the sealed nexapp ref');
+  assert.match(refFail!.detail, /banned|expected/);
 });
 
 test('preflight: service_role equals anon key fails', () => {

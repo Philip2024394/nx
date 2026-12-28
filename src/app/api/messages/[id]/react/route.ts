@@ -4,8 +4,8 @@ import { getOrCreateVisitor } from '@/lib/session/session';
 import {
   getConversation,
   getMessage,
-  toggleMessageReaction,
 } from '@/lib/data/store';
+import { toggleMessageReactionTransactional } from '@/lib/chat/transactional';
 import { checkSameOrigin } from '@/lib/security/same-origin';
 import { allow } from '@/lib/ratelimit';
 
@@ -55,7 +55,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     return bad('conversation_closed', 403);
   }
 
-  const updated = await toggleMessageReaction(id, visitor.id, emoji);
+  const updated = await toggleMessageReactionTransactional(id, visitor.id, emoji);
   return NextResponse.json({ message: updated });
 }
 

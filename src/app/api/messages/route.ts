@@ -26,12 +26,37 @@ import { firstMessageBlockReason } from '@/lib/account/preferences';
 const MAX_TEXT_BODY_CHARS = 4000;
 const ATTACHMENT_PREFIXES = ['[📎 attachment]\n', '[📷 photo]\n'] as const;
 
+// URL-reference attachments (launch-day minimal): the client first POSTs
+// the file bytes to /api/upload/live-media, receives a `/uploads/...`
+// path, and then sends the chat message with a URL REFERENCE here. The
+// server never accepts raw base64 blobs.
+//
+// Only `/uploads/live-media/...` URLs are honoured so the attachment
+// cannot be used to grief arbitrary origins. Image attachments only for
+// launch; the Phase 1 endpoint caps images at 10MB which naturally
+// enforces the "≤5MB inline reference" launch rule at the upload edge.
+const ATTACHMENT_URL_RE = /^\/uploads\/live-media\/[A-Za-z0-9/._-]{3,256}$/;
+const ATTACHMENT_IMG_RE = /\.(?:jpg|jpeg|png|webp)$/i;
+const MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024;
+
+const AttachmentSchema = z.object({
+  kind: z.literal('image'),
+  url: z.string().regex(ATTACHMENT_URL_RE, 'attachment_url_disallowed'),
+  mimeType: z.string().max(100).optional(),
+  width: z.number().int().positive().max(10_000).optional(),
+  height: z.number().int().positive().max(10_000).optional(),
+  sizeBytes: z.number().int().nonnegative().max(MAX_ATTACHMENT_BYTES).optional(),
+});
+
 const Body = z.object({
   ownerUserId: z.string().min(1),
   // No max here — the `max` check used to silently fail attachments
   // with `invalid_body`. We now short-circuit with an explicit 413
   // before Zod runs so the client sees the real reason.
   body: z.string().min(1),
+  // Optional URL-reference attachment. Not inline bytes — see the top
+  // of this file for the model.
+  attachment: AttachmentSchema.optional(),
 });
 
 /**
@@ -41,6 +66,7 @@ const Body = z.object({
  * - Owner-side authorisation is enforced here, not in the client.
  */
 export async function POST(req: Request) {
+  try {
   // CSRF: reject cross-origin message post.
   const origin = checkSameOrigin(req);
   if (!origin.allow) {
@@ -51,24 +77,24 @@ export async function POST(req: Request) {
   try { json = await req.json(); } catch { return bad('invalid_json'); }
   const parsed = Body.safeParse(json);
   if (!parsed.success) return bad('invalid_body');
-  const { ownerUserId, body } = parsed.data;
+  const { ownerUserId, body, attachment } = parsed.data;
 
-  // Attachment handling — HONEST FAILURE.
+  // Attachment handling — URL-reference model only.
   //
-  // The client wraps file attachments and captured photos as base64
-  // data URLs inside the `body` field with a known prefix. The server
-  // cannot persist those in the JSON store today, and this policy
-  // workstream will migrate attachment bytes to device-local storage
-  // (IndexedDB) rather than NEX infrastructure. Until that lands, we
-  // must reject the write EXPLICITLY (413 + structured code) instead
-  // of silently returning `invalid_body` when the 4000-char text cap
-  // is exceeded.
-  const isAttachment = ATTACHMENT_PREFIXES.some((p) => body.startsWith(p));
-  if (isAttachment) {
+  // Legacy: the chat client historically wrapped attachments in-line as
+  // base64 data URLs inside `body` with a sentinel prefix. That path is
+  // kept rejected 413 — we never want to grow the JSON sidecar with
+  // multi-megabyte base64 payloads. Launch-day attachments go via the
+  // separate /api/upload/live-media upload followed by a message whose
+  // body is short text and whose `attachment` field names the URL.
+  const isInlineAttachment = ATTACHMENT_PREFIXES.some((p) => body.startsWith(p));
+  if (isInlineAttachment) {
     return NextResponse.json(
       {
-        error: 'attachment_not_supported_on_server',
-        detail: 'Attachments and inline photos must remain device-local. Server-side attachment storage is not provided for free personal content.',
+        error: 'inline_attachment_not_supported',
+        detail:
+          'Upload the file to /api/upload/live-media first, then send the returned URL as `attachment.url` on this request. Base64 payloads inside `body` are rejected.',
+        maxBytes: MAX_ATTACHMENT_BYTES,
       },
       { status: 413 },
     );
@@ -78,6 +104,26 @@ export async function POST(req: Request) {
       { error: 'message_too_long', max: MAX_TEXT_BODY_CHARS, got: body.length },
       { status: 413 },
     );
+  }
+  if (attachment) {
+    // Belt-and-braces defence in case the Zod max lets a value through
+    // (shouldn't). Match the exact 413 contract.
+    if (
+      typeof attachment.sizeBytes === 'number' &&
+      attachment.sizeBytes > MAX_ATTACHMENT_BYTES
+    ) {
+      return NextResponse.json(
+        { error: 'attachment_too_large', max: MAX_ATTACHMENT_BYTES, got: attachment.sizeBytes },
+        { status: 413 },
+      );
+    }
+    // Extension gate — mirrors Phase 1's accepted image set.
+    if (!ATTACHMENT_IMG_RE.test(attachment.url)) {
+      return NextResponse.json(
+        { error: 'attachment_mime_rejected', accepted: ['jpg','jpeg','png','webp'] },
+        { status: 415 },
+      );
+    }
   }
 
   const visitor = await getOrCreateVisitor();
@@ -127,16 +173,32 @@ export async function POST(req: Request) {
     }
   }
 
+  // Carry a URL-reference attachment as a trailing sentinel on the
+  // persisted body. The sentinel is deliberately parseable but keeps
+  // the message model (single `body` string) intact — no schema change
+  // in the JSON sidecar. Clients render the tail specially.
+  const persistedBody = attachment
+    ? `${body}\n[📷 photo] ${attachment.url}`
+    : body;
+
   const conversation = await findOrCreateConversationTransactional(
     owner.id,
     visitor.id,
-    body,
+    persistedBody,
   );
   if (conversation.status === 'blocked' || conversation.status === 'declined') {
     return bad('conversation_closed', 403);
   }
-  const message = await insertMessageTransactional(conversation.id, visitor.id, body);
-  return NextResponse.json({ conversation, message });
+  const message = await insertMessageTransactional(conversation.id, visitor.id, persistedBody);
+  return NextResponse.json({ conversation, message, attachment: attachment ?? null });
+  } catch (err) {
+    // eslint-disable-next-line no-console
+    console.error('[/api/messages] POST failed:', err);
+    return NextResponse.json(
+      { error: 'internal', detail: String((err as Error)?.message ?? err) },
+      { status: 500 },
+    );
+  }
 }
 
 /**

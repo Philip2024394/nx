@@ -1,24 +1,22 @@
 'use client';
 
 /**
- * Creator Trust & Performance right-side rail (owner directive
- * 2026-12-26).
+ * Creator Trust & Performance drawer (owner directive 2026-12-26 pm).
  *
- * A vertical stack of small round buttons pinned to the right edge of
- * the full-screen creator feed post. The top button is Back (replaces
- * the former floating back button on `/creator/page.tsx`); the
- * remaining buttons each open the `CreatorTrustPanel` on a different
- * view.
+ * Six buttons (Performance / Reviews / Delivery / Trust / Projects /
+ * About) rendered as a vertical column on the right edge of the feed
+ * post. Each opens the `CreatorTrustPanel` on the matching view.
  *
- * The rail is persistent while the user scrolls the creator's feed,
- * matching the owner directive: "Tapping one opens a compact popup
- * over the feed without navigating away."
+ * The drawer is purely presentational: its open/closed state and the
+ * auto-collapse timer live in `DemoFeedPost`, alongside the 3-dots
+ * trigger that opens it. The owner moved the 3-dots trigger INTO the
+ * header row so it sits beside the back button and never overlaps the
+ * description text at the bottom of the post.
  */
-import Link from 'next/link';
 import type { TrustView } from './CreatorTrustPanel';
 
 interface Props {
-  onOpen: (view: TrustView) => void;
+  onSelect: (view: TrustView) => void;
 }
 
 interface RailButton {
@@ -84,31 +82,26 @@ const BUTTONS: RailButton[] = [
   },
 ];
 
-export function CreatorTrustRail({ onOpen }: Props) {
+export function CreatorTrustRail({ onSelect }: Props) {
   return (
     <nav
       aria-label="Creator trust and performance"
       data-testid="creator-trust-rail"
-      className="absolute right-2 z-20 flex flex-col items-center gap-2"
-      style={{ top: 'calc(max(0.75rem, env(safe-area-inset-top)) + 50px)' }}
+      className="absolute right-3 z-20 flex flex-col items-center justify-end gap-2 overflow-y-auto"
+      style={{
+        // Top floor sits BELOW the header row so the rail can never
+        // cover the back button (owner directive 2026-12-26 pm). The
+        // bottom anchor keeps the stack above the 3-dots trigger, and
+        // justify-end packs items toward the trigger.
+        top: 'calc(max(0.75rem, env(safe-area-inset-top)) + 64px)',
+        bottom: '16rem',
+      }}
     >
-      {/* Back button — replaces the former floating back on the page. */}
-      <Link
-        href="/"
-        aria-label="Back"
-        data-testid="creator-trust-back"
-        className="flex h-10 w-10 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-sm transition hover:bg-black/75"
-      >
-        <svg viewBox="0 0 24 24" className="h-5 w-5 fill-current" aria-hidden>
-          <path d="M15.4 7.4L14 6l-6 6 6 6 1.4-1.4L10.8 12z" />
-        </svg>
-      </Link>
-
       {BUTTONS.map((b) => (
         <button
           key={b.view}
           type="button"
-          onClick={() => onOpen(b.view)}
+          onClick={() => onSelect(b.view)}
           aria-label={b.label}
           data-testid={`creator-trust-btn-${b.view}`}
           className="group flex flex-col items-center gap-0.5"

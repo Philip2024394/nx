@@ -24,9 +24,7 @@ import { NextResponse } from 'next/server';
 import {
   acceptContactRequest,
   addContact,
-  addMessage,
   findContactInvitationBetween,
-  findOrCreateConversation,
   findUserByNexId,
   listContacts,
   listIncomingContactRequests,
@@ -36,8 +34,12 @@ import {
   __unsafe_persistSoon,
   rejectContactRequest,
   removeContact,
-  updateConversationStatus,
 } from '@/lib/data/store';
+import {
+  findOrCreateConversationTransactional,
+  insertMessageTransactional,
+  updateConversationStatusTransactional,
+} from '@/lib/chat/transactional';
 
 type Check = { name: string; ok: boolean; detail?: string };
 
@@ -194,7 +196,7 @@ export async function GET() {
       eToD.ok ? eToD.outcome : 'err');
 
     // ── 10. seeded conversation (same path POST /api/contacts uses) ──
-    const convo = await findOrCreateConversation(userB.id, userA.id, 'Hey! …');
+    const convo = await findOrCreateConversationTransactional(userB.id, userA.id, 'Hey! …');
     check('conversation findOrCreate returns an id', !!convo.id);
     const msgs = await listMessages(convo.id);
     check('listMessages returns an array', Array.isArray(msgs));
@@ -209,7 +211,7 @@ export async function GET() {
     const fToG = await addContact(userF.id, userG.id);
     check('F→G addContact ok', fToG.ok);
     if (fToG.ok) {
-      const seedConvo = await findOrCreateConversation(userG.id, userF.id, 'Hey! …');
+      const seedConvo = await findOrCreateConversationTransactional(userG.id, userF.id, 'Hey! …');
       const body = `[CONNECTION_REQUEST]${JSON.stringify({
         invitationId: fToG.invitation.id,
         requesterUserId: userF.id,
@@ -219,7 +221,7 @@ export async function GET() {
         createdAt: fToG.invitation.createdAt,
         expiresAt: fToG.invitation.expiresAt ?? null,
       })}\nHey! 👋 I'd like to connect with you on NEX.`;
-      await addMessage(seedConvo.id, userF.id, body);
+      await insertMessageTransactional(seedConvo.id, userF.id, body);
 
       const seeded = await listMessages(seedConvo.id);
       const req = seeded.find((m) => m.body.startsWith('[CONNECTION_REQUEST]'));
@@ -231,8 +233,8 @@ export async function GET() {
       // Simulate the PATCH /api/contacts/requests/[id] accept-path side-effects.
       const acc2 = await acceptContactRequest(fToG.invitation.id, userG.id);
       check('G accepts F ok', acc2.ok === true);
-      await updateConversationStatus(seedConvo.id, 'accepted');
-      await addMessage(seedConvo.id, userG.id, `[CONNECTION_STATUS]${JSON.stringify({
+      await updateConversationStatusTransactional(seedConvo.id, userG.id, 'accepted');
+      await insertMessageTransactional(seedConvo.id, userG.id, `[CONNECTION_STATUS]${JSON.stringify({
         invitationId: fToG.invitation.id,
         state: 'accepted',
         at: new Date().toISOString(),
@@ -249,11 +251,11 @@ export async function GET() {
 
       const hToI = await addContact(userH.id, userI.id);
       if (hToI.ok) {
-        const convo2 = await findOrCreateConversation(userI.id, userH.id, 'Hey! …');
-        await addMessage(convo2.id, userH.id, `[CONNECTION_REQUEST]${JSON.stringify({ invitationId: hToI.invitation.id })}\nHey!`);
+        const convo2 = await findOrCreateConversationTransactional(userI.id, userH.id, 'Hey! …');
+        await insertMessageTransactional(convo2.id, userH.id, `[CONNECTION_REQUEST]${JSON.stringify({ invitationId: hToI.invitation.id })}\nHey!`);
         const rej2 = await rejectContactRequest(hToI.invitation.id, userI.id);
         check('I rejects H ok', rej2.ok === true, rej2.ok ? '' : rej2.error);
-        await addMessage(convo2.id, userI.id, `[CONNECTION_STATUS]${JSON.stringify({
+        await insertMessageTransactional(convo2.id, userI.id, `[CONNECTION_STATUS]${JSON.stringify({
           invitationId: hToI.invitation.id,
           state: 'rejected',
           at: new Date().toISOString(),
