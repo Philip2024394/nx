@@ -73,7 +73,7 @@ export default function GiphyPicker({ onPick, onClose }: { onPick: (gif: GiphyRe
     <div
       role="dialog"
       aria-label="Giphy picker"
-      className="w-[340px] max-h-[380px] bg-white border border-ink-200 rounded-lg shadow-lg flex flex-col overflow-hidden"
+      className="w-full max-w-[340px] max-h-[380px] bg-white border border-ink-200 rounded-lg shadow-lg flex flex-col overflow-hidden"
     >
       <div className="flex items-center gap-2 p-2 border-b border-ink-100">
         <input

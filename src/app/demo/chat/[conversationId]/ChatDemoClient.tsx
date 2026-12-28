@@ -569,7 +569,10 @@ export function ChatDemoClient({ conversationId }: Props) {
       </section>
 
       {/* Composer */}
-      <footer className="sticky bottom-0 border-t border-ink-100 bg-white">
+      <footer
+        className="sticky bottom-0 border-t border-ink-100 bg-white"
+        style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
+      >
         <div className="mx-auto flex max-w-xl items-end gap-2 px-4 py-3">
           <textarea
             value={draft}

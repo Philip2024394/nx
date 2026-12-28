@@ -52,7 +52,7 @@ export default function ProductCardMessage({
   }
   const image = payload.image;
   return (
-    <div className="mt-1 max-w-[280px] rounded-lg border border-ink-200 bg-white overflow-hidden">
+    <div className="mt-1 w-full max-w-[280px] sm:max-w-[320px] rounded-lg border border-ink-200 bg-white overflow-hidden">
       <div className="flex items-stretch">
         {image && (
           <div className="shrink-0 w-20 h-20 bg-ink-100">

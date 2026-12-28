@@ -1640,8 +1640,8 @@ function ChatView({
               let code = '';
               try { code = ((await r.json()) as { error?: string }).error ?? ''; } catch { /* ignore */ }
               setSendError(
-                code === 'attachment_not_supported_on_server'
-                  ? 'Attachments are not supported on the server yet. Only text messages send through.'
+                code === 'inline_attachment_not_supported'
+                  ? 'Attachments and photos are not supported on the server yet. Only text messages send through.'
                   : 'Message is too long to send.',
               );
             } else if (r.status === 403) {
