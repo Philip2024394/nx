@@ -143,7 +143,9 @@ export const PACKAGES: readonly Package[] = [
     stripePriceEnv: 'NEX_STRIPE_PRICE_BUSINESS_EUR',
     grants: [CAPABILITIES.BUSINESS, CAPABILITIES.VAULT],
     market: { allowedCountries: 'any', label: 'Worldwide (Ireland tax jurisdiction)' },
-    available: true,
+    // Disabled for limited free launch (2026-12-28 owner directive). Technical
+    // path remains complete; flip back to true when paid checkout is authorised.
+    available: false,
     receiptDescription: 'NEX Business monthly subscription — includes NEX Vault',
     disclosure: {
       policyVersion: VERSION_V1,
@@ -224,11 +226,11 @@ export const PACKAGES: readonly Package[] = [
     // Technical path is complete for Translator: catalogue entry +
     // universal checkout route + signature-verified webhook grant +
     // server-authoritative entitlement resolver + /api/translator/status.
-    // `available: true` is a technical-completion flag only; commercial
-    // decisions (refund window, Translator-specific cancellation
-    // semantics, provider selection for actual translation) remain
-    // owner decisions and are surfaced in the launch register.
-    available: true,
+    // Disabled for limited free launch (2026-12-28 owner directive).
+    // Commercial decisions (refund window, cancellation semantics,
+    // provider selection) are still outstanding and are surfaced in the
+    // launch register. Flip back to true when paid checkout is authorised.
+    available: false,
     receiptDescription: 'NEX Auto-translate — monthly subscription',
     disclosure: {
       policyVersion: VERSION_V1,
