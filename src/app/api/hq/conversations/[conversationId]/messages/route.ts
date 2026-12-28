@@ -27,7 +27,11 @@ import 'server-only';
 import { NextResponse, type NextRequest } from 'next/server';
 import { z } from 'zod';
 import { requireHqPermission } from '@/lib/hq/server/require-hq-permission';
-import { appendHqAuditEvent } from '@/lib/hq/audit/write';
+import {
+  appendHqAuditEvent,
+  appendHqAuditEventStrict,
+  HqAuditWriteError,
+} from '@/lib/hq/audit/write';
 import { sendAsManagedTransactional } from '@/lib/chat/transactional';
 import {
   mintOperationId,
@@ -36,6 +40,7 @@ import {
 } from '@/lib/hq/send-as/operation';
 import type { SendAsFailureCode } from '@/lib/hq/send-as/supabase';
 import { fingerprintIp, fingerprintUa } from '@/lib/server/error-logger-pure';
+import { checkSameOrigin } from '@/lib/security/same-origin';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -87,6 +92,19 @@ export async function POST(
 ): Promise<NextResponse> {
   const { conversationId } = await params;
 
+  // CSRF defence: HQ send-as is a high-trust state-changing endpoint.
+  // Every other /api write route enforces same-origin via Origin/Referer;
+  // this route had been missing the check (chat audit P0, owner-authorised
+  // Phase A fix 2026-12-28). Apply before any body parsing so the response
+  // shape is uniform with other routes under cross-origin probes.
+  const origin = checkSameOrigin(req);
+  if (!origin.allow) {
+    return NextResponse.json(
+      { error: 'forbidden_origin', reason: origin.reason },
+      { status: 403 },
+    );
+  }
+
   let raw: unknown;
   try {
     raw = await req.json();
@@ -99,9 +117,12 @@ export async function POST(
   }
 
   // Authorisation + managed-target gate.
+  // Fresh elevation is required — send-as is a high-trust action (Claude B
+  // Stage 1 finding #1, owner decision 2026-12-28 correction pass).
   const gate = await requireHqPermission(req, {
     permission: 'hq:messages:send_as',
     targetUserId: parsed.data.senderUserId,
+    requireElevation: true,
   });
   if (!gate.ok) return gate.response;
 
@@ -131,22 +152,38 @@ export async function POST(
   // Pre-tx audit: intent is observable even if the server dies before
   // the RPC returns. target.id is the operation_id so the audit log
   // joins straight back to the hq_operations ledger.
-  await appendHqAuditEvent({
-    req,
-    actorNexId: gate.ctx.user.id,
-    actorRole: gate.ctx.role,
-    elevationId: gate.ctx.elevationId,
-    action: 'message.send_as_requested_by_hq',
-    target: { table: 'hq_operations', id: operationId },
-    details: {
-      operation_id: operationId,
-      conversation_id: conversationId,
-      account_user_id: sendReq.senderUserId,
-      payload_fingerprint: fingerprint,
-      body_length: sendReq.body.length,
-      reply_to_message_id: sendReq.replyToMessageId,
-    },
-  });
+  //
+  // STRICT write. If the requested audit cannot be committed we MUST
+  // NOT invoke the protected RPC — otherwise an operation could succeed
+  // without its load-bearing pre-tx audit row, undermining the
+  // reconciliation contract (Claude B Stage 1 finding #6,
+  // owner correction pass 2026-12-28).
+  try {
+    await appendHqAuditEventStrict({
+      req,
+      actorNexId: gate.ctx.user.id,
+      actorRole: gate.ctx.role,
+      elevationId: gate.ctx.elevationId,
+      action: 'message.send_as_requested_by_hq',
+      target: { table: 'hq_operations', id: operationId },
+      details: {
+        operation_id: operationId,
+        conversation_id: conversationId,
+        account_user_id: sendReq.senderUserId,
+        payload_fingerprint: fingerprint,
+        body_length: sendReq.body.length,
+        reply_to_message_id: sendReq.replyToMessageId,
+      },
+    });
+  } catch (err) {
+    if (err instanceof HqAuditWriteError) {
+      return NextResponse.json(
+        { error: 'audit_precommit_failed', operationId },
+        { status: 500 },
+      );
+    }
+    throw err;
+  }
 
   // Atomic send. The completed audit is written INSIDE the RPC tx,
   // so on ok=true we do NOT write it again here.

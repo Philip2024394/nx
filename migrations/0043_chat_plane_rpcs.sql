@@ -172,6 +172,11 @@ begin
      and p_actor_user_id <> v_conv.visitor_user_id then
     raise exception 'conversation_not_participant' using errcode = 'P0002';
   end if;
+  -- Blocked-conversation guard: consistent with 0042 send-as policy.
+  -- Claude B Stage 1 finding #5, owner correction pass 2026-12-28.
+  if v_conv.status = 'blocked' then
+    raise exception 'conversation_blocked' using errcode = 'P0001';
+  end if;
 
   insert into message_reactions (message_id, emoji, user_id, created_at)
     values (p_message_id, p_emoji, p_actor_user_id, p_now)
@@ -194,6 +199,12 @@ grant  execute on function add_message_reaction(text, uuid, text, timestamptz) t
 
 -- =====================================================================
 -- remove_message_reaction — delete-if-exists; returns affected count.
+-- Enforces the same participant check as add_message_reaction
+-- (Claude B Stage 1 finding #4, owner correction pass 2026-12-28).
+-- The delete predicate already pins user_id so a caller can only
+-- remove its own reaction, but the participant check is required as
+-- defence-in-depth so that even a bug in the service-role caller
+-- cannot invoke this across unrelated conversations.
 -- =====================================================================
 
 -- REVIEW ONLY — do not apply without owner authorisation naming this file.
@@ -208,8 +219,24 @@ security definer
 set search_path = public
 as $$
 declare
+  v_msg messages%rowtype;
+  v_conv conversations%rowtype;
   v_affected integer;
 begin
+  select * into v_msg from messages where id = p_message_id;
+  if not found then
+    raise exception 'message_not_found' using errcode = 'P0001';
+  end if;
+
+  select * into v_conv from conversations where id = v_msg.conversation_id;
+  if not found then
+    raise exception 'conversation_not_found' using errcode = 'P0001';
+  end if;
+  if p_actor_user_id <> v_conv.owner_user_id
+     and p_actor_user_id <> v_conv.visitor_user_id then
+    raise exception 'conversation_not_participant' using errcode = 'P0002';
+  end if;
+
   delete from message_reactions
    where message_id = p_message_id
      and user_id = p_actor_user_id
@@ -220,7 +247,8 @@ end;
 $$;
 
 comment on function remove_message_reaction is
-  'Delete-if-exists reaction. Returns 0 if not present, 1 if removed.';
+  'Delete-if-exists reaction. Participant check enforced. '
+  'Returns 0 if not present, 1 if removed.';
 
 revoke execute on function remove_message_reaction(text, uuid, text) from public;
 revoke execute on function remove_message_reaction(text, uuid, text) from anon;

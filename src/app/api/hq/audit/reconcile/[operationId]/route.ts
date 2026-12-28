@@ -95,7 +95,13 @@ export async function GET(
     return NextResponse.json({ error: 'operation_id_malformed' }, { status: 400 });
   }
 
-  const gate = await requireHqPermission(req, { permission: 'hq:audit:reconcile' });
+  // Fresh elevation required — reconciliation is an operator-sensitive
+  // action even though read-only (Claude B Stage 1 finding #2,
+  // owner decision 2026-12-28 correction pass).
+  const gate = await requireHqPermission(req, {
+    permission: 'hq:audit:reconcile',
+    requireElevation: true,
+  });
   if (!gate.ok) return gate.response;
 
   const client = adminOrNull();

@@ -89,6 +89,21 @@ export async function findOrCreateConversationTransactional(
     p_first_message_preview: firstMessagePreview,
   });
   if (error) {
+    // Graceful degradation: if the migration has not been applied yet
+    // (Postgres SQLSTATE 42883 — undefined_function, surfaced by
+    // PostgREST / Supabase as "Could not find the function ... in the
+    // schema cache"), fall back to the in-process JSON store. Owner's
+    // launch-day doctrine — Supabase binding is real but the chat
+    // migrations are not yet applied; messaging must still work.
+    const msg = String(error.message ?? "");
+    const code = String((error as { code?: string }).code ?? "");
+    const isUndefinedFn =
+      code === "42883" ||
+      code === "PGRST202" ||
+      /Could not find the function|schema cache|undefined_function/i.test(msg);
+    if (isUndefinedFn) {
+      return jsonFindOrCreate(ownerUserId, visitorUserId, firstMessagePreview);
+    }
     throw new Error(`find_or_create_conversation_rpc_failed: ${error.message}`);
   }
   const row = Array.isArray(data) ? data[0] : data;
@@ -121,6 +136,17 @@ export async function insertMessageTransactional(
     p_reply_to_message_id: replyToMessageId,
   });
   if (error) {
+    // Graceful degradation — see findOrCreateConversationTransactional
+    // for the full rationale. Same SQLSTATE / schema-cache sentinel.
+    const msg = String(error.message ?? "");
+    const code = String((error as { code?: string }).code ?? "");
+    const isUndefinedFn =
+      code === "42883" ||
+      code === "PGRST202" ||
+      /Could not find the function|schema cache|undefined_function/i.test(msg);
+    if (isUndefinedFn) {
+      return jsonAddMessage(conversationId, senderUserId, body);
+    }
     throw new Error(`insert_message_rpc_failed: ${error.message}`);
   }
   const row = Array.isArray(data) ? data[0] : data;
