@@ -123,10 +123,11 @@ export async function insertMessageTransactional(
   senderUserId: string,
   body: string,
   replyToMessageId: string | null = null,
+  clientMessageId: string | null = null,
 ): Promise<Message> {
   const client = adminOrNull();
   if (!client) {
-    return jsonAddMessage(conversationId, senderUserId, body);
+    return jsonAddMessage(conversationId, senderUserId, body, clientMessageId);
   }
 
   const { data, error } = await client.rpc("insert_message", {

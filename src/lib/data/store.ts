@@ -1436,30 +1436,68 @@ export async function findConversationBetween(
   return existing ?? null;
 }
 
+/**
+ * Per-pair async mutex for `findOrCreateConversation`. Two near-simultaneous
+ * first-message POSTs between the same (owner, visitor) could each pass
+ * the "does the conversation exist?" check and both insert a new row, so
+ * the inbox then shows two conversations for the same relationship.
+ * `load()` is already awaited inside the critical section, so we need a
+ * JS-level lock keyed by the sorted pair. The map is in-process only
+ * (same process the JSON store lives in); the RPC path serialises at the
+ * database level via `find_or_create_conversation` (migrations/0017).
+ * Owner-authorised Phase B 2026-12-28.
+ */
+const _pairLocks = new Map<string, Promise<void>>();
+function _pairKey(ownerUserId: string, visitorUserId: string): string {
+  // Stable regardless of argument order so no race can slip through by
+  // swapping who the "owner" is.
+  const [a, b] = [ownerUserId, visitorUserId].sort();
+  return `${a}|${b}`;
+}
+async function _withPairLock<T>(key: string, body: () => Promise<T>): Promise<T> {
+  const prev = _pairLocks.get(key) ?? Promise.resolve();
+  let release!: () => void;
+  const next = new Promise<void>((resolve) => { release = resolve; });
+  _pairLocks.set(key, prev.then(() => next));
+  try {
+    await prev;
+    return await body();
+  } finally {
+    release();
+    // Only clear when this lock chain is the tail — otherwise a newer
+    // waiter is already enqueued.
+    if (_pairLocks.get(key) === prev.then(() => next)) {
+      _pairLocks.delete(key);
+    }
+  }
+}
+
 export async function findOrCreateConversation(
   ownerUserId: string,
   visitorUserId: string,
   firstMessagePreview: string
 ): Promise<Conversation> {
-  const s = await load();
-  const existing = Object.values(s.conversations).find(
-    (c) => c.ownerUserId === ownerUserId && c.visitorUserId === visitorUserId
-  );
-  if (existing) return existing;
-  const now = new Date().toISOString();
-  const c: Conversation = {
-    id: rid(),
-    ownerUserId,
-    visitorUserId,
-    status: 'pending',
-    firstMessagePreview: firstMessagePreview.slice(0, 200),
-    createdAt: now,
-    updatedAt: now,
-    lastMessageAt: now,
-  };
-  s.conversations[c.id] = c;
-  void persistSoon();
-  return c;
+  return _withPairLock(_pairKey(ownerUserId, visitorUserId), async () => {
+    const s = await load();
+    const existing = Object.values(s.conversations).find(
+      (c) => c.ownerUserId === ownerUserId && c.visitorUserId === visitorUserId
+    );
+    if (existing) return existing;
+    const now = new Date().toISOString();
+    const c: Conversation = {
+      id: rid(),
+      ownerUserId,
+      visitorUserId,
+      status: 'pending',
+      firstMessagePreview: firstMessagePreview.slice(0, 200),
+      createdAt: now,
+      updatedAt: now,
+      lastMessageAt: now,
+    };
+    s.conversations[c.id] = c;
+    void persistSoon();
+    return c;
+  });
 }
 
 export async function listInbox(ownerUserId: string): Promise<Conversation[]> {
@@ -1490,11 +1528,34 @@ export async function updateConversationStatus(
 export async function addMessage(
   conversationId: string,
   senderUserId: string,
-  body: string
+  body: string,
+  clientMessageId?: string | null,
 ): Promise<Message> {
   const s = await load();
+  // Server-side idempotency: if the caller supplied a clientMessageId
+  // and a message with the same (conversationId, senderUserId, clientMessageId)
+  // already exists, return it unchanged instead of inserting a duplicate.
+  // This covers retries from the offline queue, in-flight network timeouts,
+  // and double-taps on Send. Owner-authorised Phase B 2026-12-28.
+  if (clientMessageId) {
+    const dup = Object.values(s.messages).find(
+      (existing) =>
+        existing.conversationId === conversationId &&
+        existing.senderUserId === senderUserId &&
+        existing.clientMessageId === clientMessageId,
+    );
+    if (dup) return dup;
+  }
   const now = new Date().toISOString();
-  const m: Message = { id: rid(), conversationId, senderUserId, body, createdAt: now, readAt: null };
+  const m: Message = {
+    id: rid(),
+    conversationId,
+    senderUserId,
+    body,
+    createdAt: now,
+    readAt: null,
+    clientMessageId: clientMessageId ?? null,
+  };
   s.messages[m.id] = m;
   const c = s.conversations[conversationId];
   if (c) {

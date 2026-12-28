@@ -57,6 +57,12 @@ const Body = z.object({
   // Optional URL-reference attachment. Not inline bytes — see the top
   // of this file for the model.
   attachment: AttachmentSchema.optional(),
+  // Optional idempotency token minted by the client. When supplied, a
+  // retry of the exact same POST (same sender + conversation + token)
+  // returns the previously-stored message instead of inserting a
+  // duplicate. Bounded so an attacker can't exhaust the dedup table.
+  // Owner-authorised Phase B 2026-12-28.
+  clientMessageId: z.string().min(1).max(128).optional(),
 });
 
 /**
@@ -77,7 +83,7 @@ export async function POST(req: Request) {
   try { json = await req.json(); } catch { return bad('invalid_json'); }
   const parsed = Body.safeParse(json);
   if (!parsed.success) return bad('invalid_body');
-  const { ownerUserId, body, attachment } = parsed.data;
+  const { ownerUserId, body, attachment, clientMessageId } = parsed.data;
 
   // Attachment handling — URL-reference model only.
   //
@@ -189,7 +195,13 @@ export async function POST(req: Request) {
   if (conversation.status === 'blocked' || conversation.status === 'declined') {
     return bad('conversation_closed', 403);
   }
-  const message = await insertMessageTransactional(conversation.id, visitor.id, persistedBody);
+  const message = await insertMessageTransactional(
+    conversation.id,
+    visitor.id,
+    persistedBody,
+    null,
+    clientMessageId ?? null,
+  );
   return NextResponse.json({ conversation, message, attachment: attachment ?? null });
   } catch (err) {
     // eslint-disable-next-line no-console

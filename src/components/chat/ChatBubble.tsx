@@ -19,7 +19,7 @@
  *   - tombstone body when deletedForEveryoneAt is set
  */
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import Avatar from '@/components/Avatar';
 import type { Message } from '@/lib/types';
 import ReactionRow from './ReactionRow';
@@ -63,12 +63,59 @@ export default function ChatBubble({
   const mine = message.senderUserId === viewerUserId;
   const deleted = !!message.deletedForEveryoneAt;
 
+  // Touch long-press to open the MessageActions menu. The kebab button
+  // remains the pointer/keyboard affordance; long-press mirrors the
+  // iMessage/WhatsApp interaction on mobile. We only open on pointerup
+  // if the pointer has not moved beyond a small threshold — a scroll
+  // gesture starting on a bubble must not fire the menu.
+  const longPressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pressOrigin = useRef<{ x: number; y: number } | null>(null);
+  const pressFired = useRef(false);
+  const LONG_PRESS_MS = 450;
+  const MOVE_TOLERANCE_PX = 10;
+
+  function clearPressTimer() {
+    if (longPressTimer.current) {
+      clearTimeout(longPressTimer.current);
+      longPressTimer.current = null;
+    }
+  }
+  function handlePointerDown(e: React.PointerEvent<HTMLDivElement>) {
+    if (deleted || e.pointerType === 'mouse') return;
+    pressOrigin.current = { x: e.clientX, y: e.clientY };
+    pressFired.current = false;
+    clearPressTimer();
+    longPressTimer.current = setTimeout(() => {
+      pressFired.current = true;
+      setMenuOpen(true);
+    }, LONG_PRESS_MS);
+  }
+  function handlePointerMove(e: React.PointerEvent<HTMLDivElement>) {
+    if (!pressOrigin.current) return;
+    const dx = e.clientX - pressOrigin.current.x;
+    const dy = e.clientY - pressOrigin.current.y;
+    if (Math.hypot(dx, dy) > MOVE_TOLERANCE_PX) clearPressTimer();
+  }
+  function handlePointerEnd() {
+    clearPressTimer();
+    pressOrigin.current = null;
+  }
+
   const createdTime = new Date(message.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
   return (
     <div
       data-message-id={message.id}
       className={`flex gap-3 ${isFirstOfGroup ? 'pt-3' : 'pt-0.5'} ${isLastOfGroup ? 'pb-3 border-b border-ink-200/60' : 'pb-0'} px-3`}
+      onPointerDown={handlePointerDown}
+      onPointerMove={handlePointerMove}
+      onPointerUp={handlePointerEnd}
+      onPointerCancel={handlePointerEnd}
+      onContextMenu={(e) => {
+        // Prevent the browser's native long-press context menu from
+        // competing with our MessageActions popover on mobile Safari.
+        if (pressFired.current) e.preventDefault();
+      }}
     >
       <div className="shrink-0 w-9">
         {isFirstOfGroup && (

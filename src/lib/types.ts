@@ -594,6 +594,15 @@ export interface Message {
   createdAt: string;
   readAt?: string | null;
   /**
+   * Client-minted idempotency token. When present, server-side dedup
+   * returns the previously-stored message rather than creating a
+   * duplicate — covers retries from the offline queue, in-flight
+   * network timeouts, and double-taps on Send. Optional so legacy
+   * records and server-synthesised messages (e.g. HQ send-as) load
+   * unchanged. Owner-authorised Phase B 2026-12-28.
+   */
+  clientMessageId?: string | null;
+  /**
    * When present, this message is a reply addressed to a specific Status
    * item the recipient owns. The viewer surfaces a small quoted-context
    * header ("Re: your status at HH:MM") so the status owner can tell

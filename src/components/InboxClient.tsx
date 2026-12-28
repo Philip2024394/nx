@@ -52,6 +52,63 @@ export default function InboxClient({
   const [state, setState] = useState<Row[]>(rows);
   const [contactsOpen, setContactsOpen] = useState(false);
   const [contactsRefreshKey, setContactsRefreshKey] = useState(0);
+
+  // ─── Phase C: bounded inbox polling (owner-authorised 2026-12-28) ──
+  // "New messages must appear without manual page refresh" without
+  // introducing SSE/WebSockets. We poll `/api/inbox` while the page is
+  // visible, merge any deltas into existing rows (preserving React keys
+  // so open threads do not remount), and append genuinely new
+  // conversations. Polling halts entirely when the tab is hidden so
+  // backgrounded tabs do not burn battery or hit rate limits.
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const POLL_MS = 6000;
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+
+    async function tick() {
+      if (cancelled || document.visibilityState !== 'visible') return;
+      try {
+        const r = await fetch('/api/inbox', {
+          credentials: 'include',
+          cache: 'no-store',
+        });
+        if (!r.ok) return;
+        const data = (await r.json()) as { rows: Row[] };
+        if (cancelled) return;
+        setState((prev) => mergeInbox(prev, data.rows));
+      } catch {
+        // Polling is best-effort; swallow network blips so the next
+        // tick retries. Never surface transient errors to the user.
+      } finally {
+        if (!cancelled && document.visibilityState === 'visible') {
+          timer = setTimeout(tick, POLL_MS);
+        }
+      }
+    }
+
+    function onVisibility() {
+      if (document.visibilityState === 'visible') {
+        // Resume: fire a tick immediately so returning users see the
+        // latest state without waiting for the interval.
+        if (timer) { clearTimeout(timer); timer = null; }
+        void tick();
+      } else if (timer) {
+        clearTimeout(timer);
+        timer = null;
+      }
+    }
+
+    document.addEventListener('visibilitychange', onVisibility);
+    // Kick off the first poll one interval in so the server-hydrated
+    // snapshot is not immediately re-fetched on mount.
+    timer = setTimeout(tick, POLL_MS);
+    return () => {
+      cancelled = true;
+      if (timer) clearTimeout(timer);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, []);
   // Preview-mode demo contact (only active when URL carries `?demo=1`).
   // Nothing here touches the server store.
   const [demoOn, setDemoOn] = useState(false);
@@ -238,6 +295,7 @@ export default function InboxClient({
             meId={me.id}
             meDisplayName={me.displayName}
             isDemo={r.conversation.id === DEMO_CONVERSATION_ID}
+            unread={computeUnread(r, me.id)}
             onBlock={() => updateStatus(r.conversation.id, 'blocked')}
             detailsRef={(el) => { threadRefs.current[r.conversation.id] = el; }}
             onOpenConversation={onOpenConversation}
@@ -256,6 +314,59 @@ export default function InboxClient({
       )}
     </Wrapper>
   );
+}
+
+/**
+ * Merge a freshly-polled inbox snapshot into the current state.
+ *
+ * - Existing rows are updated in place (React keys preserved so any
+ *   `<details open>` thread does not remount and collapse).
+ * - Genuinely new conversations are appended at the top (server
+ *   already sorts by lastMessageAt desc).
+ * - The demo preview row (if active) is preserved untouched — it
+ *   never exists on the server.
+ * - Rows whose server-side status moved to blocked/declined still
+ *   show up in the archived section; we never silently drop a row
+ *   the user was reading.
+ *
+ * The merged `messages` list uses the incoming server list as
+ * authoritative. Local optimistic appends written by the Thread
+ * composer are keyed by server ids after the POST returns, so the
+ * next poll naturally converges without flicker.
+ */
+function mergeInbox(prev: Row[], next: Row[]): Row[] {
+  const demoRows = prev.filter((r) => r.conversation.id.startsWith('demo_conv_'));
+  const byId = new Map<string, Row>();
+  for (const r of prev) byId.set(r.conversation.id, r);
+  const merged: Row[] = [];
+  for (const row of next) {
+    const existing = byId.get(row.conversation.id);
+    if (existing) {
+      // Merge: keep the visitor reference stable; overwrite conversation
+      // + messages from the server (truth).
+      merged.push({
+        conversation: row.conversation,
+        visitor: row.visitor ?? existing.visitor,
+        messages: row.messages,
+      });
+    } else {
+      merged.push(row);
+    }
+  }
+  // Preserve demo preview rows at the front if they were present.
+  return demoRows.length > 0 ? [...demoRows, ...merged] : merged;
+}
+
+function computeUnread(row: Row, meId: string): number {
+  // "Unread" = messages addressed TO me that have no readAt stamp.
+  // The owner's existing message schema carries readAt?: string | null;
+  // treat both unset and null as unread.
+  let n = 0;
+  for (const m of row.messages) {
+    if (m.senderUserId === meId) continue;
+    if (!m.readAt) n += 1;
+  }
+  return n;
 }
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
@@ -299,6 +410,7 @@ function Thread({
   onBlock,
   detailsRef,
   isDemo = false,
+  unread = 0,
   onOpenConversation,
 }: {
   row: Row;
@@ -308,6 +420,12 @@ function Thread({
   detailsRef?: (el: HTMLDetailsElement | null) => void;
   isDemo?: boolean;
   /**
+   * Unread message count addressed to `meId` and not yet marked read.
+   * Optional so container embeddings can omit it; defaults to 0.
+   * Owner-authorised Phase C 2026-12-28.
+   */
+  unread?: number;
+  /**
    * Decision 10, Option Ia. When provided, tapping the <summary>
    * intercepts the default <details> toggle and routes to the
    * surrounding container's Chat tab instead. When omitted
@@ -316,13 +434,53 @@ function Thread({
    */
   onOpenConversation?: (row: Row) => void;
 }) {
-  const [text, setText] = useState('');
+  // Draft persistence (Phase D2, owner-authorised 2026-12-28). Per-conversation
+  // localStorage key — survives refresh but stays device-local. Demo rows
+  // never persist (prefix guard). Guard every window access so SSR is safe.
+  const draftKey = `nex:chat:draft:${row.conversation.id}`;
+  const [text, setText] = useState<string>(() => {
+    if (typeof window === 'undefined') return '';
+    if (row.conversation.id.startsWith('demo_conv_') || isDemo) return '';
+    try { return window.localStorage.getItem(draftKey) ?? ''; } catch { return ''; }
+  });
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if (isDemo || row.conversation.id.startsWith('demo_conv_')) return;
+    try {
+      if (text.length === 0) window.localStorage.removeItem(draftKey);
+      else window.localStorage.setItem(draftKey, text);
+    } catch {
+      /* quota exhausted or storage disabled — fail silently */
+    }
+  }, [text, draftKey, isDemo, row.conversation.id]);
+
   const [msgs, setMsgs] = useState(row.messages);
+  // Reflect polled server updates into the thread's local message list
+  // whenever the parent passes a refreshed row (poll merge). We trust
+  // the server order; local optimistic appends have already been
+  // reconciled by a previous poll before this effect fires.
+  useEffect(() => {
+    setMsgs(row.messages);
+  }, [row.messages]);
   const [isPending, startTransition] = useTransition();
   const [callOpen, setCallOpen] = useState(false);
-  function send(bodyOverride?: string) {
+  const [attachBusy, setAttachBusy] = useState(false);
+  const [attachError, setAttachError] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Mint a stable client-side idempotency token per POST. Format is a
+  // low-collision random string — we only need per-conversation uniqueness
+  // for the dedup window on the server. Owner-authorised Phase B 2026-12-28.
+  function mintClientMessageId(): string {
+    const rnd = (typeof crypto !== 'undefined' && 'randomUUID' in crypto)
+      ? crypto.randomUUID()
+      : `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+    return `cmid_${rnd}`;
+  }
+
+  function send(bodyOverride?: string, attachment?: { kind: 'image'; url: string; mimeType?: string; width?: number; height?: number; sizeBytes?: number }) {
     const body = (bodyOverride ?? text).trim();
-    if (!body) return;
+    if (!body && !attachment) return;
     if (!bodyOverride) setText('');
     // Preview-mode: echo locally only; never hit the server. After a
     // short beat, append a demo reply (slash commands trigger the
@@ -341,14 +499,21 @@ function Thread({
       }, 900);
       return;
     }
+    const clientMessageId = mintClientMessageId();
     startTransition(async () => {
       // Owner reply: simulate by hitting the messages endpoint as the owner.
       // Since our API uses the visitor (= caller) as sender, this works when
       // the owner is logged in; their id becomes the sender, and the
-      // conversation already exists.
+      // conversation already exists. clientMessageId lets the server
+      // dedup a retry of the exact same POST.
       const r = await fetch('/api/messages', {
         method: 'POST', headers: { 'content-type': 'application/json' }, credentials: 'include',
-        body: JSON.stringify({ ownerUserId: row.conversation.visitorUserId, body }),
+        body: JSON.stringify({
+          ownerUserId: row.conversation.visitorUserId,
+          body: body || ' ', // The API requires body.min(1); whitespace stands in for pure-attachment sends.
+          clientMessageId,
+          ...(attachment ? { attachment } : {}),
+        }),
       });
       if (r.ok) {
         const data = await r.json() as { message: { id: string; senderUserId: string; body: string; createdAt: string; readAt?: string } };
@@ -356,7 +521,75 @@ function Thread({
       }
     });
   }
+
+  async function handleAttachmentPick(ev: React.ChangeEvent<HTMLInputElement>) {
+    const file = ev.target.files?.[0];
+    // Always reset the input so picking the same file twice still fires change.
+    ev.target.value = '';
+    if (!file) return;
+    setAttachError(null);
+    setAttachBusy(true);
+    try {
+      const form = new FormData();
+      form.append('file', file);
+      const up = await fetch('/api/upload/live-media', {
+        method: 'POST',
+        credentials: 'include',
+        body: form,
+      });
+      if (!up.ok) {
+        const j = await up.json().catch(() => ({ error: 'upload_failed' }));
+        setAttachError(typeof j.error === 'string' ? j.error : 'upload_failed');
+        return;
+      }
+      const data = await up.json() as {
+        ok: boolean;
+        src: string;
+        mimeType?: string;
+        kind?: 'image' | 'video';
+        width?: number;
+        height?: number;
+        sizeBytes?: number;
+      };
+      if (!data.ok || !data.src) {
+        setAttachError('upload_failed');
+        return;
+      }
+      // /api/messages only accepts image attachments today (see route
+      // comments). Reject videos at the UI with an honest message rather
+      // than letting the API 415 after the upload has already succeeded.
+      if (data.kind && data.kind !== 'image') {
+        setAttachError('videos_not_supported_yet');
+        return;
+      }
+      send('', {
+        kind: 'image',
+        url: data.src,
+        mimeType: data.mimeType,
+        width: data.width,
+        height: data.height,
+        sizeBytes: data.sizeBytes,
+      });
+    } catch {
+      setAttachError('network_error');
+    } finally {
+      setAttachBusy(false);
+    }
+  }
+
+  // Server stores attachments as a sentinel on the message body:
+  // "<text>\n[📷 photo] /uploads/live-media/..."  — we need to split
+  // the trailing URL off and render it as an image. Legacy inline-data
+  // photos (data: URLs) are still supported via the dataPrefix branch.
   const photoPrefix = '[📷 photo]\n';
+  const photoUrlSentinel = '\n[📷 photo] ';
+  function splitAttachment(body: string): { text: string; imgUrl: string | null } {
+    const idx = body.lastIndexOf(photoUrlSentinel);
+    if (idx === -1) return { text: body, imgUrl: null };
+    const url = body.slice(idx + photoUrlSentinel.length).trim();
+    if (!url.startsWith('/uploads/live-media/')) return { text: body, imgUrl: null };
+    return { text: body.slice(0, idx), imgUrl: url };
+  }
   return (
     <details ref={detailsRef} className="px-4 py-3 border-b border-ink-100" open>
       <summary
@@ -368,6 +601,15 @@ function Thread({
           <span className="ml-2 inline-block align-middle text-[9px] font-bold uppercase tracking-wide rounded-full bg-brand-500 text-white px-1.5 py-0.5">Demo</span>
         )}
         <span className="text-ink-400 ml-2 font-mono text-xs">{row.visitor?.nexId}</span>
+        {unread > 0 && (
+          <span
+            aria-label={`${unread} unread`}
+            data-testid="inbox-unread-count"
+            className="ml-2 inline-flex items-center justify-center min-w-[18px] h-[18px] rounded-full bg-brand-500 text-white text-[10px] font-bold px-1.5 align-middle"
+          >
+            {unread > 99 ? '99+' : unread}
+          </span>
+        )}
       </summary>
       <div className="mt-2 flex flex-col bg-white rounded-lg max-h-72 overflow-y-auto">
         {msgs.map((m, i) => {
@@ -391,6 +633,25 @@ function Thread({
                 <div className="mt-1 rounded-lg overflow-hidden max-w-[260px]">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img src={dataUrl} alt="Shared photo" className="block w-full h-auto" />
+                </div>
+              );
+            }
+          }
+          if (!inner) {
+            // URL-reference photo sentinel (owner-authorised Phase D 2026-12-28).
+            // The server packs `attachment.url` as a trailing newline-prefixed
+            // sentinel so the sidecar JSON model stays one string per message.
+            const { text, imgUrl } = splitAttachment(m.body);
+            if (imgUrl) {
+              inner = (
+                <div className="mt-1 space-y-1">
+                  {text && (
+                    <div className="whitespace-pre-wrap break-words text-[15px]">{text}</div>
+                  )}
+                  <div className="rounded-lg overflow-hidden max-w-[260px]">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={imgUrl} alt="Shared photo" className="block w-full h-auto" />
+                  </div>
                 </div>
               );
             }
@@ -432,10 +693,39 @@ function Thread({
       </div>
       <div className="mt-2 flex items-center gap-2">
         <CallCentreTriggerButton onClick={() => setCallOpen(true)} />
+        {/* Attachment picker (Phase D1, owner-authorised 2026-12-28). Posts
+            to /api/upload/live-media which enforces the claimed-user +
+            MIME + size gates; we then send a message whose attachment
+            field names the returned URL. Hidden input keeps the chrome
+            tidy on mobile. */}
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept="image/jpeg,image/png,image/webp"
+          className="hidden"
+          data-testid="chat-attach-input"
+          onChange={handleAttachmentPick}
+        />
+        <button
+          type="button"
+          onClick={() => fileInputRef.current?.click()}
+          disabled={attachBusy || isDemo}
+          aria-label="Attach image"
+          title="Attach image"
+          data-testid="chat-attach-button"
+          className="px-2 py-2 rounded-md border border-ink-200 text-ink-700 text-xs disabled:opacity-40"
+        >
+          {attachBusy ? '…' : '📎'}
+        </button>
         <input value={text} onChange={(e) => setText(e.target.value)} placeholder="Reply…" className="flex-1 px-2 py-2 rounded-md border border-ink-200 text-sm" />
         <button onClick={() => send()} disabled={isPending || !text.trim()} className="px-3 py-1 rounded-md bg-brand-500 text-white text-sm disabled:opacity-40">Send</button>
         <button onClick={onBlock} className="px-2 py-1 rounded-md border border-ink-200 text-xs text-off">Block</button>
       </div>
+      {attachError && (
+        <div role="status" aria-live="polite" className="mt-1 text-[11px] text-off">
+          Could not attach image: {attachError}
+        </div>
+      )}
       {/* Inbox has multiple threads stacked, so render the panel as a fixed
           overlay bound to this thread. Preserves the open conversation
           underneath — thread state is retained in React state. */}
