@@ -137,6 +137,14 @@ export async function POST(req: Request) {
   if (!owner) return bad('owner_not_found', 404);
   if (owner.id === visitor.id) return bad('cannot_message_self');
 
+  // ─── M-1 (owner-sealed 2026-12-29) ───────────────────────────────────
+  // Friends Chat architecture doctrine: "Subscription tier NEVER blocks
+  // personal friend-to-friend communication." The previous 2026-12-28
+  // two-tier gate (free → relay, lookup-failed → 503) was removed here
+  // under explicit owner approval. Personal messaging now flows through
+  // this route regardless of tier; the storage-boundary gate below still
+  // enforces write-destination policy.
+
   // Per-visitor rate limit — 30 messages per minute is comfortable for humans.
   if (!allow(`msg:${visitor.id}`, 30, 60_000)) return bad('rate_limited', 429);
   // First-message rate limit per visitor+owner pair to curb spam.
