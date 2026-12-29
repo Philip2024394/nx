@@ -13,6 +13,7 @@
 import { useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import type { Package } from '@/lib/billing/catalog';
+import { CTAPillButton } from '@/components/ui/CTAPill';
 
 export function ConfirmCheckoutButton({ pkg }: { pkg: Package }) {
   const router = useRouter();
@@ -73,14 +74,13 @@ export function ConfirmCheckoutButton({ pkg }: { pkg: Package }) {
             : 'this is a one-time purchase and does not renew.'}
         </span>
       </label>
-      <button
-        type="button"
+      <CTAPillButton
         disabled={!accepted || busy}
         onClick={onConfirm}
-        className="w-full inline-flex items-center justify-center rounded-md bg-brand-500 text-white py-3 text-sm font-semibold hover:bg-brand-600 disabled:bg-ink-200 disabled:text-ink-400 disabled:cursor-not-allowed"
+        className="w-full"
       >
         {busy ? 'Redirecting to Stripe…' : 'Continue to secure payment'}
-      </button>
+      </CTAPillButton>
       {error && (
         <p role="alert" className="text-sm text-red-600">
           {error === 'policy_not_accepted'

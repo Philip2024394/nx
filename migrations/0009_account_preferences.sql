@@ -8,9 +8,11 @@
 --                 ijvqdvsvwtwxzcqmoqit is nexapp's production project
 --                 and is BLOCKED for NX.
 --
--- Scope (owner sealed 2026-12-22):
---   Adds four owner-controlled preference fields to nex_users to back
---   the Account Settings control centre (D:\nx):
+-- Scope (owner sealed 2026-12-22, naming reconciled 2026-12-28):
+--   Adds four owner-controlled preference fields to users to back
+--   the Account Settings control centre (D:\nx). The canonical table
+--   name is `users` per migration 0001; earlier revisions of this file
+--   referenced `users` which does not exist in the canonical set.
 --     - shop_enabled        : when false, public shop is "unavailable",
 --                             listings are not discoverable, new enquiries
 --                             are rejected. Existing conversations,
@@ -48,27 +50,27 @@
 begin;
 
 -- =====================================================================
--- Part A — Preference columns on nex_users
+-- Part A — Preference columns on users
 -- =====================================================================
 
-alter table nex_users
+alter table users
   add column if not exists shop_enabled        boolean not null default true;
 
-alter table nex_users
+alter table users
   add column if not exists status_enabled      boolean not null default true;
 
-alter table nex_users
+alter table users
   add column if not exists accepts_enquiries   boolean not null default true;
 
-alter table nex_users
+alter table users
   add column if not exists profile_visibility  text    not null default 'public';
 
 -- Guard allowed values for profile_visibility.
-alter table nex_users
-  drop constraint if exists nex_users_profile_visibility_check;
+alter table users
+  drop constraint if exists users_profile_visibility_check;
 
-alter table nex_users
-  add  constraint nex_users_profile_visibility_check
+alter table users
+  add  constraint users_profile_visibility_check
   check (profile_visibility in ('public','contacts','hidden'));
 
 -- =====================================================================
@@ -78,22 +80,22 @@ alter table nex_users
 -- indexes keep them cheap for the common case (defaults).
 -- =====================================================================
 
-create index if not exists nex_users_shop_disabled_idx
-  on nex_users (id)
+create index if not exists users_shop_disabled_idx
+  on users (id)
   where shop_enabled = false;
 
-create index if not exists nex_users_status_disabled_idx
-  on nex_users (id)
+create index if not exists users_status_disabled_idx
+  on users (id)
   where status_enabled = false;
 
-create index if not exists nex_users_profile_visibility_idx
-  on nex_users (profile_visibility)
+create index if not exists users_profile_visibility_idx
+  on users (profile_visibility)
   where profile_visibility <> 'public';
 
 -- =====================================================================
 -- Part C — RLS (unchanged doctrine)
 -- =====================================================================
--- nex_users is already governed by its existing RLS posture. This
+-- users is already governed by its existing RLS posture. This
 -- migration adds columns only; it does not alter or add policies.
 -- Server routes use service_role and perform the server-side
 -- authorisation check (visitor identity via nex_sid) before reading or

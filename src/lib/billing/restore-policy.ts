@@ -1,4 +1,4 @@
-import type { ShopSubscription } from '../types';
+import type { ShopSubscription } from '../types.ts';
 
 /**
  * CC-W3-1 — persistence restore policy (Option C, owner-sealed 2026-12-19).

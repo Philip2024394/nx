@@ -33,6 +33,22 @@ const VARIANT_AXIS = z.enum([
   'style', 'finish', 'fit', 'pack_size', 'other',
 ]);
 
+const SizeChart = z.object({
+  unit: z.enum(['cm', 'in', '']).optional(),
+  columns: z.array(z.string().max(20)).max(12),
+  rows: z.array(z.object({
+    label: z.string().max(12),
+    values: z.array(z.string().max(16)).max(12),
+  })).max(30),
+});
+
+const FAQ = z.object({
+  question: z.string().min(1).max(160),
+  answer: z.string().min(1).max(1200),
+});
+
+const AUDIENCE = z.enum(['mens', 'womens', 'children', 'unisex']);
+
 const Variant = z.object({
   axis: VARIANT_AXIS,
   label: z.string().min(1).max(80),
@@ -66,6 +82,14 @@ const New = z.object({
   sampleRequestTime: z.string().max(80).optional(),
   tags: z.array(z.string().min(1).max(40)).max(20).optional(),
   variants: z.array(Variant).max(50).optional(),
+  sizeChart: SizeChart.optional(),
+  // Universal product basics (sealed 2026-12-29)
+  sku: z.string().max(80).optional(),
+  condition: z.enum(['new', 'used', 'refurbished']).optional(),
+  audience: AUDIENCE.optional(),
+  packageSize: z.string().max(80).optional(),
+  packageWeightKg: z.number().positive().max(10_000).optional(),
+  faqs: z.array(FAQ).max(20).optional(),
   // Promotional fields. The client never sends a calculated promo
   // price — only the percentage from the whitelist and an optional
   // expiry. The server derives the promo price on read.
@@ -265,6 +289,13 @@ export async function POST(req: Request) {
     sampleRequestTime: parsed.data.sampleRequestTime ?? null,
     tags: parsed.data.tags ?? null,
     variants: variants.length > 0 ? variants : undefined,
+    sizeChart: parsed.data.sizeChart ?? null,
+    sku: parsed.data.sku ?? null,
+    condition: parsed.data.condition ?? null,
+    audience: parsed.data.audience ?? null,
+    packageSize: parsed.data.packageSize ?? null,
+    packageWeightKg: parsed.data.packageWeightKg ?? null,
+    faqs: parsed.data.faqs ?? null,
   });
   return NextResponse.json({ product: p });
   } catch (err) {

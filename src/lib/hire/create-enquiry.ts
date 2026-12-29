@@ -76,7 +76,24 @@ export async function createHireEnquiry(
   });
 
   if (error) {
-    return { ok: false, code: error.message, message: error.message };
+    // Graceful degradation — if the RPC has not been applied yet
+    // (Postgres SQLSTATE 42883, PostgREST PGRST202, or the Supabase
+    // schema-cache "Could not find the function" string), fall back
+    // to the local JSON implementation. Parity with
+    // src/lib/chat/transactional.ts. Any OTHER error surfaces as
+    // persistence_unavailable to the caller.
+    const errMsg = String(error.message ?? "");
+    const errCode = String((error as { code?: string }).code ?? "");
+    const isUndefinedFn =
+      errCode === "42883" ||
+      errCode === "PGRST202" ||
+      /Could not find the function|schema cache|undefined_function/i.test(errMsg);
+    if (isUndefinedFn) {
+      // eslint-disable-next-line no-console
+      console.warn('[hire/create-enquiry] create_hire_enquiry RPC missing — falling back to JSON store. Apply migrations 0015/0016/0028/0030.');
+      return createHireEnquiryLocal(input);
+    }
+    return { ok: false, code: errMsg, message: errMsg };
   }
 
   const row = Array.isArray(data) ? data[0] : data;

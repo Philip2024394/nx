@@ -118,6 +118,22 @@ export const TradeConsumablesSpec = commonBase.extend({
   pack_size: z.string().max(40).optional(),
 });
 
+// Tool Belt shared schema — one shape covers every trade-specific
+// tool-belt category. The trade itself is encoded in the categoryId
+// (tool_belts_<trade>), so faceted browsing, search filters and
+// analytics can group by trade without another spec field.
+export const ToolBeltSpec = commonBase.extend({
+  belt_style: z.string().min(1).max(60),           // e.g. double-pouch, single-side, rig, apron
+  belt_material: z.string().max(60).optional(),    // e.g. leather, nylon, canvas, composite
+  pocket_count: z.number().int().positive().max(40).optional(),
+  hip_size_range: z.string().max(40).optional(),   // e.g. 28-42 in, 70-110 cm
+  suspenders_included: z.boolean().optional(),
+  padded_back_support: z.boolean().optional(),
+  load_rating_kg: z.number().positive().optional(),
+  colour: z.string().max(40).optional(),
+  handed: z.enum(["right", "left", "ambidextrous"]).optional(),
+});
+
 const conditionField: SpecFieldConfig = {
   key: "condition", label: "Condition", kind: "select", required: true,
   options: [
@@ -133,6 +149,55 @@ const baseFields: readonly SpecFieldConfig[] = [
   { key: "model", label: "Model", kind: "text", maxLength: 80 },
   { key: "warranty_months", label: "Warranty (months)", kind: "number", min: 0 },
   { key: "weight_kg", label: "Weight (kg)", kind: "number", min: 0 },
+];
+
+// ─── Tool Belts (per-trade) ─────────────────────────────────────────
+// Shared field configuration for every trade-specific tool-belt
+// category. Keeping it DRY: a single `buildToolBeltSpec(categoryId,
+// tradeLabel)` factory generates each (dept, cat) entry so adding a
+// new trade is a one-line change. Declared BEFORE the main
+// ToolsDiyConstructionSpecs array so the spread below is TDZ-safe.
+const toolBeltFields: readonly SpecFieldConfig[] = [
+  { key: "belt_style", label: "Belt style", kind: "text", required: true, maxLength: 60, placeholder: "e.g. double-pouch, rig, apron" },
+  ...baseFields,
+  { key: "belt_material", label: "Belt material", kind: "text", maxLength: 60, placeholder: "e.g. leather, nylon, canvas" },
+  { key: "pocket_count", label: "Pocket count", kind: "number", min: 0 },
+  { key: "hip_size_range", label: "Hip size range", kind: "text", maxLength: 40, placeholder: "e.g. 28-42 in · 70-110 cm" },
+  { key: "suspenders_included", label: "Suspenders included", kind: "boolean" },
+  { key: "padded_back_support", label: "Padded back support", kind: "boolean" },
+  { key: "load_rating_kg", label: "Load rating (kg)", kind: "number", min: 0 },
+  { key: "colour", label: "Colour", kind: "text", maxLength: 40 },
+  { key: "handed", label: "Handed", kind: "select", options: [
+    { value: "right", label: "Right-handed" },
+    { value: "left", label: "Left-handed" },
+    { value: "ambidextrous", label: "Ambidextrous" },
+  ]},
+];
+
+function buildToolBeltSpec(categoryId: string, label: string): CategorySpec {
+  return {
+    departmentId: "tools_diy_construction",
+    categoryId,
+    label,
+    schema: ToolBeltSpec,
+    fields: toolBeltFields,
+  };
+}
+
+const toolBeltSpecs: readonly CategorySpec[] = [
+  buildToolBeltSpec("tool_belts_scaffolder", "Tool Belt · Scaffolder"),
+  buildToolBeltSpec("tool_belts_carpenter", "Tool Belt · Carpenter"),
+  buildToolBeltSpec("tool_belts_bricklayer", "Tool Belt · Bricklayer"),
+  buildToolBeltSpec("tool_belts_blocklayer", "Tool Belt · Block Layer"),
+  buildToolBeltSpec("tool_belts_electrician", "Tool Belt · Electrician"),
+  buildToolBeltSpec("tool_belts_plumber", "Tool Belt · Plumber"),
+  buildToolBeltSpec("tool_belts_painter", "Tool Belt · Painter"),
+  buildToolBeltSpec("tool_belts_drywaller", "Tool Belt · Drywaller"),
+  buildToolBeltSpec("tool_belts_roofer", "Tool Belt · Roofer"),
+  buildToolBeltSpec("tool_belts_steel_fixer", "Tool Belt · Steel Fixer"),
+  buildToolBeltSpec("tool_belts_glazier", "Tool Belt · Glazier"),
+  buildToolBeltSpec("tool_belts_tiler", "Tool Belt · Tiler"),
+  buildToolBeltSpec("tool_belts_general", "Tool Belt · General Construction"),
 ];
 
 export const ToolsDiyConstructionSpecs: readonly CategorySpec[] = [
@@ -239,4 +304,5 @@ export const ToolsDiyConstructionSpecs: readonly CategorySpec[] = [
     ...baseFields,
     { key: "pack_size", label: "Pack size", kind: "text", maxLength: 40 },
   ]},
+  ...toolBeltSpecs,
 ];

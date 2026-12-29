@@ -24,9 +24,15 @@
  */
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
+import PhoneFrame from "@/components/PhoneFrame";
 import { requireClaimedHireActor } from "@/lib/hire/session-identity";
 import { readHireEnquiryForActor } from "@/lib/hire/rpc";
 import { EnquiryActions } from "./EnquiryActions";
+import { SectionCard } from "@/components/ui/SectionCard";
+
+// Layout policy (owner directive, sealed): on desktop this page
+// renders inside the iPhone chassis via <PhoneFrame/>; on mobile the
+// chassis is dropped.
 
 const ENQUIRY_UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -128,37 +134,49 @@ export default async function HireEnquiryDetailPage({
   if (!outcome.ok) {
     if (outcome.code === "not_participant") {
       return (
-        <main className="mx-auto max-w-3xl p-6">
-          <h1 className="text-2xl font-semibold">Not available</h1>
-          <p className="mt-4 text-sm text-gray-600">
-            This enquiry is private to its customer and creator. If you
-            believe you should have access, check that you are signed in
-            under the same NEX account that was party to the enquiry.
-          </p>
-          <p className="mt-6 text-sm">
-            <Link href="/my-hires" className="text-blue-600 hover:underline">
-              ← Back to My Hires
-            </Link>
-          </p>
+        <main className="min-h-screen bg-ink-50/50 sm:bg-ink-100/40">
+          <PhoneFrame ariaLabel="Hire enquiry — mobile preview">
+            <div className="p-6">
+              <h1 className="text-2xl font-semibold">Not available</h1>
+              <p className="mt-4 text-sm text-gray-600">
+                This enquiry is private to its customer and creator. If you
+                believe you should have access, check that you are signed in
+                under the same NEX account that was party to the enquiry.
+              </p>
+              <p className="mt-6 text-sm">
+                <Link href="/my-hires" className="text-blue-600 hover:underline">
+                  ← Back to My Hires
+                </Link>
+              </p>
+            </div>
+          </PhoneFrame>
         </main>
       );
     }
     if (outcome.code === "supabase_not_bound") {
       return (
-        <main className="mx-auto max-w-3xl p-6">
-          <h1 className="text-2xl font-semibold">Awaiting data binding</h1>
-          <p className="mt-4 text-sm text-gray-600">
-            Hire enquiries become visible once the NEX Supabase project
-            is bound. Nothing is shown until the real data source is
-            reachable — NEX does not fabricate activity.
-          </p>
+        <main className="min-h-screen bg-ink-50/50 sm:bg-ink-100/40">
+          <PhoneFrame ariaLabel="Hire enquiry — mobile preview">
+            <div className="p-6">
+              <h1 className="text-2xl font-semibold">Awaiting data binding</h1>
+              <p className="mt-4 text-sm text-gray-600">
+                Hire enquiries become visible once the NEX Supabase project
+                is bound. Nothing is shown until the real data source is
+                reachable — NEX does not fabricate activity.
+              </p>
+            </div>
+          </PhoneFrame>
         </main>
       );
     }
     return (
-      <main className="mx-auto max-w-3xl p-6">
-        <h1 className="text-2xl font-semibold">Couldn&apos;t load enquiry</h1>
-        <p className="mt-4 text-sm text-gray-600">{outcome.message}</p>
+      <main className="min-h-screen bg-ink-50/50 sm:bg-ink-100/40">
+        <PhoneFrame ariaLabel="Hire enquiry — mobile preview">
+          <div className="p-6">
+            <h1 className="text-2xl font-semibold">Couldn&apos;t load enquiry</h1>
+            <p className="mt-4 text-sm text-gray-600">{outcome.message}</p>
+          </div>
+        </PhoneFrame>
       </main>
     );
   }
@@ -175,7 +193,9 @@ export default async function HireEnquiryDetailPage({
   const canAcceptOrDecline = role === "creator" && enquiry.status === "open";
 
   return (
-    <main className="mx-auto max-w-3xl space-y-6 p-6">
+    <main className="min-h-screen bg-ink-50/50 sm:bg-ink-100/40">
+      <PhoneFrame ariaLabel="Hire enquiry — mobile preview">
+        <div className="p-6 space-y-6">
       <nav className="text-sm">
         <Link href="/my-hires" className="text-blue-600 hover:underline">
           ← My Hires
@@ -198,49 +218,43 @@ export default async function HireEnquiryDetailPage({
       </header>
 
       {/* Parties */}
-      <section className="rounded-xl border border-gray-200 p-4">
-        <h2 className="text-sm font-semibold uppercase tracking-wide text-gray-600">
-          Parties
-        </h2>
-        <dl className="mt-3 grid grid-cols-1 gap-3 text-sm sm:grid-cols-2">
+      <SectionCard title="Parties" icon={<SectionPartiesGlyph />}>
+        <dl className="mt-1 grid grid-cols-1 gap-3 text-sm sm:grid-cols-2 px-1">
           <div>
-            <dt className="text-xs text-gray-500">Customer</dt>
+            <dt className="text-xs text-ink-500">Customer</dt>
             <dd className="font-medium">
               {enquiry.customerDisplayName ?? "(name unavailable)"}
             </dd>
           </div>
           <div>
-            <dt className="text-xs text-gray-500">Creator</dt>
+            <dt className="text-xs text-ink-500">Creator</dt>
             <dd className="font-medium">
               {enquiry.creatorDisplayName ?? "(name unavailable)"}
             </dd>
           </div>
         </dl>
-      </section>
+      </SectionCard>
 
       {/* Agreed scope — the immutable customer_* snapshot */}
-      <section className="rounded-xl border border-gray-200 p-4">
-        <h2 className="text-sm font-semibold uppercase tracking-wide text-gray-600">
-          Agreed scope
-        </h2>
-        <p className="mt-1 text-[11px] text-gray-500">
+      <SectionCard title="Agreed scope" icon={<SectionScopeGlyph />}>
+        <p className="text-[11px] text-ink-500 px-1">
           This is the server-authoritative, DB-immutable snapshot the
           customer submitted. Neither party can edit it after submission.
         </p>
 
-        <dl className="mt-4 space-y-4 text-sm">
+        <dl className="mt-3 space-y-4 text-sm px-1">
           <div>
-            <dt className="text-xs uppercase tracking-wide text-gray-500">
+            <dt className="text-xs uppercase tracking-wide text-ink-500">
               Project description
             </dt>
-            <dd className="mt-1 whitespace-pre-wrap text-gray-900">
+            <dd className="mt-1 whitespace-pre-wrap text-ink-900">
               {enquiry.customerScopeDescription ?? "—"}
             </dd>
           </div>
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
-              <dt className="text-xs uppercase tracking-wide text-gray-500">
+              <dt className="text-xs uppercase tracking-wide text-ink-500">
                 Agreed price
               </dt>
               <dd className="mt-1 font-mono">
@@ -251,7 +265,7 @@ export default async function HireEnquiryDetailPage({
               </dd>
             </div>
             <div>
-              <dt className="text-xs uppercase tracking-wide text-gray-500">
+              <dt className="text-xs uppercase tracking-wide text-ink-500">
                 Deadline
               </dt>
               <dd className="mt-1 font-mono">
@@ -261,12 +275,12 @@ export default async function HireEnquiryDetailPage({
           </div>
 
           <div>
-            <dt className="text-xs uppercase tracking-wide text-gray-500">
+            <dt className="text-xs uppercase tracking-wide text-ink-500">
               Deliverables
             </dt>
             <dd className="mt-1">
               {deliverables.length === 0 ? (
-                <span className="text-gray-500">
+                <span className="text-ink-500">
                   None listed by the customer.
                 </span>
               ) : (
@@ -275,7 +289,7 @@ export default async function HireEnquiryDetailPage({
                     <li key={i}>
                       <span className="font-medium">{d.label}</span>
                       {d.note ? (
-                        <span className="text-gray-600"> — {d.note}</span>
+                        <span className="text-ink-600"> — {d.note}</span>
                       ) : null}
                     </li>
                   ))}
@@ -285,25 +299,25 @@ export default async function HireEnquiryDetailPage({
           </div>
 
           <div>
-            <dt className="text-xs uppercase tracking-wide text-gray-500">
+            <dt className="text-xs uppercase tracking-wide text-ink-500">
               Milestones
             </dt>
             <dd className="mt-1">
               {milestones.length === 0 ? (
-                <span className="text-gray-500">
+                <span className="text-ink-500">
                   No milestones specified. The customer indicated a single
                   delivery against the deadline above.
                 </span>
               ) : (
                 <ol className="space-y-2">
                   {milestones.map((m, i) => (
-                    <li key={i} className="rounded border border-gray-100 p-2">
+                    <li key={i} className="rounded border border-ink-100 p-2">
                       <div className="font-medium">{m.label}</div>
-                      <div className="text-xs text-gray-500">
+                      <div className="text-xs text-ink-500">
                         due {formatDateISO(m.dueAtISO ?? null)}
                       </div>
                       {m.note ? (
-                        <div className="mt-1 text-gray-700">{m.note}</div>
+                        <div className="mt-1 text-ink-700">{m.note}</div>
                       ) : null}
                     </li>
                   ))}
@@ -312,27 +326,24 @@ export default async function HireEnquiryDetailPage({
             </dd>
           </div>
         </dl>
-      </section>
+      </SectionCard>
 
       {/* Advertised product snapshot — the service as it was at enquiry time */}
-      <section className="rounded-xl border border-gray-200 p-4">
-        <h2 className="text-sm font-semibold uppercase tracking-wide text-gray-600">
-          Advertised service snapshot
-        </h2>
-        <p className="mt-1 text-[11px] text-gray-500">
+      <SectionCard title="Advertised service snapshot" icon={<SectionListingGlyph />}>
+        <p className="text-[11px] text-ink-500 px-1">
           The service listing as it stood at enquiry time. Preserved so
           the agreed scope can always be read in context, even if the
           creator later re-prices or retires the listing.
         </p>
-        <dl className="mt-4 space-y-3 text-sm">
+        <dl className="mt-3 space-y-3 text-sm px-1">
           <div>
-            <dt className="text-xs uppercase tracking-wide text-gray-500">
+            <dt className="text-xs uppercase tracking-wide text-ink-500">
               Service
             </dt>
             <dd className="mt-1">
               {enquiry.serviceTitleSnapshot ?? "—"}
               {enquiry.variantLabelSnapshot ? (
-                <span className="text-gray-600">
+                <span className="text-ink-600">
                   {" "}
                   · {enquiry.variantLabelSnapshot}
                 </span>
@@ -340,7 +351,7 @@ export default async function HireEnquiryDetailPage({
             </dd>
           </div>
           <div>
-            <dt className="text-xs uppercase tracking-wide text-gray-500">
+            <dt className="text-xs uppercase tracking-wide text-ink-500">
               Indicative price
             </dt>
             <dd className="mt-1 font-mono">
@@ -349,7 +360,7 @@ export default async function HireEnquiryDetailPage({
                 enquiry.indicativePriceCurrencySnapshot,
               )}
               {enquiry.indicativeTurnaroundSnapshot ? (
-                <span className="text-gray-600">
+                <span className="text-ink-600">
                   {" "}
                   · {enquiry.indicativeTurnaroundSnapshot}
                 </span>
@@ -358,16 +369,16 @@ export default async function HireEnquiryDetailPage({
           </div>
           {enquiry.serviceDescriptionSnapshot ? (
             <div>
-              <dt className="text-xs uppercase tracking-wide text-gray-500">
+              <dt className="text-xs uppercase tracking-wide text-ink-500">
                 Listing description
               </dt>
-              <dd className="mt-1 whitespace-pre-wrap text-gray-900">
+              <dd className="mt-1 whitespace-pre-wrap text-ink-900">
                 {enquiry.serviceDescriptionSnapshot}
               </dd>
             </div>
           ) : null}
         </dl>
-      </section>
+      </SectionCard>
 
       {/* Actions — creator-only, only when open */}
       {canAcceptOrDecline ? (
@@ -390,6 +401,38 @@ export default async function HireEnquiryDetailPage({
           with the same scope as soon as they do.
         </section>
       ) : null}
+        </div>
+      </PhoneFrame>
     </main>
+  );
+}
+
+function SectionPartiesGlyph() {
+  return (
+    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <circle cx="9" cy="8" r="3" />
+      <circle cx="17" cy="10" r="2.5" />
+      <path d="M3 20c0-3 3-5 6-5s6 2 6 5" />
+      <path d="M15 20c0-2 2-3.5 4-3.5" />
+    </svg>
+  );
+}
+
+function SectionScopeGlyph() {
+  return (
+    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="4" y="4" width="16" height="16" rx="2" />
+      <path d="M8 9h8M8 13h8M8 17h5" />
+    </svg>
+  );
+}
+
+function SectionListingGlyph() {
+  return (
+    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M3 7l9-4 9 4-9 4-9-4z" />
+      <path d="M3 12l9 4 9-4" />
+      <path d="M3 17l9 4 9-4" />
+    </svg>
   );
 }

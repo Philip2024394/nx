@@ -45,9 +45,25 @@ export const AUDIT_ACTIONS = [
   'product.created_by_hq',
   'product.updated_by_hq',
   'product.deleted_by_hq',
+  // Shop-level basics (currency + delivery + pickup), owner-sealed
+  // 2026-12-29. Mutates the HQ-managed NexUser's `shopProfile` field via
+  // /api/hq/shops/<shopUserId>/settings; target is the user row.
+  'shop.settings.updated_by_hq',
   'post.created_by_hq',
   'post.published_by_hq',
   'post.deleted_by_hq',
+  // NEX ID lifecycle (owner-sealed 2026-12-29). Every identity transition
+  // writes one of these so /hq/registrations has a durable, query-able
+  // source of truth that is independent of the device-local store. The
+  // `target` is always `{ table: 'users', id: <nexId> }`. `details` carries
+  // the registration source, prior/new state, and sid fingerprint — never
+  // raw PII.
+  'nex_id.created',
+  'nex_id.claimed',
+  'nex_id.reset',
+  'nex_id.deleted',
+  'nex_id.suspended',
+  'nex_id.restored',
 ] as const;
 
 export const AuditEventSchema = z.object({

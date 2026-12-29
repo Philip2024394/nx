@@ -395,7 +395,7 @@ export default function LinkPageEditor({
   const visibleLinks = page.links.filter((l) => l.enabled);
 
   return (
-    <div data-testid="link-page-editor" className="min-h-screen bg-ink-50">
+    <div data-testid="link-page-editor" className="min-h-screen bg-ink-100/40">
       {/* Top bar — slim, image-editor chrome. Sticky on scroll.
           Owner directive 2026-12-25: title is "Links Page" (no Back,
           no status readout). The sole header control is a Home icon
@@ -613,7 +613,7 @@ export default function LinkPageEditor({
           type="button"
           onClick={() => setIsFullScreen(true)}
           data-testid="link-page-create-page"
-          className="w-full max-w-sm px-6 py-3 rounded-full bg-orange-500 text-white text-sm font-bold uppercase tracking-wider shadow-md hover:bg-orange-600 active:bg-orange-700 transition-colors"
+          className="w-full max-w-sm px-6 py-3 rounded-full bg-brand-500 text-white text-sm font-bold uppercase tracking-wider shadow-md hover:bg-brand-600 active:bg-brand-700 transition-colors"
         >
           Create page
         </button>
@@ -728,7 +728,7 @@ function UpgradeThemeModal({
             <Link
               href="/packages"
               data-testid="link-page-upgrade-cta"
-              className="flex-1 px-4 py-2.5 rounded-lg bg-orange-500 text-white text-xs font-bold uppercase tracking-wider text-center hover:bg-orange-600 shadow-sm"
+              className="flex-1 px-4 py-2.5 rounded-lg bg-brand-500 text-white text-xs font-bold uppercase tracking-wider text-center hover:bg-brand-600 shadow-sm"
             >
               Upgrade — {tierPriceLabel}
             </Link>
@@ -1054,7 +1054,7 @@ function DesignPanel({
             if (chosen) onPickTheme(chosen);
           }}
           aria-label="Design preset"
-          className="w-full px-3 py-2 rounded-lg border border-ink-200 bg-white text-xs font-semibold text-ink-800 focus:outline-none focus:ring-2 focus:ring-orange-400"
+          className="w-full px-3 py-2 rounded-lg border border-ink-200 bg-white text-xs font-semibold text-ink-800 focus:outline-none focus:ring-2 focus:ring-brand-400"
         >
           {LINK_PAGE_THEMES.map((t) => {
             const locked = !isThemeAllowed(t.id, ownerTier);
@@ -1083,7 +1083,7 @@ function DesignPanel({
               onPickFontFamily(v === '' ? null : (v as NonNullable<LinkPage['fontFamily']>));
             }}
             aria-label="Font family"
-            className="w-full px-2 py-2 rounded-lg border border-ink-200 bg-white text-xs font-semibold text-ink-800 focus:outline-none focus:ring-2 focus:ring-orange-400"
+            className="w-full px-2 py-2 rounded-lg border border-ink-200 bg-white text-xs font-semibold text-ink-800 focus:outline-none focus:ring-2 focus:ring-brand-400"
           >
             <option value="">Theme</option>
             {LINK_PAGE_FONT_FAMILY_OPTIONS.map((opt) => (
@@ -1104,7 +1104,7 @@ function DesignPanel({
               onPickFontScale(v === '' ? null : (v as NonNullable<LinkPage['fontScale']>));
             }}
             aria-label="Font size"
-            className="w-full px-2 py-2 rounded-lg border border-ink-200 bg-white text-xs font-semibold text-ink-800 focus:outline-none focus:ring-2 focus:ring-orange-400"
+            className="w-full px-2 py-2 rounded-lg border border-ink-200 bg-white text-xs font-semibold text-ink-800 focus:outline-none focus:ring-2 focus:ring-brand-400"
           >
             <option value="">Theme</option>
             {LINK_PAGE_FONT_SCALE_OPTIONS.map((opt) => (
@@ -1151,7 +1151,7 @@ function DesignPanel({
                 aria-label={`${opt.label}${allowed ? '' : ` — requires ${opt.tierRequired}`}`}
                 className={`flex flex-col items-start gap-1.5 p-2 rounded-lg border text-left transition-colors
                   ${active
-                    ? 'border-orange-500 bg-orange-50'
+                    ? 'border-brand-500 bg-brand-500/10'
                     : 'border-ink-200 bg-white hover:bg-ink-50'}
                   ${allowed ? '' : 'opacity-70'}`}
               >
@@ -1164,7 +1164,7 @@ function DesignPanel({
                     {!allowed && (
                       <span
                         data-testid={`link-page-layout-lock-${opt.id}`}
-                        className="flex-none inline-flex items-center justify-center w-4 h-4 rounded-full bg-orange-500 text-white shadow-sm"
+                        className="flex-none inline-flex items-center justify-center w-4 h-4 rounded-full bg-brand-500 text-white shadow-sm"
                         aria-hidden="true"
                       >
                         <IconLock size={9} />
@@ -1199,7 +1199,7 @@ function DesignPanel({
             aria-label="Use theme default colour"
             className={`relative flex items-center justify-center w-full aspect-square rounded-lg border-2 text-[9px] font-bold uppercase tracking-wider transition-colors
               ${!page.buttonColor
-                ? 'border-orange-500 bg-orange-50 text-ink-900'
+                ? 'border-brand-500 bg-brand-500/10 text-ink-900'
                 : 'border-ink-200 bg-white text-ink-500 hover:bg-ink-50'}`}
           >
             Theme
@@ -1218,7 +1218,7 @@ function DesignPanel({
                 title={c.label}
                 className={`relative flex items-center justify-center w-full aspect-square rounded-lg border-2 transition-colors
                   ${active
-                    ? 'border-orange-500 ring-2 ring-orange-300'
+                    ? 'border-brand-500 ring-2 ring-brand-400'
                     : 'border-ink-200 hover:border-ink-400'}`}
               >
                 <span className={`block w-6 h-6 rounded-full ${c.swatch}`} aria-hidden="true" />
@@ -1268,7 +1268,7 @@ function DesignPanel({
                 aria-label={`${opt.label}${allowed ? '' : ` — requires ${opt.tierRequired}`}`}
                 className={`relative flex flex-col items-start gap-1.5 p-2 rounded-lg border text-left transition-colors
                   ${active
-                    ? 'border-orange-500 bg-orange-50'
+                    ? 'border-brand-500 bg-brand-500/10'
                     : 'border-ink-200 bg-white hover:bg-ink-50'}
                   ${allowed ? '' : 'opacity-70'}`}
               >
@@ -1280,7 +1280,7 @@ function DesignPanel({
                 {!allowed && (
                   <span
                     data-testid={`link-page-button-effect-lock-${opt.id}`}
-                    className="absolute top-1.5 right-1.5 inline-flex items-center justify-center w-5 h-5 rounded-full bg-orange-500 text-white shadow-sm"
+                    className="absolute top-1.5 right-1.5 inline-flex items-center justify-center w-5 h-5 rounded-full bg-brand-500 text-white shadow-sm"
                     aria-hidden="true"
                   >
                     <IconLock size={11} />
@@ -1621,12 +1621,12 @@ function BackgroundsPanel({
       {previewActive && (
         <div
           data-testid="link-page-bg-preview-banner"
-          className="mb-3 rounded-lg border border-orange-200 bg-orange-50 px-3 py-2"
+          className="mb-3 rounded-lg border border-brand-500/30 bg-brand-500/10 px-3 py-2"
         >
-          <p className="text-[10px] font-bold uppercase tracking-wider text-orange-700">
+          <p className="text-[10px] font-bold uppercase tracking-wider text-brand-700">
             Private preview — pending licences
           </p>
-          <p className="mt-0.5 text-[10px] text-orange-800 leading-snug">
+          <p className="mt-0.5 text-[10px] text-brand-700 leading-snug">
             You are viewing the full library in owner-preview mode. These images
             do not appear on public Link Pages until their licences are confirmed.
           </p>
@@ -1642,7 +1642,7 @@ function BackgroundsPanel({
           data-testid="link-page-bg-collection-select"
           value={collection}
           onChange={(e) => setCollection(e.target.value as BackgroundCollection)}
-          className="mt-1 w-full px-3 py-2 rounded-lg border border-ink-200 bg-white text-xs font-semibold text-ink-800 focus:outline-none focus:ring-2 focus:ring-orange-400"
+          className="mt-1 w-full px-3 py-2 rounded-lg border border-ink-200 bg-white text-xs font-semibold text-ink-800 focus:outline-none focus:ring-2 focus:ring-brand-400"
           aria-label="Choose Background Library"
         >
           {BACKGROUND_COLLECTIONS.map((c) => (
@@ -1702,8 +1702,8 @@ function BackgroundsPanel({
                       aria-pressed={selected}
                       className={`group relative aspect-[16/10] overflow-hidden rounded-lg ring-2 transition
                         ${selected
-                          ? 'ring-orange-500 shadow-md'
-                          : 'ring-transparent hover:ring-orange-300'}`}
+                          ? 'ring-brand-500 shadow-md'
+                          : 'ring-transparent hover:ring-brand-400'}`}
                       title={row.name}
                     >
                       {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -1720,7 +1720,7 @@ function BackgroundsPanel({
                       {selected && (
                         <span
                           aria-hidden="true"
-                          className="absolute top-1 right-1 w-5 h-5 rounded-full bg-white text-orange-600 grid place-items-center text-[10px] font-black shadow"
+                          className="absolute top-1 right-1 w-5 h-5 rounded-full bg-white text-brand-600 grid place-items-center text-[10px] font-black shadow"
                         >
                           ✓
                         </span>
@@ -1785,7 +1785,7 @@ function BackgroundsPanel({
           onClick={() => uploadInputRef.current?.click()}
           disabled={uploadBusy}
           data-testid="link-page-bg-upload-trigger"
-          className="mt-2 w-full px-3 py-2 rounded-lg bg-orange-500 text-white text-xs font-bold uppercase tracking-wider hover:bg-orange-600 disabled:opacity-60"
+          className="mt-2 w-full px-3 py-2 rounded-lg bg-brand-500 text-white text-xs font-bold uppercase tracking-wider hover:bg-brand-600 disabled:opacity-60"
         >
           {uploadBusy ? 'Uploading…' : 'Upload photo'}
         </button>
@@ -1814,7 +1814,7 @@ function BackgroundsPanel({
           <span className="text-[11px] font-bold uppercase tracking-wider text-ink-700">
             Video background
           </span>
-          <span className="text-[9px] font-bold uppercase tracking-widest rounded-full px-2 py-0.5 bg-gradient-to-r from-amber-400 to-orange-500 text-white shadow-sm">
+          <span className="text-[9px] font-bold uppercase tracking-widest rounded-full px-2 py-0.5 bg-gradient-to-r from-amber-400 to-brand-500 text-white shadow-sm">
             Pro
           </span>
         </div>
@@ -1836,7 +1836,7 @@ function BackgroundsPanel({
           data-locked={ownerTier !== 'pro'}
           className={`mt-2 w-full px-3 py-2 rounded-lg text-xs font-bold uppercase tracking-wider disabled:opacity-60 ${
             ownerTier === 'pro'
-              ? 'bg-gradient-to-r from-amber-500 to-orange-600 text-white hover:from-amber-600 hover:to-orange-700'
+              ? 'bg-gradient-to-r from-amber-500 to-brand-600 text-white hover:from-amber-600 hover:to-brand-700'
               : 'bg-ink-100 text-ink-500 border border-dashed border-ink-300 hover:bg-ink-200'
           }`}
         >
@@ -1929,8 +1929,8 @@ function MyUploadsGrid({
             aria-pressed={selected}
             className={`group relative aspect-[16/10] overflow-hidden rounded-lg ring-2 transition
               ${selected
-                ? 'ring-orange-500 shadow-md'
-                : 'ring-transparent hover:ring-orange-300'}`}
+                ? 'ring-brand-500 shadow-md'
+                : 'ring-transparent hover:ring-brand-400'}`}
             title="Personal upload"
           >
             {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -1944,7 +1944,7 @@ function MyUploadsGrid({
             {selected && (
               <span
                 aria-hidden="true"
-                className="absolute top-1 right-1 w-5 h-5 rounded-full bg-white text-orange-600 grid place-items-center text-[10px] font-black shadow"
+                className="absolute top-1 right-1 w-5 h-5 rounded-full bg-white text-brand-600 grid place-items-center text-[10px] font-black shadow"
               >
                 ✓
               </span>
@@ -2085,14 +2085,14 @@ function SolidColorGrid({
                 aria-hidden="true"
                 className={`relative block w-12 h-12 rounded-full ring-1 transition
                   ${selected
-                    ? 'ring-2 ring-orange-500 shadow-md'
-                    : 'ring-ink-200 group-hover:ring-orange-300'}`}
+                    ? 'ring-2 ring-brand-500 shadow-md'
+                    : 'ring-ink-200 group-hover:ring-brand-400'}`}
                 style={{ backgroundColor: `#${s.hex6}` }}
               >
                 {selected && (
                   <span
                     aria-hidden="true"
-                    className="absolute -top-0.5 -right-0.5 w-3.5 h-3.5 rounded-full bg-white text-orange-600 grid place-items-center text-[8px] font-black shadow"
+                    className="absolute -top-0.5 -right-0.5 w-3.5 h-3.5 rounded-full bg-white text-brand-600 grid place-items-center text-[8px] font-black shadow"
                   >
                     ✓
                   </span>
@@ -2100,7 +2100,7 @@ function SolidColorGrid({
               </span>
               <span
                 className={`text-[10px] font-semibold leading-tight text-center truncate max-w-full
-                  ${selected ? 'text-orange-700' : 'text-ink-700 group-hover:text-ink-900'}`}
+                  ${selected ? 'text-brand-700' : 'text-ink-700 group-hover:text-ink-900'}`}
               >
                 {s.label}
               </span>
@@ -2114,7 +2114,7 @@ function SolidColorGrid({
           onClick={() => setPage((p) => Math.max(0, p - 1))}
           disabled={atStart}
           data-testid="link-page-bg-colors-prev"
-          className="px-3 py-1.5 rounded-lg text-xs font-semibold border border-ink-200 bg-white text-ink-700 hover:bg-ink-50 disabled:opacity-40 disabled:cursor-not-allowed focus:outline-none focus:ring-2 focus:ring-orange-400"
+          className="px-3 py-1.5 rounded-lg text-xs font-semibold border border-ink-200 bg-white text-ink-700 hover:bg-ink-50 disabled:opacity-40 disabled:cursor-not-allowed focus:outline-none focus:ring-2 focus:ring-brand-400"
         >
           ← Previous
         </button>
@@ -2123,7 +2123,7 @@ function SolidColorGrid({
           onClick={() => setPage((p) => Math.min(pageCount - 1, p + 1))}
           disabled={atEnd}
           data-testid="link-page-bg-colors-next"
-          className="px-3 py-1.5 rounded-lg text-xs font-semibold border border-ink-200 bg-white text-ink-700 hover:bg-ink-50 disabled:opacity-40 disabled:cursor-not-allowed focus:outline-none focus:ring-2 focus:ring-orange-400"
+          className="px-3 py-1.5 rounded-lg text-xs font-semibold border border-ink-200 bg-white text-ink-700 hover:bg-ink-50 disabled:opacity-40 disabled:cursor-not-allowed focus:outline-none focus:ring-2 focus:ring-brand-400"
         >
           Next →
         </button>
@@ -2484,7 +2484,7 @@ function LocationPinMap({
           className={`px-3 py-1.5 rounded-lg text-xs font-bold uppercase tracking-wider transition-colors disabled:opacity-60 ${
             pinConfirmed
               ? 'bg-emerald-600 text-white hover:bg-emerald-700'
-              : 'bg-orange-500 text-white hover:bg-orange-600'
+              : 'bg-brand-500 text-white hover:bg-brand-600'
           }`}
         >
           {pinConfirmed ? 'Pin confirmed ✓' : 'Confirm pin here'}
@@ -2857,7 +2857,7 @@ function LocationPanel({
             checked={enabled}
             onChange={(e) => setEnabled(e.target.checked)}
             data-testid="link-page-location-enabled"
-            className="h-4 w-4 accent-orange-500"
+            className="h-4 w-4 accent-brand-500"
           />
           <span>Show Location View on my public page</span>
         </label>
@@ -2958,7 +2958,7 @@ function LocationPanel({
                 checked={visibility === v}
                 onChange={() => setVisibility(v)}
                 data-testid={`link-page-location-visibility-${v}`}
-                className="h-3.5 w-3.5 accent-orange-500"
+                className="h-3.5 w-3.5 accent-brand-500"
               />
               <span>
                 {v === 'full'   && <>Full address — complete business address</>}
@@ -2976,7 +2976,7 @@ function LocationPanel({
               checked={publishHours}
               onChange={(e) => setPublishHours(e.target.checked)}
               data-testid="link-page-location-hours-publish"
-              className="h-4 w-4 accent-orange-500"
+              className="h-4 w-4 accent-brand-500"
             />
             <span>Publish opening hours</span>
           </label>
@@ -3004,7 +3004,7 @@ function LocationPanel({
                   aria-pressed={active}
                   className={`px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors ${
                     active
-                      ? 'border-orange-500 bg-orange-50 text-ink-900'
+                      ? 'border-brand-500 bg-brand-500/10 text-ink-900'
                       : 'border-ink-200 bg-white text-ink-700 hover:bg-ink-50'
                   }`}
                 >
@@ -3025,7 +3025,7 @@ function LocationPanel({
             // only enforce the canSave checks.
             disabled={saving || (allowed && !canSave)}
             data-testid="link-page-location-save"
-            className="px-4 py-2 rounded-lg bg-orange-500 text-white text-xs font-bold uppercase tracking-wider hover:bg-orange-600 disabled:opacity-60"
+            className="px-4 py-2 rounded-lg bg-brand-500 text-white text-xs font-bold uppercase tracking-wider hover:bg-brand-600 disabled:opacity-60"
           >
             {saving
               ? 'Saving…'
@@ -3095,7 +3095,7 @@ function HoursEditor({
                   )
                 }
                 data-testid={`link-page-location-hours-closed-${key}`}
-                className="h-3.5 w-3.5 accent-orange-500"
+                className="h-3.5 w-3.5 accent-brand-500"
               />
               <span>Closed</span>
             </label>
@@ -3802,7 +3802,7 @@ function LinkRow({
                 title="Inherit"
                 className={`relative flex items-center justify-center w-full aspect-square rounded-md border-2 text-[8px] font-bold uppercase tracking-wider transition-colors
                   ${activeColor === null
-                    ? 'border-orange-500 bg-orange-50 text-ink-900'
+                    ? 'border-brand-500 bg-brand-500/10 text-ink-900'
                     : 'border-ink-200 bg-white text-ink-500 hover:bg-ink-50'}`}
               >
                 —
@@ -3822,7 +3822,7 @@ function LinkRow({
                     title={c.label}
                     className={`relative flex items-center justify-center w-full aspect-square rounded-md border-2 transition-colors
                       ${active
-                        ? 'border-orange-500 ring-2 ring-orange-300'
+                        ? 'border-brand-500 ring-2 ring-brand-400'
                         : 'border-ink-200 hover:border-ink-400'}`}
                   >
                     <span className={`block w-4 h-4 rounded-full ${c.swatch}`} aria-hidden="true" />
@@ -3932,7 +3932,7 @@ function AddLinkRow({
             title="Inherit"
             className={`relative flex items-center justify-center w-full aspect-square rounded-md border-2 text-[8px] font-bold uppercase tracking-wider transition-colors
               ${color === null
-                ? 'border-orange-500 bg-orange-50 text-ink-900'
+                ? 'border-brand-500 bg-brand-500/10 text-ink-900'
                 : 'border-ink-200 bg-white text-ink-500 hover:bg-ink-50'}`}
           >
             —
@@ -3953,7 +3953,7 @@ function AddLinkRow({
                 title={c.label}
                 className={`relative flex items-center justify-center w-full aspect-square rounded-md border-2 transition-colors
                   ${active
-                    ? 'border-orange-500 ring-2 ring-orange-300'
+                    ? 'border-brand-500 ring-2 ring-brand-400'
                     : 'border-ink-200 hover:border-ink-400'}`}
               >
                 <span className={`block w-4 h-4 rounded-full ${c.swatch}`} aria-hidden="true" />

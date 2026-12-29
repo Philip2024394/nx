@@ -117,25 +117,16 @@ export async function POST(req: Request) {
   const id = internalId();
   const bucket = yyyymmdd(new Date());
   const relDir = path.posix.join('uploads', 'live-media', bucket);
-  const absDir = path.join(process.cwd(), 'public', relDir);
-  await fs.mkdir(absDir, { recursive: true });
+  const objectKey = `live-media/${bucket}/${id}${ext}`;
   const filename = `${id}${ext}`;
-  const absPath = path.join(absDir, filename);
 
-  // Atomic write: temp file in the same directory, then rename. Rename
-  // within a directory is atomic on every filesystem we care about and
-  // avoids a half-written file being served to the next GET.
-  const tmpPath = `${absPath}.tmp-${process.pid}`;
-  await fs.writeFile(tmpPath, buf);
-  await fs.rename(tmpPath, absPath);
-
+  // ------------------------------------------------------------------
+  // Image metadata — identical in both storage branches.
+  // ------------------------------------------------------------------
   let width: number | null = null;
   let height: number | null = null;
   if (kind === 'image') {
     try {
-      // sharp is listed as a devDependency / pnpm onlyBuiltDependencies.
-      // Load it lazily so any absence surfaces as "no metadata" rather
-      // than crashing the upload.
       const sharpMod = await import('sharp');
       const sharpFn = (sharpMod as unknown as { default?: unknown }).default ?? sharpMod;
       const s = (sharpFn as (b: Buffer) => { metadata: () => Promise<{ width?: number; height?: number }> })(buf);
@@ -147,7 +138,51 @@ export async function POST(req: Request) {
     }
   }
 
-  const src = `/${relDir}/${filename}`.replace(/\\/g, '/');
+  // ------------------------------------------------------------------
+  // R2 branch — when the full R2 env quartet is set, upload via S3
+  // client and return the public URL. Otherwise fall through to the
+  // existing filesystem write (dev only).
+  // ------------------------------------------------------------------
+  const r2Endpoint = process.env.R2_ENDPOINT;
+  const r2AccessKey = process.env.R2_ACCESS_KEY_ID;
+  const r2Secret = process.env.R2_SECRET_ACCESS_KEY;
+  const r2Bucket = process.env.R2_BUCKET;
+  const r2PublicBase = process.env.R2_PUBLIC_BASE_URL;
+  const r2Enabled = Boolean(r2Endpoint && r2AccessKey && r2Secret && r2Bucket);
+
+  let src: string;
+  if (r2Enabled) {
+    try {
+      const { S3Client, PutObjectCommand } = await import('@aws-sdk/client-s3');
+      const s3 = new S3Client({
+        region: 'auto',
+        endpoint: r2Endpoint!,
+        credentials: { accessKeyId: r2AccessKey!, secretAccessKey: r2Secret! },
+      });
+      await s3.send(new PutObjectCommand({
+        Bucket: r2Bucket!,
+        Key: objectKey,
+        Body: buf,
+        ContentType: mime,
+        ContentLength: sizeBytes,
+      }));
+    } catch (err) {
+      return NextResponse.json(
+        { ok: false, error: 'r2_upload_failed', detail: String((err as Error).message ?? err) },
+        { status: 502 },
+      );
+    }
+    const base = (r2PublicBase ?? '').replace(/\/+$/, '');
+    src = base ? `${base}/${objectKey}` : `/${objectKey}`;
+  } else {
+    const absDir = path.join(process.cwd(), 'public', relDir);
+    await fs.mkdir(absDir, { recursive: true });
+    const absPath = path.join(absDir, filename);
+    const tmpPath = `${absPath}.tmp-${process.pid}`;
+    await fs.writeFile(tmpPath, buf);
+    await fs.rename(tmpPath, absPath);
+    src = `/${relDir}/${filename}`.replace(/\\/g, '/');
+  }
   return NextResponse.json(
     {
       ok: true,

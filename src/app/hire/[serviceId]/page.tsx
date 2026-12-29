@@ -36,6 +36,7 @@
 import 'server-only';
 import { redirect } from 'next/navigation';
 import Link from 'next/link';
+import PhoneFrame from '@/components/PhoneFrame';
 import { adminOrNull } from '@/lib/server/supabase-admin';
 import { HireHandoffClient } from '@/app/demo/hire/HireHandoffClient';
 import type { DemoCreatorService } from '@/lib/demo/creator-services';
@@ -43,6 +44,10 @@ import type { Currency } from '@/lib/types';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
+
+// Layout policy (owner directive, sealed): on desktop this page
+// renders inside the iPhone chassis via <PhoneFrame/>; on mobile the
+// chassis is dropped.
 
 interface ProductRow {
   id: string;
@@ -78,14 +83,18 @@ interface UserRow {
 
 function AwaitingBindingShell({ reason }: { reason: string }) {
   return (
-    <main className="mx-auto max-w-xl px-4 py-8">
-      <h1 className="text-xl font-semibold">Hire creator</h1>
-      <p className="mt-4 text-sm text-gray-600">{reason}</p>
-      <p className="mt-6 text-sm">
-        <Link href="/creator" className="underline">
-          Browse creators
-        </Link>
-      </p>
+    <main className="min-h-screen bg-ink-50/50 sm:bg-ink-100/40">
+      <PhoneFrame ariaLabel="Hire creator — mobile preview">
+        <div className="px-4 py-8">
+          <h1 className="text-xl font-semibold">Hire creator</h1>
+          <p className="mt-4 text-sm text-gray-600">{reason}</p>
+          <p className="mt-6 text-sm">
+            <Link href="/creator" className="underline">
+              Browse creators
+            </Link>
+          </p>
+        </div>
+      </PhoneFrame>
     </main>
   );
 }
@@ -218,41 +227,43 @@ export default async function HireProductionEntry({
   const initialPackageId = packages[0]?.id ?? '';
 
   return (
-    <main className="min-h-screen bg-ink-50">
-      <header className="sticky top-0 z-20 border-b border-ink-100 bg-white">
-        <div className="mx-auto flex max-w-xl items-center gap-3 px-4 py-3">
-          <Link
-            href="/creator"
-            className="rounded-full p-1.5 text-ink-500 hover:bg-ink-100"
-            aria-label="Back to creators"
-          >
-            <svg viewBox="0 0 24 24" className="h-5 w-5 fill-current" aria-hidden>
-              <path d="M15.4 7.4L14 6l-6 6 6 6 1.4-1.4L10.8 12z" />
-            </svg>
-          </Link>
-          <div className="min-w-0 flex-1">
-            <h1 className="text-base font-bold text-ink-900">Hire creator</h1>
-            <p className="text-xs text-ink-500">{product.name}</p>
+    <main className="min-h-screen bg-ink-50/50 sm:bg-ink-100/40">
+      <PhoneFrame ariaLabel="Hire creator — mobile preview">
+        <header className="sticky top-0 z-20 border-b border-ink-100 bg-white">
+          <div className="flex items-center gap-3 px-4 py-3">
+            <Link
+              href="/creator"
+              className="rounded-full p-1.5 text-ink-500 hover:bg-ink-100"
+              aria-label="Back to creators"
+            >
+              <svg viewBox="0 0 24 24" className="h-5 w-5 fill-current" aria-hidden>
+                <path d="M15.4 7.4L14 6l-6 6 6 6 1.4-1.4L10.8 12z" />
+              </svg>
+            </Link>
+            <div className="min-w-0 flex-1">
+              <h1 className="text-base font-bold text-ink-900">Hire creator</h1>
+              <p className="text-xs text-ink-500">{product.name}</p>
+            </div>
+            <span
+              data-testid="intake-mode-badge"
+              className="rounded-full border border-brand-500/50 bg-brand-500/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-brand-600"
+            >
+              Real
+            </span>
           </div>
-          <span
-            data-testid="intake-mode-badge"
-            className="rounded-full border border-brand-500/50 bg-brand-500/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-brand-600"
-          >
-            Real
-          </span>
-        </div>
-      </header>
+        </header>
 
-      <div className="mx-auto max-w-xl px-4 py-6">
-        <HireHandoffClient
-          service={service}
-          initialPackageId={initialPackageId}
-          mode="real"
-          realCreatorUserId={product.shop_user_id}
-          realProductId={product.id}
-          realVariantId={initialPackageId || null}
-        />
-      </div>
+        <div className="px-4 py-6">
+          <HireHandoffClient
+            service={service}
+            initialPackageId={initialPackageId}
+            mode="real"
+            realCreatorUserId={product.shop_user_id}
+            realProductId={product.id}
+            realVariantId={initialPackageId || null}
+          />
+        </div>
+      </PhoneFrame>
     </main>
   );
 }

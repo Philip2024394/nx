@@ -22,6 +22,7 @@ import {
   type SupportCategoryId,
   type SupportTier,
 } from '@/lib/support/categories';
+import { CTAPillButton } from '@/components/ui/CTAPill';
 
 interface Props {
   nexId: string;
@@ -240,14 +241,14 @@ export default function SupportForm({ nexId, slug, tier }: Props) {
         </p>
       )}
 
-      <button
+      <CTAPillButton
         type="submit"
         disabled={!formValid || state.kind === 'submitting'}
         data-testid="support-submit"
-        className="w-full rounded-lg bg-brand-500 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-brand-600 disabled:cursor-not-allowed disabled:bg-ink-300"
+        className="w-full"
       >
         {state.kind === 'submitting' ? 'Sending…' : 'Send to support'}
-      </button>
+      </CTAPillButton>
     </form>
   );
 }

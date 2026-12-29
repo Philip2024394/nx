@@ -43,6 +43,7 @@ import {
   reactivateCapabilitiesForSubscription,
 } from '@/lib/server/entitlement-writer';
 import { captureRouteError } from '@/lib/server/error-logger';
+import { syncUserTierFromBilling } from '@/lib/server/user-tier-sync';
 
 export const dynamic = 'force-dynamic';
 
@@ -401,6 +402,36 @@ export async function POST(req: Request): Promise<NextResponse> {
       outcome = await applyChargeRefunded(event, ownerId);
     } else {
       outcome = 'idempotent_skip';
+    }
+
+    // Recompute users.tier cache + user_tier_events ledger for any
+    // event that could have moved the user between free and paid.
+    // Idempotent — a no-op write when the computed tier matches the
+    // cached value. Failures are logged via captureRouteError (the
+    // outer try/catch catches them) and do not revert the billing
+    // writes above; the cache can self-heal on the next event.
+    if (
+      outcome === 'applied' &&
+      ownerId &&
+      (event.type === 'checkout.session.completed' ||
+        event.type === 'customer.subscription.created' ||
+        event.type === 'customer.subscription.updated' ||
+        event.type === 'customer.subscription.deleted' ||
+        event.type === 'invoice.payment_failed' ||
+        event.type === 'charge.refunded')
+    ) {
+      try {
+        await syncUserTierFromBilling(ownerId, event.type);
+      } catch (e) {
+        captureRouteError(e, {
+          route: '/api/billing/stripe/webhook',
+          httpMethod: 'POST',
+          httpStatus: 200,
+          errorCode: 'user_tier_sync_failed',
+          ownerId,
+          context: { event_type: event.type, event_id: event.id },
+        });
+      }
     }
   } catch (e: unknown) {
     outcome = 'rejected';

@@ -29,6 +29,7 @@ import { listProductsByShop, listInbox, listOwnStatuses } from '@/lib/data/store
 import { isShopEnabled } from '@/lib/account/preferences';
 import PageShell from '@/components/PageShell';
 import BackToSettings from '@/components/BackToSettings';
+import { SectionCard } from '@/components/ui/SectionCard';
 
 export const dynamic = 'force-dynamic';
 
@@ -105,68 +106,62 @@ export default async function ShopStatsPage() {
       {/* Real signals — these are accurate regardless of the telemetry
           pipeline. Shown above the chart gallery as the seller's current
           footprint on NEX. */}
-      <section
-        className="rounded-xl border border-ink-100 bg-white p-4 mb-4"
-        data-testid="stats-listings"
-      >
-        <h2 className="text-sm font-semibold text-ink-900">Listings</h2>
-        <p className="mt-0.5 text-[12px] text-ink-500">Your published and draft products.</p>
-        <div className="mt-3 grid grid-cols-2 gap-3">
-          <StatTile label="Published" value={publishedCount} testid="stat-published" />
-          <StatTile label="Draft" value={draftCount} testid="stat-draft" />
-        </div>
-      </section>
+      <div data-testid="stats-listings" className="mb-4">
+        <SectionCard title="Listings" icon={<SectionListingsGlyph />}>
+          <p className="text-[12px] text-ink-500 px-1">Your published and draft products.</p>
+          <div className="mt-2 grid grid-cols-2 gap-3">
+            <StatTile label="Published" value={publishedCount} testid="stat-published" />
+            <StatTile label="Draft" value={draftCount} testid="stat-draft" />
+          </div>
+        </SectionCard>
+      </div>
 
-      <section
-        className="rounded-xl border border-ink-100 bg-white p-4 mb-4"
-        data-testid="stats-enquiries"
-      >
-        <h2 className="text-sm font-semibold text-ink-900">Enquiries</h2>
-        <p className="mt-0.5 text-[12px] text-ink-500">
-          Chats started by people reaching out to your shop.
-        </p>
-        <div className="mt-3 grid grid-cols-2 gap-3">
-          <StatTile
-            label="This month"
-            value={enquiriesThisMonth}
-            testid="stat-enquiries-month"
-          />
-          <StatTile label="All time" value={totalEnquiries} testid="stat-enquiries-total" />
-          <StatTile
-            label="Pending reply"
-            value={pendingEnquiries}
-            tone={pendingEnquiries > 0 ? 'warn' : 'neutral'}
-            testid="stat-enquiries-pending"
-          />
-          <StatTile
-            label="Accepted"
-            value={acceptedEnquiries}
-            testid="stat-enquiries-accepted"
-          />
-          <StatTile
-            label="Declined"
-            value={declinedEnquiries}
-            testid="stat-enquiries-declined"
-          />
-        </div>
-      </section>
+      <div data-testid="stats-enquiries" className="mb-4">
+        <SectionCard title="Enquiries" icon={<SectionEnquiriesGlyph />}>
+          <p className="text-[12px] text-ink-500 px-1">
+            Chats started by people reaching out to your shop.
+          </p>
+          <div className="mt-2 grid grid-cols-2 gap-3">
+            <StatTile
+              label="This month"
+              value={enquiriesThisMonth}
+              testid="stat-enquiries-month"
+            />
+            <StatTile label="All time" value={totalEnquiries} testid="stat-enquiries-total" />
+            <StatTile
+              label="Pending reply"
+              value={pendingEnquiries}
+              tone={pendingEnquiries > 0 ? 'warn' : 'neutral'}
+              testid="stat-enquiries-pending"
+            />
+            <StatTile
+              label="Accepted"
+              value={acceptedEnquiries}
+              testid="stat-enquiries-accepted"
+            />
+            <StatTile
+              label="Declined"
+              value={declinedEnquiries}
+              testid="stat-enquiries-declined"
+            />
+          </div>
+        </SectionCard>
+      </div>
 
-      <section
-        className="rounded-xl border border-ink-100 bg-white p-4 mb-4"
-        data-testid="stats-status"
-      >
-        <h2 className="text-sm font-semibold text-ink-900">Status posts</h2>
-        <p className="mt-0.5 text-[12px] text-ink-500">
-          Posts you&apos;ve shared from this shop this month.
-        </p>
-        <div className="mt-3 grid grid-cols-2 gap-3">
-          <StatTile
-            label="Posted this month"
-            value={statusPostsThisMonth}
-            testid="stat-status-month"
-          />
-        </div>
-      </section>
+      <div data-testid="stats-status" className="mb-4">
+        <SectionCard title="Status posts" icon={<SectionStatusPostsGlyph />}>
+          <p className="text-[12px] text-ink-500 px-1">
+            Posts you&apos;ve shared from this shop this month.
+          </p>
+          <div className="mt-2 grid grid-cols-2 gap-3">
+            <StatTile
+              label="Posted this month"
+              value={statusPostsThisMonth}
+              testid="stat-status-month"
+            />
+          </div>
+        </SectionCard>
+      </div>
 
       {/* Chart gallery. Every panel is a zero-data visual preview — the
           chrome and scaffolding are real, the data series are empty, and
@@ -267,19 +262,45 @@ function ChartPanel({
   testid?: string;
 }) {
   return (
-    <section
-      className="rounded-xl border border-ink-100 bg-white p-4 mb-4"
-      data-testid={testid}
-    >
-      <div className="flex items-baseline justify-between">
-        <h3 className="text-sm font-semibold text-ink-900">{title}</h3>
-        <span className="text-[10px] font-semibold uppercase tracking-wider text-ink-400">
-          Preview
-        </span>
-      </div>
-      <p className="mt-0.5 text-[11px] text-ink-500">{subtitle}</p>
-      <div className="mt-3">{children}</div>
-    </section>
+    <div data-testid={testid} className="mb-4">
+      <SectionCard
+        title={title}
+      >
+        <div className="flex items-baseline justify-between px-1">
+          <span className="text-[11px] text-ink-500">{subtitle}</span>
+          <span className="text-[10px] font-semibold uppercase tracking-wider text-ink-400">
+            Preview
+          </span>
+        </div>
+        <div className="mt-3">{children}</div>
+      </SectionCard>
+    </div>
+  );
+}
+
+function SectionListingsGlyph() {
+  return (
+    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="4" y="4" width="16" height="16" rx="2" />
+      <path d="M8 9h8M8 13h8M8 17h5" />
+    </svg>
+  );
+}
+
+function SectionEnquiriesGlyph() {
+  return (
+    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+    </svg>
+  );
+}
+
+function SectionStatusPostsGlyph() {
+  return (
+    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 6v6l4 2" />
+    </svg>
   );
 }
 

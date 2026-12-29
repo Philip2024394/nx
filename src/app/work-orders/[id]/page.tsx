@@ -11,9 +11,14 @@
  * status. If a datum is absent it is shown as absent, not inferred.
  */
 import { notFound } from "next/navigation";
+import PhoneFrame from "@/components/PhoneFrame";
 import { getOrCreateVisitor } from "@/lib/session/session";
 import { adminOrNull } from "@/lib/server/supabase-admin";
 import type { WorkOrderStatus, WorkOrderTimelineEventType } from "@/lib/work-orders/types";
+
+// Layout policy (owner directive, sealed): on desktop this page
+// renders inside the iPhone chassis via <PhoneFrame/>; on mobile the
+// chassis is dropped.
 
 interface WorkOrderRow {
   id: string;
@@ -57,14 +62,18 @@ export default async function WorkOrderPage({
 
   if (!client) {
     return (
-      <main className="mx-auto max-w-3xl p-6">
-        <h1 className="text-2xl font-semibold">Work Order</h1>
-        <p className="mt-4 text-sm text-gray-600">
-          Work Orders become operational once the NEX Supabase project is bound.
-          The schema, transactional RPCs, and policies are authored and ready
-          for review at <code>D:/nx/migrations/0014–0023</code>. Until then this
-          page is intentionally empty — NEX does not fabricate state.
-        </p>
+      <main className="min-h-screen bg-ink-50/50 sm:bg-ink-100/40">
+        <PhoneFrame ariaLabel="Work Order — mobile preview">
+          <div className="p-6">
+            <h1 className="text-2xl font-semibold">Work Order</h1>
+            <p className="mt-4 text-sm text-gray-600">
+              Work Orders become operational once the NEX Supabase project is bound.
+              The schema, transactional RPCs, and policies are authored and ready
+              for review at <code>D:/nx/migrations/0014–0023</code>. Until then this
+              page is intentionally empty — NEX does not fabricate state.
+            </p>
+          </div>
+        </PhoneFrame>
       </main>
     );
   }
@@ -110,7 +119,9 @@ export default async function WorkOrderPage({
   const isTerminal = terminal.includes(order.status);
 
   return (
-    <main className="mx-auto max-w-3xl p-6 space-y-6">
+    <main className="min-h-screen bg-ink-50/50 sm:bg-ink-100/40">
+      <PhoneFrame ariaLabel="Work Order — mobile preview">
+        <div className="p-6 space-y-6">
       <header>
         <div className="text-xs uppercase tracking-wide text-gray-500">
           {order.project_code}
@@ -182,6 +193,8 @@ export default async function WorkOrderPage({
           Supabase project is bound.
         </p>
       )}
+        </div>
+      </PhoneFrame>
     </main>
   );
 }

@@ -57,8 +57,22 @@ export default defineConfig({
       },
     },
   ],
-  // The dev server is NOT auto-started by this config. Reason: owner
-  // environment runs `pnpm dev` manually so the server survives across
-  // multiple test executions and manual exploration. CI will add a
-  // `webServer` entry here once CI integration is approved.
+  // The dev server is NOT auto-started by this config in local use.
+  // Reason: owner environment runs `pnpm dev` manually so the server
+  // survives across multiple test executions and manual exploration.
+  //
+  // In CI, we set PLAYWRIGHT_START_WEB_SERVER=1 to opt in to Playwright
+  // starting and stopping the dev server for the test run. This is the
+  // minimum CI integration approved 2026-12-29; it leaves the local
+  // workflow unchanged and only activates when the env var is set.
+  webServer: process.env.PLAYWRIGHT_START_WEB_SERVER === '1'
+    ? {
+        command: 'pnpm dev',
+        url: 'http://localhost:3000',
+        reuseExistingServer: false,
+        timeout: 120_000,
+        stdout: 'pipe',
+        stderr: 'pipe',
+      }
+    : undefined,
 });

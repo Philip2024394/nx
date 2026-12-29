@@ -10,6 +10,7 @@
 import { useState, useTransition } from 'react';
 import type { NexUser, ProfileVisibility } from '@/lib/types';
 import { profileVisibilityOf } from '@/lib/account/preferences';
+import { SectionCard } from '@/components/ui/SectionCard';
 
 interface Props {
   user: NexUser;
@@ -45,12 +46,11 @@ export default function SecurityClient({ user: initialUser }: Props) {
 
   return (
     <div className="flex flex-col gap-5" data-testid="security-settings">
-      <section className="rounded-xl border border-ink-100 bg-white p-4">
-        <h2 className="text-sm font-semibold text-ink-900">Who can view my profile</h2>
-        <p className="mt-0.5 text-[12px] text-ink-500">
+      <SectionCard title="Who can view my profile" icon={<SectionVisibilityGlyph />}>
+        <p className="text-[12px] text-ink-500 px-1">
           Controls your public /{user.slug ?? '…'} page and whether you appear in public directories.
         </p>
-        <div className="mt-3 flex flex-col gap-1.5">
+        <div className="mt-1 flex flex-col gap-1.5">
           {(['public', 'contacts', 'hidden'] as const).map((v) => (
             <VisibilityChoice
               key={v}
@@ -61,14 +61,13 @@ export default function SecurityClient({ user: initialUser }: Props) {
             />
           ))}
         </div>
-      </section>
+      </SectionCard>
 
-      <section className="rounded-xl border border-ink-100 bg-white p-4">
-        <h2 className="text-sm font-semibold text-ink-900">Online presence</h2>
-        <p className="mt-0.5 text-[12px] text-ink-500">
+      <SectionCard title="Online presence" icon={<SectionOnlineGlyph />}>
+        <p className="text-[12px] text-ink-500 px-1">
           Fine-grained control that complements your profile visibility.
         </p>
-        <div className="mt-3 flex items-center justify-between py-1">
+        <div className="mt-1 flex items-center justify-between py-1 px-1">
           <span className="text-sm text-ink-900">Hide my online status</span>
           <input
             type="checkbox"
@@ -82,13 +81,12 @@ export default function SecurityClient({ user: initialUser }: Props) {
           />
         </div>
         {!user.hideOnline && (
-          <p className="text-[11px] text-ink-500">Other users may see when you were last active.</p>
+          <p className="text-[11px] text-ink-500 px-1">Other users may see when you were last active.</p>
         )}
-      </section>
+      </SectionCard>
 
-      <section className="rounded-xl border border-ink-100 bg-white p-4">
-        <h2 className="text-sm font-semibold text-ink-900">Display currency</h2>
-        <p className="mt-0.5 text-[12px] text-ink-500">
+      <SectionCard title="Display currency" icon={<SectionCurrencyGlyph />}>
+        <p className="text-[12px] text-ink-500 px-1">
           Used for prices across NEX. Your country is set in Account details.
         </p>
         <select
@@ -96,14 +94,14 @@ export default function SecurityClient({ user: initialUser }: Props) {
           disabled={isPending}
           onChange={(e) => save({ currencyPref: e.target.value as NexUser['currencyPref'] })}
           data-testid="currency-pref"
-          className="mt-3 w-full rounded-xl border border-ink-200 bg-white px-3 py-2.5 text-sm"
+          className="mt-1 w-full rounded-xl border border-ink-200 bg-white px-3 py-2.5 text-sm"
         >
           <option value="GBP">GBP · British pound</option>
           <option value="USD">USD · US dollar</option>
           <option value="EUR">EUR · Euro</option>
           <option value="IDR">IDR · Indonesian rupiah</option>
         </select>
-      </section>
+      </SectionCard>
 
       {(notice || error) && (
         <div
@@ -115,6 +113,34 @@ export default function SecurityClient({ user: initialUser }: Props) {
         </div>
       )}
     </div>
+  );
+}
+
+function SectionVisibilityGlyph() {
+  return (
+    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z" />
+      <circle cx="12" cy="12" r="3" />
+    </svg>
+  );
+}
+
+function SectionOnlineGlyph() {
+  return (
+    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <circle cx="12" cy="12" r="9" />
+      <circle cx="12" cy="12" r="3" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
+
+function SectionCurrencyGlyph() {
+  return (
+    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <circle cx="12" cy="12" r="9" />
+      <path d="M15 8a3 3 0 0 0-3-2 3 3 0 0 0 0 6 3 3 0 0 1 0 6 3 3 0 0 1-3-2" />
+      <path d="M12 5v2M12 17v2" />
+    </svg>
   );
 }
 

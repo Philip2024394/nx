@@ -32,6 +32,7 @@
 
 import Link from 'next/link';
 import { useState } from 'react';
+import { CTAPillLink, ShieldCheckGlyph } from '@/components/ui/CTAPill';
 
 export default function MobileSplash() {
   const [signInNotice, setSignInNotice] = useState(false);
@@ -65,22 +66,20 @@ export default function MobileSplash() {
 
           <div className="mt-6 flex flex-col gap-3">
             {/* 1. Sign In — honest about the current credential-auth
-                 dependency. See module header. */}
+                 dependency. See module header. Secondary styling: it
+                 is not the primary action on this splash — Claim is. */}
             <button
               type="button"
               onClick={() => setSignInNotice(true)}
-              className="w-full h-12 rounded-xl bg-ink-900 text-white font-semibold text-sm hover:bg-ink-800 active:scale-[0.99] transition"
+              className="inline-flex items-center justify-center gap-2 rounded-full px-5 py-3 text-brand-600 font-semibold bg-white border-2 border-brand-500/60 hover:bg-brand-500/5 active:translate-y-px transition disabled:opacity-50 disabled:pointer-events-none focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40 w-full"
             >
               Sign In
             </button>
 
-            {/* 2. Claim your NEX ID — existing flow. */}
-            <Link
-              href="/claim"
-              className="w-full h-12 rounded-xl bg-brand-500 text-white font-semibold text-sm hover:bg-brand-600 active:scale-[0.99] transition flex items-center justify-center"
-            >
+            {/* 2. Claim your NEX ID — primary action. */}
+            <CTAPillLink href="/claim" icon={<ShieldCheckGlyph />} className="w-full">
               Claim your NEX ID
-            </Link>
+            </CTAPillLink>
 
             {/* 3. Continue as Guest — owner directive 2026-12-21:
                  guests must meet NEX first, not Alex. Route now
@@ -180,16 +179,13 @@ export default function MobileSplash() {
               around.
             </p>
             <div className="mt-5 flex flex-col gap-2">
-              <Link
-                href="/claim"
-                className="w-full h-11 rounded-xl bg-brand-500 text-white font-semibold text-sm flex items-center justify-center"
-              >
+              <CTAPillLink href="/claim" icon={<ShieldCheckGlyph />} className="w-full">
                 Claim your NEX ID
-              </Link>
+              </CTAPillLink>
               <button
                 type="button"
                 onClick={() => setSignInNotice(false)}
-                className="w-full h-11 rounded-xl border border-ink-200 bg-white text-ink-700 font-semibold text-sm"
+                className="inline-flex items-center justify-center gap-2 rounded-full px-5 py-3 text-brand-600 font-semibold bg-white border-2 border-brand-500/60 hover:bg-brand-500/5 active:translate-y-px transition disabled:opacity-50 disabled:pointer-events-none focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40 w-full"
               >
                 Close
               </button>

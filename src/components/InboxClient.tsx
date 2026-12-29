@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useMemo, useRef, useState, useTransition } from 'react';
 import Link from 'next/link';
+import PhoneFrame from './PhoneFrame';
 import CallCentre, { CallCentreTriggerButton } from './CallCentre';
 import ContactsDrawer, { type ContactRow } from './ContactsDrawer';
 import ContactsUnreadDot from './ContactsUnreadDot';
@@ -204,11 +205,22 @@ export default function InboxClient({
   // MenuPage overlay can render the body inside its own scroll pane.
   // We keep the remaining markup untouched so any future refactor of
   // the inbox body does not have to be duplicated.
+  //
+  // Layout policy (owner directive, sealed): on desktop the standalone
+  // wrapper renders inside the iPhone chassis via <PhoneFrame/> with
+  // its own internal scroll pane (so the long inbox lists scroll
+  // inside the frame rather than spilling past the chassis). On
+  // mobile the chassis is dropped; the layout is the historical
+  // `min-h-screen` container so phone users keep the full viewport.
   const Wrapper = embedded
     ? ({ children }: { children: React.ReactNode }) => <>{children}</>
     : ({ children }: { children: React.ReactNode }) => (
-        <main className="min-h-screen max-w-md mx-auto bg-white/60 backdrop-blur-sm">
-          {children}
+        <main className="min-h-screen bg-white/60 backdrop-blur-sm sm:bg-ink-100/40">
+          <PhoneFrame ariaLabel="Inbox — mobile preview" transparentInner>
+            <div className="bg-white/60 backdrop-blur-sm sm:h-[760px] sm:overflow-y-auto">
+              {children}
+            </div>
+          </PhoneFrame>
         </main>
       );
 

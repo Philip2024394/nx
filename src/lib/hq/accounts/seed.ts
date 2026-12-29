@@ -343,22 +343,26 @@ export const HQ_SEED_PROFILES: readonly HqSeedProfile[] = [
     },
   },
   {
-    slug: 'studio-sabai',
+    // Owner-authorised 2026-12-29: in-place catalogue change. This slot
+    // (NX-200017, previously "Studio Sabai") is reassigned to the shop
+    // display identity "X RATED BOSS" based in Yogyakarta. The NEX ID is
+    // preserved to keep the roster count at 20. Shop product listings
+    // are pending owner upload — no products, prices, descriptions,
+    // reviews or business claims are fabricated here.
+    slug: 'x-rated-boss',
     nexId: 'NX-200017',
-    displayName: 'Studio Sabai',
+    displayName: 'X RATED BOSS',
     country: 'ID',
     currencyPref: 'IDR',
     profileImagePreset: 'preset:nex-03',
-    tagline: 'Massage therapist · studio and home visits',
-    occupation: 'Studio Sabai, Canggu',
+    tagline: 'Business based in Yogyakarta',
+    occupation: 'X RATED BOSS',
     about:
-      'Small massage studio in Canggu. Traditional Balinese, sports, and deep-tissue appointments. Home visits available within Canggu and Pererenan for parties of two or more.',
-    city: 'Canggu',
-    region: 'Bali',
-    coords: { lat: -8.6478, lng: 115.1385 },
-    socials: {
-      instagram: 'https://instagram.com/studio.sabai.bali',
-    },
+      'X RATED BOSS — business based in Yogyakarta, Indonesia. Product listings pending.',
+    city: 'Yogyakarta',
+    region: 'DI Yogyakarta',
+    coords: { lat: -7.7956, lng: 110.3695 },
+    socials: {},
   },
   {
     slug: 'citywide-lock',

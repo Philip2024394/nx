@@ -126,6 +126,15 @@ export default function ChatBubble({
         {isFirstOfGroup && (
           <div className="flex items-baseline gap-2">
             <span className="font-semibold text-[14px] text-ink-900 truncate">{sender.displayName}</span>
+            {message.sentByHq && (
+              <span
+                aria-label="Sent by NEX Support on behalf of this account"
+                className="inline-flex items-center shrink-0 rounded-full px-1.5 py-[1px] text-[9px] font-semibold uppercase tracking-wider bg-brand-500 text-white"
+                title="This message was sent by a NEX Support operator on behalf of the account owner."
+              >
+                NEX Support
+              </span>
+            )}
             <span className="ml-auto shrink-0 text-[11px] text-ink-400">{createdTime}</span>
           </div>
         )}

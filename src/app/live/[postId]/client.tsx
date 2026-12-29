@@ -15,6 +15,7 @@
  */
 import { useState } from 'react';
 import type { FeedPostView } from '@/lib/live/types';
+import PhoneFrame from '@/components/PhoneFrame';
 import { PostCard } from '@/components/live/PostCard';
 import { CommentsDrawer } from '@/components/live/CommentsDrawer';
 import { MoreMenu } from '@/components/live/MoreMenu';
@@ -35,20 +36,33 @@ export function DeepLinkClient({ initial, isClaimed, viewerUserId }: Props) {
     setItem((prev) => ({ ...prev, viewerState: { ...prev.viewerState, ...p } }));
   }
 
+  // Layout policy (owner directive, sealed): on desktop this deep-link
+  // post renders inside the iPhone chassis via <PhoneFrame/> with the
+  // single PostCard sized to the frame's inner 760px. On mobile the
+  // chassis is dropped and the post fills the viewport. The
+  // CommentsDrawer and MoreMenu are `fixed inset-0` modals so they
+  // remain full-viewport overlays on both breakpoints — that matches
+  // their usage in the main feed.
   return (
-    <>
-      <PostCard
-        item={item}
-        active={true}
-        isClaimed={isClaimed}
-        onCommentClick={() => setCommentsOpen(true)}
-        onMoreClick={() => setMoreOpen(true)}
-      />
+    <div className="bg-black text-white sm:bg-ink-100/40 sm:min-h-screen">
+      <div className="fixed inset-0 bg-black sm:static sm:bg-transparent">
+        <PhoneFrame ariaLabel="NEX Live post — mobile preview" transparentInner>
+          <div className="relative bg-black text-white h-[100dvh] sm:h-[760px] [--live-post-h:100dvh] sm:[--live-post-h:760px] overflow-hidden">
+            <PostCard
+              item={item}
+              active={true}
+              isClaimed={isClaimed}
+              onCommentClick={() => setCommentsOpen(true)}
+              onMoreClick={() => setMoreOpen(true)}
+            />
 
-      <FooterPlacementRail
-        pageKey={item.post.id}
-        pageCreatorUserId={item.creator.userId}
-      />
+            <FooterPlacementRail
+              pageKey={item.post.id}
+              pageCreatorUserId={item.creator.userId}
+            />
+          </div>
+        </PhoneFrame>
+      </div>
 
       {commentsOpen && (
         <CommentsDrawer
@@ -71,7 +85,6 @@ export function DeepLinkClient({ initial, isClaimed, viewerUserId }: Props) {
           onChange={patch}
         />
       )}
-
-    </>
+    </div>
   );
 }

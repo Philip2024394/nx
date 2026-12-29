@@ -270,6 +270,21 @@ export const DEPARTMENTS: readonly Department[] = [
       { id: "building_finishes", label: "Building Finishes" },
       { id: "workshop_equipment", label: "Workshop Equipment" },
       { id: "trade_consumables", label: "Trade Consumables" },
+      // Tool Belts — trade-specific belts & rigs. Added 2026-12-29 on
+      // owner directive to cover construction-site trades directly.
+      { id: "tool_belts_scaffolder", label: "Tool Belt · Scaffolder" },
+      { id: "tool_belts_carpenter", label: "Tool Belt · Carpenter" },
+      { id: "tool_belts_bricklayer", label: "Tool Belt · Bricklayer" },
+      { id: "tool_belts_blocklayer", label: "Tool Belt · Block Layer" },
+      { id: "tool_belts_electrician", label: "Tool Belt · Electrician" },
+      { id: "tool_belts_plumber", label: "Tool Belt · Plumber" },
+      { id: "tool_belts_painter", label: "Tool Belt · Painter" },
+      { id: "tool_belts_drywaller", label: "Tool Belt · Drywaller" },
+      { id: "tool_belts_roofer", label: "Tool Belt · Roofer" },
+      { id: "tool_belts_steel_fixer", label: "Tool Belt · Steel Fixer" },
+      { id: "tool_belts_glazier", label: "Tool Belt · Glazier" },
+      { id: "tool_belts_tiler", label: "Tool Belt · Tiler" },
+      { id: "tool_belts_general", label: "Tool Belt · General Construction" },
     ],
   },
   {

@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useId, useMemo, useRef, useState, useTransition } from 'react';
 import Link from 'next/link';
-import type { NexUser, Product, ProductVariant, QuoteRequest, SavedQuoteDetails } from '@/lib/types';
+import type { NexUser, Product, ProductVariant, QuoteRequest, SavedQuoteDetails, ShopProfile } from '@/lib/types';
 import Avatar from './Avatar';
 import { flagEmoji } from '@/lib/flags';
 import CallCentre, { CallCentreTriggerButton } from './CallCentre';
@@ -1400,6 +1400,9 @@ function ChatView({
     senderUserId: string;
     deliveryState?: DeliveryState;
     serverMessageId?: string;
+    /** True when this message was written by HQ via hq_send_as_managed
+     *  (owner-sealed 2026-12-29). Drives the "NEX Support" badge. */
+    sentByHq?: boolean;
   };
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [conversationId, setConversationId] = useState<string | null>(null);
@@ -1560,6 +1563,7 @@ function ChatView({
         senderUserId: m.senderUserId,
         deliveryState: m.deliveryState,
         serverMessageId: m.source === 'server' ? m.id : undefined,
+        sentByHq: (m as { sentByHq?: boolean }).sentByHq === true,
       })));
 
       if (serverConversation) {
@@ -1912,6 +1916,7 @@ function ChatView({
                   showSender={isFirstOfGroup}
                   senderName={m.mine ? visitor.displayName : owner.displayName}
                   senderImage={m.mine ? visitor.profileImage : owner.profileImage}
+                  sentByHq={m.sentByHq}
                   deliveryState={m.deliveryState}
                 >
                   <MessageBubble mine={m.mine} body={m.body} isLastOfGroup={isLastOfGroup} />
@@ -2140,6 +2145,7 @@ export function BubbleShell({
   showSender: _showSender,
   senderName,
   senderImage,
+  sentByHq,
   deliveryState,
   reactions,
   children,
@@ -2153,6 +2159,14 @@ export function BubbleShell({
   senderName?: string;
   /** Avatar source for the sender. Falls back to initials when omitted. */
   senderImage?: string | null;
+  /**
+   * HQ support-identity badge. When true, "NEX Support" chip is rendered
+   * next to the sender name. Owner-sealed 2026-12-29: messages written
+   * by an HQ operator via hq_send_as_managed carry this flag so the
+   * recipient (and the account owner) can tell an HQ operator pressed
+   * Send, even though the sender identity in the thread is preserved.
+   */
+  sentByHq?: boolean;
   /**
    * Device-level delivery state for mine messages. When provided and
    * NOT 'delivered', a small italic label replaces the read-ticks —
@@ -2186,6 +2200,15 @@ export function BubbleShell({
         {isFirstOfGroup && (
           <div className="flex items-baseline gap-2">
             <span className="font-semibold text-[14px] text-ink-900 truncate">{name}</span>
+            {sentByHq && (
+              <span
+                aria-label="Sent by NEX Support on behalf of this account"
+                className="inline-flex items-center shrink-0 rounded-full px-1.5 py-[1px] text-[9px] font-semibold uppercase tracking-wider bg-brand-500 text-white"
+                title="This message was sent by a NEX Support operator on behalf of the account owner."
+              >
+                NEX Support
+              </span>
+            )}
             <span className="ml-auto shrink-0 text-[11px] text-ink-400">{formatBubbleTime(createdAt)}</span>
           </div>
         )}
@@ -2800,6 +2823,7 @@ function ShopView({ products, currency, owner, visitor, resetKey }: { products: 
         draft={draft}
         setDraft={setDraft}
         basket={basket}
+        shopProfile={owner.shopProfile ?? null}
         onBack={() => setScreen('basket')}
         onNext={() => setScreen('review')}
       />
@@ -3250,12 +3274,22 @@ function QuoteForm({
   draft,
   setDraft,
   basket,
+  shopProfile,
   onBack,
   onNext,
 }: {
   draft: QuoteDraft;
   setDraft: (next: QuoteDraft) => void;
   basket: HydratedBasket | null;
+  /**
+   * Seller's sealed Shop Basics (owner-sealed 2026-12-29 shape). Read
+   * only — this form does not mutate the profile, only surfaces the
+   * seller-offered delivery methods so the buyer can see which option
+   * applies before submitting the quote request. Null when the seller
+   * has not configured Shop Basics yet; the delivery panel then stays
+   * hidden rather than showing a misleading empty row.
+   */
+  shopProfile: ShopProfile | null;
   onBack: () => void;
   onNext: () => void;
 }) {
@@ -3295,6 +3329,53 @@ function QuoteForm({
         <h2 className="text-sm font-semibold">Your details</h2>
       </div>
       <div className="p-3 flex flex-col gap-3">
+        {/* Seller delivery options — read-only surface of the seller's
+            sealed Shop Basics so the buyer can see which methods the
+            shop offers before submitting a quote. Omitted entirely when
+            the seller has not set Shop Basics or has turned every
+            method off (nothing truthful to show). The buyer still
+            states their preference in the free-text customer message
+            below — this panel does not change the quote submit body. */}
+        {shopProfile && (shopProfile.offersLocalDelivery || shopProfile.offersInternationalShipping || shopProfile.offersPickup) && (
+          <div
+            role="group"
+            aria-label="Delivery options offered by this shop"
+            className="rounded-xl border border-ink-100 p-3 bg-ink-50/40"
+          >
+            <div className="text-[11px] font-semibold uppercase tracking-wide text-ink-400 mb-1">This shop offers</div>
+            <ul className="text-sm text-ink-700 space-y-0.5">
+              {shopProfile.offersLocalDelivery && (
+                <li>
+                  Local delivery
+                  {shopProfile.localFlatPriceMajor
+                    ? ` — ${currencySymbol(shopProfile.baseCurrency)}${shopProfile.localFlatPriceMajor} ${shopProfile.baseCurrency}`
+                    : ''}
+                  {shopProfile.localFlatDeliveryDaysRaw
+                    ? ` · ${shopProfile.localFlatDeliveryDaysRaw}`
+                    : shopProfile.localFlatDeliveryDaysMin != null && shopProfile.localFlatDeliveryDaysMax != null
+                      ? ` · ${shopProfile.localFlatDeliveryDaysMin}–${shopProfile.localFlatDeliveryDaysMax} days`
+                      : ''}
+                </li>
+              )}
+              {shopProfile.offersInternationalShipping && (
+                <li>International shipping</li>
+              )}
+              {shopProfile.offersPickup && (
+                <li>
+                  Pickup
+                  {shopProfile.pickupIsFree
+                    ? ' — free'
+                    : shopProfile.pickupFeeMajor
+                      ? ` — ${currencySymbol(shopProfile.baseCurrency)}${shopProfile.pickupFeeMajor} ${shopProfile.baseCurrency}`
+                      : ''}
+                </li>
+              )}
+            </ul>
+            <div className="mt-1.5 text-[11px] text-ink-400">
+              Tell the seller which option you’d like in the message below.
+            </div>
+          </div>
+        )}
         {field('fullName', 'Full name')}
         {field('email', 'Email', 'email')}
         {field('phone', 'Phone', 'tel')}

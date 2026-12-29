@@ -2,7 +2,9 @@
 # NEX pre-launch Supabase backup — producer side.
 #
 # Captures three artifacts from the canonical Supabase project
-# (ijvqdvsvwtwxzcqmoqit):
+# (yhjbhovxzjpfsdktqenb — sealed in CLAUDE.md § 8.a 2026-12-26; the
+# previous `ijvqdvsvwtwxzcqmoqit` reference was a stale pre-seal copy
+# from nexapp and is corrected 2026-12-29):
 #   1. schema-only SQL   (structure, policies, functions)
 #   2. data-only SQL     (every public.* table)
 #   3. manifest.json     (file sizes + sha256 digests + row counts)
@@ -79,7 +81,7 @@ DATA_SHA=$(sha256sum "$DEST/data.sql" | awk '{print $1}')
 cat > "$DEST/manifest.json" <<JSON
 {
   "created_at": "${TS}",
-  "project_ref": "ijvqdvsvwtwxzcqmoqit",
+  "project_ref": "yhjbhovxzjpfsdktqenb",
   "producer": "scripts/supabase-backup.sh",
   "schema": {
     "path": "schema.sql",

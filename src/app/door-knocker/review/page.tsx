@@ -17,9 +17,14 @@
  * stay small and the interactive state stays client-side.
  */
 import Link from 'next/link';
+import PhoneFrame from '@/components/PhoneFrame';
 import ReviewSubmitForm from './_form';
 
 export const dynamic = 'force-dynamic';
+
+// Layout policy (owner directive, sealed): on desktop this page
+// renders inside the iPhone chassis via <PhoneFrame/>; on mobile the
+// chassis is dropped.
 
 type PackageId = 'starter' | 'professional' | 'elite';
 const KNOWN_PACKAGES: ReadonlySet<PackageId> = new Set(['starter', 'professional', 'elite']);
@@ -38,8 +43,9 @@ export default async function LeaveReviewPage({
   const pkg = toPackageId(sp.package);
 
   return (
-    <main className="min-h-screen bg-ink-50/50">
-      <div className="max-w-3xl mx-auto px-5 sm:px-8 py-10 sm:py-14">
+    <main className="min-h-screen bg-ink-50/50 sm:bg-ink-100/40">
+      <PhoneFrame ariaLabel="Door Knocker review — mobile preview">
+      <div className="px-5 py-10">
         <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-brand-500/10 text-brand-600 text-[11px] font-bold uppercase tracking-[0.18em]">
           NEX · Door Knocker reviews
         </div>
@@ -84,6 +90,7 @@ export default async function LeaveReviewPage({
           </Link>
         </div>
       </div>
+      </PhoneFrame>
     </main>
   );
 }

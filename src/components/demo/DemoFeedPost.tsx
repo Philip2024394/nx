@@ -95,8 +95,13 @@ export function DemoFeedPost({ service }: Props) {
     <section
       ref={sectionRef}
       data-testid="demo-feed-post"
-      className="relative h-[100dvh] w-full snap-start overflow-hidden bg-black text-white"
-      style={{ backgroundColor: feedPost.backgroundColor }}
+      className="relative w-full snap-start overflow-hidden bg-black text-white"
+      // Post height is driven by `--feed-post-h` so an ancestor scroll
+      // container can size posts to its own box (used by /creator on
+      // desktop when the feed is framed inside PhoneFrame). Default
+      // fallback is `100dvh` so existing full-viewport callers
+      // (e.g. /demo/creator-services) stay unchanged.
+      style={{ backgroundColor: feedPost.backgroundColor, height: 'var(--feed-post-h, 100dvh)' }}
       aria-label={`${creator.displayName} — ${product.name}`}
     >
       {/* Media — full-bleed, behind everything */}

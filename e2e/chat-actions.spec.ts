@@ -56,8 +56,27 @@ async function claimIdentity(
       acceptedTermsVersion: versions.termsVersion,
       acceptedPrivacyVersion: versions.privacyVersion,
     },
+    failOnStatusCode: false,
   });
-  expect(res.status(), await res.text()).toBe(200);
+  // Some /api/claim versions require an `email` field (post 1a8aec2).
+  // Fall back with a synthetic email so chat-actions tests remain
+  // decoupled from claim-contract drift.
+  if (res.status() !== 200) {
+    const res2 = await ctx.post('/api/claim', {
+      data: {
+        displayName: `E2E ${slugPrefix}`,
+        slug,
+        email: `${slug}@e2e.invalid`,
+        acceptedTerms: true,
+        acceptedPrivacy: true,
+        acceptedTermsVersion: versions.termsVersion,
+        acceptedPrivacyVersion: versions.privacyVersion,
+      },
+    });
+    expect(res2.status(), await res2.text()).toBe(200);
+    const payload2 = await res2.json() as { user: { id: string; slug: string } };
+    return { id: payload2.user.id, slug: payload2.user.slug };
+  }
   const payload = await res.json() as { user: { id: string; slug: string } };
   return { id: payload.user.id, slug: payload.user.slug };
 }

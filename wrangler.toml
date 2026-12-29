@@ -1,43 +1,102 @@
-# NEX — Cloudflare Workers deployment config
+# NEX — Cloudflare Workers deployment config (OpenNext adapter)
 #
-# Framework: Next.js 15.5.31 (App Router). Patched for CVE-2025-66478,
-#            CVE-2025-55183, CVE-2025-55184 (+ incomplete-fix follow-up
-#            CVE-2025-67779). Peer-satisfied against OpenNext for
-#            Cloudflare 1.21.2.
-# Adapter:   @opennextjs/cloudflare (modern adapter — the previous
-#            @cloudflare/next-on-pages adapter was deprecated 2025 in
-#            favour of OpenNext; this repo switched 2026-12-28).
+# Framework: Next.js 15.5.31 (App Router).
+# Adapter:   @opennextjs/cloudflare v1.21.2 — Workers target (NOT Pages).
+#            The previous Pages config was replaced 2026-12-28 as part of
+#            the FINISH-AND-LAUNCH task bundle; OpenNext builds a single
+#            `.open-next/worker.js` plus an assets dir that Workers Smart
+#            Placement serves.
 #
-# This file is informational until the owner runs:
-#   pnpm add -D wrangler @opennextjs/cloudflare
-#   npx wrangler login
-#   npx wrangler deploy
-#   # The OpenNext build step runs via its own build command:
-#   npx @opennextjs/cloudflare build
+# Secrets (service-role keys, R2 secret, session secret, Stripe secret)
+# go via `wrangler secret put <NAME>` — NEVER put them in `[vars]`.
 #
-# Secrets (env vars) are set via:
-#   wrangler pages secret put NEX_SESSION_SECRET
-#   wrangler pages secret put NEX_SUPABASE_SERVICE_ROLE
-#   ...
-# Setting them in this file would leak them in the repo.
+# Build + deploy workflow:
+#   npx opennextjs-cloudflare build      # → produces .open-next/worker.js
+#   npx wrangler deploy --dry-run        # validate bundle, no upload
+#   npx wrangler deploy                  # real deploy (owner-gated)
 
 name = "nex"
-compatibility_date = "2026-12-21"
-compatibility_flags = ["nodejs_compat"]
-pages_build_output_dir = ".vercel/output/static"
+main = ".open-next/worker.js"
+compatibility_date = "2024-12-30"
+compatibility_flags = ["nodejs_compat", "global_fetch_strictly_public"]
 
-# Non-secret, build-time public values can live here. Everything secret
-# belongs in `wrangler pages secret put`.
+# Static + ISR asset binding — OpenNext conventions.
+# See https://opennext.js.org/cloudflare/get-started for the shape.
+[assets]
+binding = "ASSETS"
+directory = ".open-next/assets"
+
+# -------------------------------------------------------------------------
+# R2 bucket for /api/upload/live-media persistence.
+# Binding name LIVE_MEDIA is read by src/app/api/upload/live-media/route.ts.
+# The actual bucket must be created manually by the owner before deploy:
+#   wrangler r2 bucket create nex-live-media
+# -------------------------------------------------------------------------
+[[r2_buckets]]
+binding = "LIVE_MEDIA"
+bucket_name = "nex-live-media"
+preview_bucket_name = "nex-live-media-preview"
+
+# -------------------------------------------------------------------------
+# Non-secret public values. Everything secret belongs in `wrangler secret
+# put` — never add service-role keys, session secrets, or R2 secrets here.
+# -------------------------------------------------------------------------
 [vars]
-# NEX_PUBLIC_BASE_URL is the canonical production origin. Override per
-# environment via the dashboard or `--env`.
 NEX_PUBLIC_BASE_URL = "https://nexapp.id"
 NEX_ALLOW_STRIPE_LIVE = "0"
+# R2 public values are safe here; the secret access key stays in secrets.
+R2_BUCKET = "nex-live-media"
+# Replace with the R2 custom-domain or pub-URL you provision after bucket
+# creation. Reads use this as the public origin for returned URLs.
+R2_PUBLIC_BASE_URL = "https://media.nexapp.id"
 
-# Preview-branch environment. Pages auto-deploys branch previews; the
-# preview URL is https://<branch>.nex.pages.dev (project name retained
-# as "nex" until an infrastructure migration is scheduled).
+# -------------------------------------------------------------------------
+# Preview environment — Workers preview deployments.
+# -------------------------------------------------------------------------
 [env.preview]
+name = "nex-preview"
+
 [env.preview.vars]
-NEX_PUBLIC_BASE_URL = "https://preview.nex.pages.dev"
+NEX_PUBLIC_BASE_URL = "https://preview.nexapp.id"
 NEX_ALLOW_STRIPE_LIVE = "0"
+R2_BUCKET = "nex-live-media-preview"
+R2_PUBLIC_BASE_URL = "https://media-preview.nexapp.id"
+
+[[env.preview.r2_buckets]]
+binding = "LIVE_MEDIA"
+bucket_name = "nex-live-media-preview"
+
+# -------------------------------------------------------------------------
+# Durable Object: NexChatMailbox (free-tier private chat relay).
+# Owner-sealed two-tier architecture (2026-12-28). Class lives at
+# `workers/nex-chat-mailbox.ts`. The Next.js origin reaches each
+# recipient's mailbox via the `NEX_CHAT_DO` binding:
+# - src/lib/chat/relay/durable.ts : origin client
+# - workers/nex-chat-mailbox.ts   : DO class
+#
+# NOT active until "approve deploy". `wrangler deploy` with this binding
+# will provision the DO namespace and migrate the class; once applied,
+# src/lib/chat/relay/index.ts :: getChatRelay() switches from LocalRelay
+# to DurableObjectRelay at runtime because globalThis.NEX_CHAT_DO becomes
+# defined.
+# -------------------------------------------------------------------------
+[[durable_objects.bindings]]
+name = "NEX_CHAT_DO"
+class_name = "NexChatMailbox"
+script_name = "nex"
+
+# First-time migration — introduces the class. Required on the initial
+# deploy that ships this DO. Keep comment: `v2` / `renamed_classes` /
+# `deleted_classes` blocks are added here if the class evolves.
+[[migrations]]
+tag = "v1-nex-chat-mailbox"
+new_classes = ["NexChatMailbox"]
+
+[[env.preview.durable_objects.bindings]]
+name = "NEX_CHAT_DO"
+class_name = "NexChatMailbox"
+script_name = "nex-preview"
+
+[[env.preview.migrations]]
+tag = "v1-nex-chat-mailbox"
+new_classes = ["NexChatMailbox"]

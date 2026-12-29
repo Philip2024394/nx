@@ -23,6 +23,7 @@ export default async function MePage() {
     <PageShell
       title="Settings"
       subtitle={isClaimed ? 'Manage your profile, your shop and your access.' : 'Review your NEX Guest identity or claim it to make it yours.'}
+      hideInboxLink
     >
       <AccountClient user={me} />
     </PageShell>

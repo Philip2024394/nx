@@ -20,6 +20,7 @@ import {
   type DoorKnockerPackage,
   type DoorKnockerPackageId,
 } from '@/lib/door-knocker/pricing';
+import { CTAPillButton } from '@/components/ui/CTAPill';
 
 interface CountryOption {
   code: string;
@@ -203,8 +204,7 @@ export default function DoorKnockerConfigureForm({
           </p>
         </div>
 
-        <button
-          type="button"
+        <CTAPillButton
           disabled
           aria-disabled="true"
           onClick={() => {
@@ -212,14 +212,17 @@ export default function DoorKnockerConfigureForm({
             // Show the same disabled notice the API would return.
             setShowDisabledNotice(true);
           }}
-          className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-md bg-brand-500/90 text-white py-2.5 text-sm font-bold cursor-not-allowed opacity-70"
+          icon={
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <rect x="2" y="5" width="20" height="14" rx="2"/>
+              <path d="M2 10h20"/>
+            </svg>
+          }
+          className="mt-4 w-full cursor-not-allowed"
+          compact
         >
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <rect x="2" y="5" width="20" height="14" rx="2"/>
-            <path d="M2 10h20"/>
-          </svg>
           {canAttemptPurchase ? 'Pay with Stripe' : 'Pay with Stripe — integration pending'}
-        </button>
+        </CTAPillButton>
 
         {showDisabledNotice && (
           <p

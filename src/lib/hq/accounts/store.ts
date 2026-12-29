@@ -89,6 +89,7 @@ export type HqProfilePatch = Partial<
     | 'wordmark'
     | 'country'
     | 'currencyPref'
+    | 'shopProfile'
   >
 >;
 

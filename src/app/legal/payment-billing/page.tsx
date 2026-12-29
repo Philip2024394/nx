@@ -1,11 +1,16 @@
 import Link from 'next/link';
+import PhoneFrame from '@/components/PhoneFrame';
 
 export const dynamic = 'force-static';
 
+// Layout policy (owner directive, sealed): on desktop this page
+// renders inside the iPhone chassis via <PhoneFrame/>; on mobile the
+// chassis is dropped.
 export default function PaymentBillingPage() {
   return (
-    <main className="min-h-screen bg-white py-8 px-4">
-      <article className="mx-auto max-w-2xl prose prose-sm prose-ink">
+    <main className="min-h-screen bg-ink-50/50 sm:bg-ink-100/40">
+      <PhoneFrame ariaLabel="Payment & Billing — mobile preview">
+        <article className="px-4 py-8 prose prose-sm prose-ink">
         <h1>Payment &amp; Billing Information</h1>
         <p><em>Last updated: 2026-12-21.</em></p>
 
@@ -58,7 +63,8 @@ export default function PaymentBillingPage() {
           result in temporary suspension of the associated NEX
           capabilities while the dispute is resolved.
         </p>
-      </article>
+        </article>
+      </PhoneFrame>
     </main>
   );
 }

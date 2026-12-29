@@ -259,7 +259,28 @@ export async function readHireEnquiryForActor(input: {
     .maybeSingle();
 
   if (error) {
-    return { ok: false, code: error.message, message: error.message };
+    // Graceful degradation — if the hire schema has not been applied
+    // yet (Postgres SQLSTATE 42P01 undefined_table, PostgREST PGRST205
+    // / PGRST202, or the Supabase schema-cache "Could not find the
+    // table" / "Could not find the function" string), fall back to
+    // the local JSON store. Parity with src/lib/hire/create-enquiry.ts
+    // and src/lib/chat/transactional.ts. Any OTHER error surfaces.
+    const errMsg = String(error.message ?? "");
+    const errCode = String((error as { code?: string }).code ?? "");
+    const isUndefinedSchema =
+      errCode === "42P01" ||
+      errCode === "42883" ||
+      errCode === "PGRST202" ||
+      errCode === "PGRST205" ||
+      /Could not find the (table|function)|schema cache|undefined_(table|function)/i.test(errMsg);
+    if (isUndefinedSchema) {
+      // eslint-disable-next-line no-console
+      console.warn('[hire/rpc] hire_enquiries table missing — falling back to JSON store for read. Apply migrations 0015/0028.');
+      const r = await readHireEnquiryForActorLocal(input);
+      if (!r.ok) return r;
+      return { ok: true, result: r.result };
+    }
+    return { ok: false, code: errMsg, message: errMsg };
   }
   if (!data) return { ok: true, result: null };
 
@@ -286,7 +307,7 @@ export async function readHireEnquiryForActor(input: {
 
   // Enrich display names for both parties (non-fatal if lookup fails).
   const usersRes = await client
-    .from("nex_users")
+    .from("users")
     .select("id, display_name")
     .in("id", [customerUserId, creatorUserId].filter((v) => v.length > 0));
 
@@ -357,7 +378,7 @@ export interface AdminProjectLookupResult {
   // Enrichment — metadata only. No message bodies, no conversation
   // content. These three fields are safe to surface to HQ admins because
   // they derive from immutable snapshot columns (service_title_snapshot,
-  // variant_label_snapshot) and the nex_users display_name that each
+  // variant_label_snapshot) and the users display_name that each
   // party has already consented to show on the public profile.
   serviceTitleSnapshot: string | null;
   variantLabelSnapshot: string | null;
@@ -401,7 +422,7 @@ export async function adminLookupProjectByCode(
           .maybeSingle()
       : Promise.resolve({ data: null, error: null } as const),
     client
-      .from("nex_users")
+      .from("users")
       .select("id, display_name")
       .in("id", [customerUserId, creatorUserId].filter((v) => v.length > 0)),
   ]);

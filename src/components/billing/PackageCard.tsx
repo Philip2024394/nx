@@ -4,9 +4,9 @@
  * disclosures, accepts the policy version, and is forwarded to
  * Stripe.
  */
-import Link from 'next/link';
 import type { Package } from '@/lib/billing/catalog';
 import { formatPackagePrice } from '@/lib/billing/catalog';
+import { CTAPillLink } from '@/components/ui/CTAPill';
 
 export function PackageCard({ pkg }: { pkg: Package }) {
   const disabled = !pkg.available;
@@ -38,12 +38,13 @@ export function PackageCard({ pkg }: { pkg: Package }) {
           Not available yet
         </button>
       ) : (
-        <Link
+        <CTAPillLink
           href={`/checkout/${encodeURIComponent(pkg.code)}`}
-          className="mt-3 inline-flex w-full items-center justify-center rounded-md bg-brand-500 text-white py-2 text-sm font-medium hover:bg-brand-600"
+          className="mt-3 w-full"
+          compact
         >
           Review &amp; continue
-        </Link>
+        </CTAPillLink>
       )}
     </div>
   );

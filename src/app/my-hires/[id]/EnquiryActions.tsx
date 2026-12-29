@@ -20,6 +20,7 @@
  */
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import { CTAPillButton } from "@/components/ui/CTAPill";
 
 interface Props {
   enquiryId: string;
@@ -181,13 +182,13 @@ export function EnquiryActions({ enquiryId, projectSummary }: Props) {
 
   return (
     <section
-      className="rounded-xl border border-gray-200 p-4"
+      className="rounded-xl border border-ink-200 p-4"
       data-testid="enquiry-actions"
     >
-      <h3 className="text-sm font-semibold uppercase tracking-wide text-gray-600">
+      <h3 className="text-sm font-semibold uppercase tracking-wide text-ink-600">
         Review &amp; respond
       </h3>
-      <p className="mt-1 text-xs text-gray-500">
+      <p className="mt-1 text-xs text-ink-500">
         Accepting opens a Work Order using the exact scope above
         ({projectSummary.price}, due {projectSummary.deadline}). You
         cannot change those terms from here — if the scope needs to
@@ -206,25 +207,24 @@ export function EnquiryActions({ enquiryId, projectSummary }: Props) {
       ) : null}
 
       {state.phase === "confirm-accept" ? (
-        <div className="mt-4 rounded border border-gray-200 p-3">
+        <div className="mt-4 rounded border border-ink-200 p-3">
           <p className="text-sm">
             Accept this enquiry and open a Work Order?
           </p>
           <div className="mt-3 flex gap-2">
-            <button
-              type="button"
+            <CTAPillButton
               disabled={busy}
               onClick={doAccept}
               data-testid="enquiry-accept-confirm"
-              className="rounded bg-green-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-green-700 disabled:opacity-60"
+              compact
             >
               {busy ? "Accepting…" : "Yes — accept"}
-            </button>
+            </CTAPillButton>
             <button
               type="button"
               disabled={busy}
               onClick={() => setState({ phase: "idle" })}
-              className="rounded border border-gray-300 px-3 py-1.5 text-sm hover:bg-gray-50"
+              className="inline-flex items-center justify-center gap-2 rounded-full px-5 py-2 text-brand-600 font-semibold text-sm bg-white border-2 border-brand-500/60 hover:bg-brand-500/5 active:translate-y-px transition disabled:opacity-50 disabled:pointer-events-none focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40"
             >
               Cancel
             </button>
@@ -238,8 +238,7 @@ export function EnquiryActions({ enquiryId, projectSummary }: Props) {
         />
       ) : (
         <div className="mt-3 flex gap-2">
-          <button
-            type="button"
+          <CTAPillButton
             disabled={busy}
             onClick={() => {
               // Fresh idempotency key for a fresh attempt.
@@ -247,16 +246,16 @@ export function EnquiryActions({ enquiryId, projectSummary }: Props) {
               setState({ phase: "confirm-accept" });
             }}
             data-testid="enquiry-accept"
-            className="rounded bg-green-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-green-700 disabled:opacity-60"
+            compact
           >
             Accept and open Work Order
-          </button>
+          </CTAPillButton>
           <button
             type="button"
             disabled={busy}
             onClick={() => setState({ phase: "confirm-decline" })}
             data-testid="enquiry-decline"
-            className="rounded border border-gray-300 px-3 py-1.5 text-sm hover:bg-gray-50"
+            className="inline-flex items-center justify-center gap-2 rounded-full px-5 py-2 text-brand-600 font-semibold text-sm bg-white border-2 border-brand-500/60 hover:bg-brand-500/5 active:translate-y-px transition disabled:opacity-50 disabled:pointer-events-none focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40"
           >
             Decline
           </button>
@@ -273,10 +272,10 @@ function DeclineForm(props: {
 }) {
   const [reason, setReason] = useState("");
   return (
-    <div className="mt-4 rounded border border-gray-200 p-3">
+    <div className="mt-4 rounded border border-ink-200 p-3">
       <label
         htmlFor="decline-reason"
-        className="block text-sm font-medium text-gray-700"
+        className="block text-sm font-medium text-ink-700"
       >
         Reason (optional — shared with the customer)
       </label>
@@ -286,7 +285,7 @@ function DeclineForm(props: {
         onChange={(e) => setReason(e.target.value)}
         rows={3}
         maxLength={2000}
-        className="mt-1 w-full rounded border border-gray-300 p-2 text-sm"
+        className="mt-1 w-full rounded border border-ink-300 p-2 text-sm"
         data-testid="enquiry-decline-reason"
       />
       <div className="mt-3 flex gap-2">
@@ -295,7 +294,7 @@ function DeclineForm(props: {
           disabled={props.busy}
           onClick={() => props.onSubmit(reason.trim() || null)}
           data-testid="enquiry-decline-confirm"
-          className="rounded bg-red-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-60"
+          className="inline-flex items-center justify-center rounded-full px-5 py-2 text-white font-semibold text-sm bg-off hover:opacity-90 active:translate-y-px transition disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-off/40"
         >
           {props.busy ? "Declining…" : "Decline"}
         </button>
@@ -303,7 +302,7 @@ function DeclineForm(props: {
           type="button"
           disabled={props.busy}
           onClick={props.onCancel}
-          className="rounded border border-gray-300 px-3 py-1.5 text-sm hover:bg-gray-50"
+          className="inline-flex items-center justify-center gap-2 rounded-full px-5 py-2 text-brand-600 font-semibold text-sm bg-white border-2 border-brand-500/60 hover:bg-brand-500/5 active:translate-y-px transition disabled:opacity-50 disabled:pointer-events-none focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40"
         >
           Cancel
         </button>

@@ -13,9 +13,15 @@
  * etc.). "Enable notifications" simply flips a preference; the browser
  * permission prompt is deferred to the surface that actually sends a
  * notification.
+ *
+ * Layout policy (owner directive): on desktop this page renders inside
+ * the standard iPhone chassis via <PhoneFrame/>, with content scrolling
+ * inside the frame. On mobile the chassis is dropped and the page
+ * renders full-width — a phone visitor already IS inside a phone.
  */
 
 import { useEffect, useState } from 'react';
+import PhoneFrame from '@/components/PhoneFrame';
 import {
   DEFAULT_CHAT_SETTINGS,
   isChatSettingsStorageAvailable,
@@ -60,15 +66,18 @@ export default function ChatSettingsPage() {
 
   if (!hydrated) {
     return (
-      <main className="min-h-screen bg-ink-50 p-4">
-        <div className="max-w-md mx-auto text-sm text-ink-500">Loading settings…</div>
+      <main className="min-h-screen bg-ink-50/50 sm:bg-ink-100/40">
+        <PhoneFrame ariaLabel="Chat settings — mobile preview">
+          <div className="p-4 text-sm text-ink-500">Loading settings…</div>
+        </PhoneFrame>
       </main>
     );
   }
 
   return (
-    <main className="min-h-screen bg-ink-50">
-      <div className="max-w-md mx-auto p-4 flex flex-col gap-4">
+    <main className="min-h-screen bg-ink-50/50 sm:bg-ink-100/40">
+      <PhoneFrame ariaLabel="Chat settings — mobile preview">
+      <div className="p-4 flex flex-col gap-4">
         <header>
           <h1 className="text-xl font-semibold text-ink-900">Chat settings</h1>
           <p className="text-[12px] text-ink-600 mt-1">
@@ -117,6 +126,7 @@ export default function ChatSettingsPage() {
           </div>
         )}
       </div>
+      </PhoneFrame>
     </main>
   );
 }

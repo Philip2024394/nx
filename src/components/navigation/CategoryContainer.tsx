@@ -54,7 +54,7 @@ export default function CategoryContainer({
 }: Props) {
   return (
     <div
-      className="px-3 py-3"
+      className="px-3 py-4 bg-gradient-to-b from-ink-900 via-black to-ink-900 min-h-full"
       data-testid={`category-container-${category.id}`}
       aria-label={category.label}
     >
@@ -64,15 +64,15 @@ export default function CategoryContainer({
           onClick={onBack}
           aria-label="Back to directory"
           data-testid="category-back"
-          className="p-2 rounded-md text-ink-600 hover:bg-ink-50"
+          className="p-2 rounded-full border border-slate-400 text-slate-900 bg-gradient-to-b from-slate-100 via-slate-300 to-slate-500 shadow-[inset_0_1px_0_rgba(255,255,255,0.6)] hover:from-white hover:to-slate-400 active:translate-y-px transition"
         >
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <path d="M19 12H5M12 19l-7-7 7-7" />
           </svg>
         </button>
         <div className="flex-1 min-w-0">
-          <p className="text-sm font-bold text-ink-800 truncate">{category.label}</p>
-          <p className="text-[11px] text-ink-500 truncate">{category.description}</p>
+          <p className="text-sm font-black uppercase tracking-wider text-brand-500 truncate">{category.label}</p>
+          <p className="text-[11px] text-ink-300 truncate">{category.description}</p>
         </div>
       </div>
       <ul className="flex flex-col gap-2" role="list">
@@ -123,16 +123,22 @@ function SubRow({
       type="button"
       onClick={onClick}
       data-testid={`category-sub-${id}`}
-      className="w-full flex items-center gap-3 rounded-xl border border-ink-200/60 bg-white/80 px-3 py-2.5 text-left hover:border-brand-200 hover:bg-brand-50/60 active:scale-[0.99]"
+      className={
+        'w-full flex items-center gap-3 rounded-2xl border-2 border-brand-500/80 ' +
+        'bg-gradient-to-b from-ink-700 via-ink-800 to-black text-white ' +
+        'px-3.5 py-3 text-left transition active:translate-y-px ' +
+        'shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_3px_10px_rgba(255,114,0,0.2)] ' +
+        'hover:border-brand-500 hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_5px_14px_rgba(255,114,0,0.35)]'
+      }
     >
       <div className="flex-1 min-w-0">
-        <p className="text-sm font-semibold text-ink-800 truncate">{label}</p>
+        <p className="text-sm font-semibold text-white truncate">{label}</p>
         {description && (
-          <p className="text-[11px] text-ink-500 truncate">{description}</p>
+          <p className="text-[11px] text-ink-300 truncate">{description}</p>
         )}
       </div>
       {trailing}
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="text-ink-300">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="text-brand-500 drop-shadow-[0_1px_2px_rgba(255,114,0,0.4)]">
         <path d="M9 18l6-6-6-6" />
       </svg>
     </button>

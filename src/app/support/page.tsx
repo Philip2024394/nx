@@ -26,6 +26,8 @@ import {
   supportTierForPlanId,
 } from '@/lib/support/categories';
 import SupportForm from './SupportForm';
+import { SectionCard } from '@/components/ui/SectionCard';
+import { CTAPillLink, ShieldCheckGlyph } from '@/components/ui/CTAPill';
 
 // The page reads the session cookie and the entitlement, so it must be
 // rendered per-request. Static caching would leak one caller's tier to
@@ -116,22 +118,20 @@ export default async function SupportPage() {
         </section>
 
         {/* ─── Safety notice — visible to EVERYONE ─────────────────── */}
-        <section
-          data-testid="support-safety-notice"
-          className="rounded-xl border border-ink-200 bg-white px-4 py-3 text-xs text-ink-600"
-        >
-          <p className="font-semibold text-ink-800">We never ask for:</p>
-          <ul className="mt-1 list-disc pl-5 space-y-0.5">
-            <li>Your password or PIN</li>
-            <li>Full card numbers, CVC codes or OTPs</li>
-            <li>Access to your device or remote screen sharing</li>
-          </ul>
-          <p className="mt-2">
-            Anyone asking for those on behalf of &ldquo;NEX Support&rdquo; is impersonating us —
-            please report it from the{' '}
-            <Link href="/me/security" className="underline">Security</Link> page.
-          </p>
-        </section>
+        <div data-testid="support-safety-notice">
+          <SectionCard title="We never ask for" icon={<SectionSafetyGlyph />}>
+            <ul className="list-disc pl-5 space-y-0.5 text-xs text-ink-600 px-1">
+              <li>Your password or PIN</li>
+              <li>Full card numbers, CVC codes or OTPs</li>
+              <li>Access to your device or remote screen sharing</li>
+            </ul>
+            <p className="mt-1 text-xs text-ink-600 px-1">
+              Anyone asking for those on behalf of &ldquo;NEX Support&rdquo; is impersonating us —
+              please report it from the{' '}
+              <Link href="/me/security" className="underline">Security</Link> page.
+            </p>
+          </SectionCard>
+        </div>
 
         {/* ─── Contact form OR claim CTA ──────────────────────────── */}
         {isClaimed ? (
@@ -141,28 +141,27 @@ export default async function SupportPage() {
             tier={tier}
           />
         ) : (
-          <section
-            data-testid="support-claim-cta"
-            className="rounded-xl border border-ink-200 bg-white px-4 py-4 text-sm"
-          >
-            <p className="font-semibold text-ink-800">Claim a NEX ID to contact support</p>
-            <p className="mt-1 text-xs text-ink-500">
-              We route every request against a NEX ID so we can reply to the
-              correct account. It takes under a minute and stays free.
-            </p>
-            <Link
-              href="/claim?returnTo=/support"
-              className="mt-3 inline-flex items-center justify-center rounded-lg bg-brand-500 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-brand-600"
-            >
-              Claim your NEX ID →
-            </Link>
-          </section>
+          <div data-testid="support-claim-cta">
+            <SectionCard title="Claim a NEX ID to contact support" icon={<SectionClaimGlyph />}>
+              <p className="text-xs text-ink-500 px-1">
+                We route every request against a NEX ID so we can reply to the
+                correct account. It takes under a minute and stays free.
+              </p>
+              <CTAPillLink
+                href="/claim?returnTo=/support"
+                icon={<ShieldCheckGlyph />}
+                className="mt-1"
+                compact
+              >
+                Claim your NEX ID →
+              </CTAPillLink>
+            </SectionCard>
+          </div>
         )}
 
         {/* ─── Shortcuts ──────────────────────────────────────────── */}
-        <section className="rounded-xl border border-ink-100 bg-ink-50/40 px-4 py-3 text-xs text-ink-500">
-          <p className="font-semibold text-ink-700">Related pages</p>
-          <p className="mt-1 leading-relaxed">
+        <SectionCard title="Related pages" icon={<SectionLinksGlyph />}>
+          <p className="text-xs text-ink-500 leading-relaxed px-1">
             <Link href="/billing" className="underline">Billing</Link> ·{' '}
             <Link href="/plans" className="underline">Plans</Link> ·{' '}
             <Link href="/legal/subscription-terms" className="underline">Subscription Terms</Link> ·{' '}
@@ -170,8 +169,35 @@ export default async function SupportPage() {
             <Link href="/legal/refund" className="underline">Refunds</Link> ·{' '}
             <Link href="/legal/payment-billing" className="underline">Payment Info</Link>
           </p>
-        </section>
+        </SectionCard>
       </div>
     </PageShell>
+  );
+}
+
+function SectionSafetyGlyph() {
+  return (
+    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6l8-3z" />
+      <path d="M9 12l2 2 4-4" />
+    </svg>
+  );
+}
+
+function SectionClaimGlyph() {
+  return (
+    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <circle cx="12" cy="8" r="4" />
+      <path d="M4 20c0-4 4-6 8-6s8 2 8 6" />
+    </svg>
+  );
+}
+
+function SectionLinksGlyph() {
+  return (
+    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1" />
+      <path d="M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1" />
+    </svg>
   );
 }

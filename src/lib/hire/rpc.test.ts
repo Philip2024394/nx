@@ -19,7 +19,7 @@
  *     request id — never scope / price / deadline fields from the
  *     browser.
  *   • adminLookupProjectByCode queries work_orders, hire_enquiries and
- *     nex_users; it does NOT reference conversation-content tables
+ *     users; it does NOT reference conversation-content tables
  *     (messages, message bodies, opener text).
  *   • The server-only `import 'server-only'` guard is still in place.
  *
@@ -118,10 +118,10 @@ test("adminLookupProjectByCode reads work_orders by project_code and enriches wi
   // Direct admin read against work_orders by project_code.
   assert.match(block, /\.from\(\s*["']work_orders["']\s*\)/);
   assert.match(block, /\.eq\(\s*["']project_code["']\s*,\s*code\s*\)/);
-  // Enrichment lookups: hire_enquiries (service title) + nex_users
+  // Enrichment lookups: hire_enquiries (service title) + users
   // (display names). No other tables.
   assert.match(block, /\.from\(\s*["']hire_enquiries["']\s*\)/);
-  assert.match(block, /\.from\(\s*["']nex_users["']\s*\)/);
+  assert.match(block, /\.from\(\s*["']users["']\s*\)/);
   // Conversation / message content must NOT be referenced here.
   for (const forbidden of [
     "'messages'",

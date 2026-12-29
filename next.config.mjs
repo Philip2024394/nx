@@ -2,6 +2,25 @@
 const nextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
+  // `standalone` output is required by @opennextjs/cloudflare: the
+  // adapter reads `.next/standalone/.next/server/pages-manifest.json`
+  // when it generates the Workers bundle. Owner-authorised 2026-12-28
+  // under finish-mode item 5 ("Deployment").
+  //
+  // Gated on NEXT_OUTPUT_STANDALONE=1 because the trace-copy phase of
+  // standalone output creates symlinks across pnpm's content-addressed
+  // store, which EPERMs on Windows without Developer Mode or admin
+  // privileges. CI (Linux) and the Cloudflare build set this flag;
+  // local Windows developers run `pnpm build` without it. The adapter
+  // step (`opennextjs-cloudflare build`) sets the flag itself when it
+  // delegates to `next build`. 2026-12-29 build-regression resolution.
+  ...(process.env.NEXT_OUTPUT_STANDALONE === '1' ? { output: 'standalone' } : {}),
+  // Allow an isolated build/dev cache directory when NEXT_DIST_DIR is set.
+  // Default stays '.next' so the owner's `pnpm dev` / `pnpm build` /
+  // standalone-output workflow is unchanged. Used by chat-reliability e2e
+  // verification to avoid clobbering a concurrently-running build.
+  // (2026-12-28 verification pass.)
+  distDir: process.env.NEXT_DIST_DIR || '.next',
   images: {
     remotePatterns: [
       { protocol: 'https', hostname: '**' },

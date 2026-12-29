@@ -7,10 +7,15 @@
  * where the confirmed purchase will appear once the webhook lands.
  */
 import Link from 'next/link';
+import PhoneFrame from '@/components/PhoneFrame';
 import { packageByCode } from '@/lib/billing/catalog';
+import { CTAPillLink } from '@/components/ui/CTAPill';
 
 export const dynamic = 'force-dynamic';
 
+// Layout policy (owner directive, sealed): on desktop this page
+// renders inside the iPhone chassis via <PhoneFrame/>; on mobile the
+// chassis is dropped.
 export default async function CheckoutSuccessPage({
   searchParams,
 }: {
@@ -30,41 +35,42 @@ export default async function CheckoutSuccessPage({
     : rawReturn;
 
   return (
-    <main className="min-h-screen bg-ink-50 py-12 px-4">
-      <div className="mx-auto max-w-lg rounded-xl border border-ink-100 bg-white p-6 text-center">
-        <h1 className="text-2xl font-bold text-ink-900">Payment received</h1>
-        {pkg && (
-          <p className="mt-2 text-sm text-ink-700">
-            Thank you for purchasing <strong>{pkg.name}</strong>.
-          </p>
-        )}
-        {txn && (
-          <p className="mt-2 text-xs text-ink-400">
-            Transaction reference:{' '}
-            <span className="font-mono text-ink-700">{txn}</span>
-          </p>
-        )}
-        <p className="mt-4 text-sm text-ink-700">
-          Your entitlement is being activated by NEX billing. It
-          usually lands within a few seconds. If it does not appear on
-          your Billing page within five minutes, contact support with
-          the transaction reference above.
-        </p>
-        <div className="mt-6 flex flex-col gap-2">
-          <Link
-            href="/billing"
-            className="inline-flex w-full items-center justify-center rounded-md bg-brand-500 text-white py-2 text-sm font-medium hover:bg-brand-600"
-          >
-            View my billing &amp; purchases
-          </Link>
-          <Link
-            href={returnPath}
-            className="inline-flex w-full items-center justify-center rounded-md border border-ink-200 text-ink-700 py-2 text-sm font-medium hover:bg-ink-50"
-          >
-            Back to NEX
-          </Link>
+    <main className="min-h-screen bg-ink-50/50 sm:bg-ink-100/40">
+      <PhoneFrame ariaLabel="Payment received — mobile preview">
+        <div className="px-4 py-12">
+          <div className="rounded-xl border border-ink-100 bg-white p-6 text-center">
+            <h1 className="text-2xl font-bold text-ink-900">Payment received</h1>
+            {pkg && (
+              <p className="mt-2 text-sm text-ink-700">
+                Thank you for purchasing <strong>{pkg.name}</strong>.
+              </p>
+            )}
+            {txn && (
+              <p className="mt-2 text-xs text-ink-400">
+                Transaction reference:{' '}
+                <span className="font-mono text-ink-700">{txn}</span>
+              </p>
+            )}
+            <p className="mt-4 text-sm text-ink-700">
+              Your entitlement is being activated by NEX billing. It
+              usually lands within a few seconds. If it does not appear on
+              your Billing page within five minutes, contact support with
+              the transaction reference above.
+            </p>
+            <div className="mt-6 flex flex-col gap-2">
+              <CTAPillLink href="/billing" className="w-full" compact>
+                View my billing &amp; purchases
+              </CTAPillLink>
+              <Link
+                href={returnPath}
+                className="inline-flex items-center justify-center gap-2 rounded-full px-5 py-3 text-brand-600 font-semibold bg-white border-2 border-brand-500/60 hover:bg-brand-500/5 active:translate-y-px transition disabled:opacity-50 disabled:pointer-events-none focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40 w-full"
+              >
+                Back to NEX
+              </Link>
+            </div>
+          </div>
         </div>
-      </div>
+      </PhoneFrame>
     </main>
   );
 }

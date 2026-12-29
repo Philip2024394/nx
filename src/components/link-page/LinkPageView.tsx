@@ -192,7 +192,7 @@ export default function LinkPageView({ slug, page, theme, visibleLinks, uploadUr
                 type="button"
                 data-testid="link-page-location-pin"
                 onClick={() => setView('location')}
-                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/90 text-ink-900 text-[11px] font-semibold shadow-sm hover:bg-white transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-500 focus-visible:ring-offset-2`}
+                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/90 text-ink-900 text-[11px] font-semibold shadow-sm hover:bg-white transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2`}
                 aria-label="Open the location view"
               >
                 <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -206,7 +206,7 @@ export default function LinkPageView({ slug, page, theme, visibleLinks, uploadUr
               <a
                 href={`/link/${slug}/vcard`}
                 data-testid="link-page-save-contact"
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/90 text-ink-900 text-[11px] font-semibold shadow-sm hover:bg-white transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-500 focus-visible:ring-offset-2"
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/90 text-ink-900 text-[11px] font-semibold shadow-sm hover:bg-white transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2"
                 aria-label="Save this contact to your phone"
               >
                 <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -480,7 +480,7 @@ function LocationView({
           type="button"
           onClick={onBack}
           data-testid="link-page-location-back"
-          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/90 text-ink-900 text-xs font-semibold shadow-sm hover:bg-white transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-500 focus-visible:ring-offset-2`}
+          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/90 text-ink-900 text-xs font-semibold shadow-sm hover:bg-white transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2`}
           aria-label="Back to the profile"
         >
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -508,7 +508,7 @@ function LocationView({
           data-testid="link-page-location-card"
           className="w-full rounded-2xl bg-white shadow-xl border border-ink-100 p-4"
         >
-          <p className="text-[10px] font-bold uppercase tracking-widest text-orange-600">
+          <p className="text-[10px] font-bold uppercase tracking-widest text-brand-600">
             Find us
           </p>
           {location.label && (
@@ -545,7 +545,7 @@ function LocationView({
           target="_blank"
           rel="noopener noreferrer"
           data-testid="link-page-location-directions"
-          className="w-full inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-orange-500 text-white text-sm font-bold uppercase tracking-wider hover:bg-orange-600 shadow-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-500 focus-visible:ring-offset-2"
+          className="w-full inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-brand-500 text-white text-sm font-bold uppercase tracking-wider hover:bg-brand-600 shadow-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2"
         >
           <span>Get directions</span>
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">

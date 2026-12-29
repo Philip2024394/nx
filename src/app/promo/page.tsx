@@ -18,6 +18,7 @@
  */
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import PhoneFrame from '@/components/PhoneFrame';
 import { formatPrice } from '@/lib/plans';
 import { loadOffers } from '@/lib/promo/offers-loader';
 
@@ -30,18 +31,22 @@ export const metadata: Metadata = {
 
 const MAX_CARDS = 12;
 
+// Layout policy (owner directive, sealed): on desktop this page
+// renders inside the iPhone chassis via <PhoneFrame/>; on mobile the
+// chassis is dropped.
 export default async function PromoLandingPage() {
   const offers = await loadOffers();
   const featured = offers.slice(0, MAX_CARDS);
   const hasMore = offers.length > featured.length;
 
   return (
-    <main className="min-h-screen bg-ink-50">
+    <main className="min-h-screen bg-ink-50/50 sm:bg-ink-100/40">
+      <PhoneFrame ariaLabel="Promo — mobile preview">
       <section
         className="relative overflow-hidden border-b border-ink-100 bg-gradient-to-br from-white via-white to-brand-500/5"
         aria-label="Promo landing hero"
       >
-        <div className="mx-auto max-w-5xl px-5 py-10 sm:py-14">
+        <div className="px-5 py-10 sm:py-14">
           <span className="inline-flex items-center gap-2 rounded-full border border-brand-500/40 bg-brand-500/10 px-3 py-1 text-[10px] font-bold uppercase tracking-[0.18em] text-brand-700">
             NEX Promo
           </span>
@@ -71,7 +76,7 @@ export default async function PromoLandingPage() {
         </div>
       </section>
 
-      <section className="mx-auto max-w-5xl px-5 py-8" aria-label="Current promotions">
+      <section className="px-5 py-8" aria-label="Current promotions">
         {featured.length === 0 ? (
           <div
             className="rounded-2xl border border-ink-100 bg-white p-8 text-center"
@@ -164,6 +169,7 @@ export default async function PromoLandingPage() {
           discount codes.
         </p>
       </section>
+      </PhoneFrame>
     </main>
   );
 }

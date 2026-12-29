@@ -1,0 +1,154 @@
+name: CI
+
+# Continuous-integration workflow for NX.
+#
+# Three parallel jobs over the push + PR trigger:
+#   • verify     — typecheck, lint, unit tests, production build.
+#   • playwright — e2e against a dev server the job boots itself.
+#   • cloudflare — opennextjs-cloudflare build dry-run (NO wrangler deploy).
+#
+# No job accesses Supabase, Stripe live, Cloudflare account, or any
+# secret value that is not placed in GitHub Actions secrets. The
+# cloudflare job runs with NEXT_OUTPUT_STANDALONE=1 to exercise the
+# standalone trace path on Linux (where it works) — Windows developers
+# run `pnpm build` without the flag.
+#
+# Required secrets at the time this workflow is first triggered:
+#   none — the verify job uses only public configuration.
+#
+# Optional secrets (added later when the owner authorises the
+# corresponding capability):
+#   NEX_SESSION_SECRET_CI      — placeholder HMAC key for readiness probe
+#   NEX_PUBLIC_BASE_URL_CI     — placeholder public URL for readiness probe
+#
+# Branch protection recommendation (not set by this file; owner decision):
+#   require `verify` and `playwright` to pass before merge into main.
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Typecheck, lint, test, build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10.22.0
+
+      - name: Setup Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Unit tests
+        run: pnpm test
+
+      - name: Build
+        run: pnpm build
+        env:
+          # Placeholder env so readiness probe code paths typecheck+build.
+          # Not used at test time — only presence is checked.
+          NEX_SESSION_SECRET: ${{ secrets.NEX_SESSION_SECRET_CI || 'ci-placeholder-session-secret-32-bytes-min' }}
+          NEX_PUBLIC_BASE_URL: ${{ secrets.NEX_PUBLIC_BASE_URL_CI || 'https://ci.example.invalid' }}
+
+  playwright:
+    name: Playwright e2e
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10.22.0
+
+      - name: Setup Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Install Playwright browsers
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: Run Playwright
+        run: pnpm e2e
+        env:
+          PLAYWRIGHT_START_WEB_SERVER: '1'
+          NEX_SESSION_SECRET: ${{ secrets.NEX_SESSION_SECRET_CI || 'ci-placeholder-session-secret-32-bytes-min' }}
+          NEX_PUBLIC_BASE_URL: 'http://localhost:3000'
+
+      - name: Upload Playwright report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: playwright-report/
+          retention-days: 7
+
+  cloudflare-build:
+    name: OpenNext Cloudflare build (dry-run, no deploy)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    needs: verify
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10.22.0
+
+      - name: Setup Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build standalone Next output
+        run: pnpm build
+        env:
+          NEXT_OUTPUT_STANDALONE: '1'
+          NEX_SESSION_SECRET: ${{ secrets.NEX_SESSION_SECRET_CI || 'ci-placeholder-session-secret-32-bytes-min' }}
+          NEX_PUBLIC_BASE_URL: ${{ secrets.NEX_PUBLIC_BASE_URL_CI || 'https://ci.example.invalid' }}
+
+      - name: OpenNext Cloudflare build
+        run: pnpm exec opennextjs-cloudflare build
+
+      - name: Confirm no deploy step runs
+        run: |
+          echo "Cloudflare deploy requires explicit owner authorisation."
+          echo "This workflow intentionally stops after the adapter build."

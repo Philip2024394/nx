@@ -102,6 +102,8 @@ export async function findOrCreateConversationTransactional(
       code === "PGRST202" ||
       /Could not find the function|schema cache|undefined_function/i.test(msg);
     if (isUndefinedFn) {
+      // eslint-disable-next-line no-console
+      console.warn('[chat/transactional] find_or_create_conversation RPC missing — falling back to JSON store. Apply migrations 0017/0043.');
       return jsonFindOrCreate(ownerUserId, visitorUserId, firstMessagePreview);
     }
     throw new Error(`find_or_create_conversation_rpc_failed: ${error.message}`);
@@ -146,7 +148,14 @@ export async function insertMessageTransactional(
       code === "PGRST202" ||
       /Could not find the function|schema cache|undefined_function/i.test(msg);
     if (isUndefinedFn) {
-      return jsonAddMessage(conversationId, senderUserId, body);
+      // eslint-disable-next-line no-console
+      console.warn('[chat/transactional] insert_message RPC missing — falling back to JSON store. Apply migrations 0017/0043.');
+      // Preserve the Phase B idempotency contract: a retry with the
+      // same clientMessageId MUST collapse to the existing row even
+      // when we take the undefined-RPC fallback. (Owner-authorised
+      // Phase B 2026-12-28.) Without this pass-through, a bound-but-
+      // unmigrated Supabase project degrades dedup to "silently off".
+      return jsonAddMessage(conversationId, senderUserId, body, clientMessageId);
     }
     throw new Error(`insert_message_rpc_failed: ${error.message}`);
   }

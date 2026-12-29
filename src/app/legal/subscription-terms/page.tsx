@@ -7,12 +7,18 @@
  * recorded with the transaction reference. Do not promise a window
  * here that the catalogue cannot keep.
  */
+import PhoneFrame from '@/components/PhoneFrame';
+
 export const dynamic = 'force-static';
 
+// Layout policy (owner directive, sealed): on desktop this page
+// renders inside the iPhone chassis via <PhoneFrame/>; on mobile the
+// chassis is dropped.
 export default function SubscriptionTermsPage() {
   return (
-    <main className="min-h-screen bg-white py-8 px-4">
-      <article className="mx-auto max-w-2xl prose prose-sm prose-ink">
+    <main className="min-h-screen bg-ink-50/50 sm:bg-ink-100/40">
+      <PhoneFrame ariaLabel="Subscription Terms — mobile preview">
+        <article className="px-4 py-8 prose prose-sm prose-ink">
         <h1>Subscription Terms</h1>
         <p><em>Last updated: 2026-12-21.</em></p>
 
@@ -76,7 +82,8 @@ export default function SubscriptionTermsPage() {
           subscriptions continue under the terms they were purchased
           under until renewal.
         </p>
-      </article>
+        </article>
+      </PhoneFrame>
     </main>
   );
 }

@@ -50,8 +50,13 @@ export function PostCard({ item, active, isClaimed, onCommentClick, onMoreClick 
 
   return (
     <section
-      className="relative h-[100dvh] w-full snap-start overflow-hidden text-white"
-      style={{ backgroundColor: bg }}
+      className="relative w-full snap-start overflow-hidden text-white"
+      // Post height is driven by `--live-post-h` so an ancestor scroll
+      // container (FeedViewer) can size posts to its own box (used on
+      // desktop when the feed is framed inside PhoneFrame). Default
+      // fallback is `100dvh` so any caller rendering PostCard outside
+      // the framed feed still gets full-viewport sizing.
+      style={{ backgroundColor: bg, height: 'var(--live-post-h, 100dvh)' }}
       aria-label={`${item.creator.displayName}'s Live post`}
     >
       {/* Media layer */}

@@ -25,6 +25,8 @@ import {
   type DoorKnockerPackage,
 } from '@/lib/door-knocker/pricing';
 import type { NexUser } from '@/lib/types';
+import { CTAPillLink, CTAPillButton, ShieldCheckGlyph } from '@/components/ui/CTAPill';
+import { SectionCard } from '@/components/ui/SectionCard';
 
 type Entitlement = Awaited<ReturnType<typeof resolveEntitlement>>;
 
@@ -75,31 +77,35 @@ export default function PackagesBody({
         {!hideTitle && (
           <h1 className="text-2xl font-bold sm:hidden">Packages</h1>
         )}
-        <section className="mt-4 rounded-xl border border-ink-100 p-4 text-sm bg-brand-500/5">
-          <h2 className="font-semibold text-ink-900">Claim your NEX ID to activate packages</h2>
-          <p className="mt-2 text-ink-700">
-            Signed in as <span className="font-mono">{me.nexId}</span>.
-            Packages are scoped to a claimed NEX identity. Review the
-            catalogue below, then claim your NEX ID to activate a
-            package on this account.
-          </p>
-          {onRequestClaim ? (
-            <button
-              type="button"
-              onClick={onRequestClaim}
-              className="mt-3 inline-flex w-full items-center justify-center rounded-md bg-brand-500 text-white py-2 text-sm font-medium hover:bg-brand-600"
-            >
-              Claim my NEX ID
-            </button>
-          ) : (
-            <Link
-              href="/claim?return=/packages"
-              className="mt-3 inline-flex w-full items-center justify-center rounded-md bg-brand-500 text-white py-2 text-sm font-medium hover:bg-brand-600"
-            >
-              Claim my NEX ID
-            </Link>
-          )}
-        </section>
+        <div className="mt-4">
+          <SectionCard title="Claim your NEX ID to activate packages">
+            <p className="text-sm text-ink-700 px-1">
+              Signed in as <span className="font-mono">{me.nexId}</span>.
+              Packages are scoped to a claimed NEX identity. Review the
+              catalogue below, then claim your NEX ID to activate a
+              package on this account.
+            </p>
+            {onRequestClaim ? (
+              <CTAPillButton
+                onClick={onRequestClaim}
+                icon={<ShieldCheckGlyph />}
+                className="mt-1 w-full"
+                compact
+              >
+                Claim my NEX ID
+              </CTAPillButton>
+            ) : (
+              <CTAPillLink
+                href="/claim?return=/packages"
+                icon={<ShieldCheckGlyph />}
+                className="mt-1 w-full"
+                compact
+              >
+                Claim my NEX ID
+              </CTAPillLink>
+            )}
+          </SectionCard>
+        </div>
 
         {/* Auto-translate add-on — catalogue view (price from the
             central catalogue; activation disabled for guests). */}

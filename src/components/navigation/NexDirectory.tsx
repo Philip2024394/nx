@@ -34,21 +34,20 @@ interface Props {
   title?: string;
 }
 
-export default function NexDirectory({ has, onOpenCategory, title = 'NEX directory' }: Props) {
+export default function NexDirectory({ has, onOpenCategory, title = 'NEX Directory' }: Props) {
   const categories = visibleCategoriesFor(has);
   return (
     <div
-      className="px-3 py-3 bg-cover bg-center bg-no-repeat"
-      style={{ backgroundImage: "url('/nex-directory-bg.png')" }}
+      className="px-3 py-4 bg-gradient-to-b from-ink-900 via-black to-ink-900"
       data-testid="nex-directory"
       aria-label={title}
     >
-      <div className="mb-2 text-center">
-        <p className="text-[11px] font-semibold uppercase tracking-wider text-ink-400">{title}</p>
-        <p className="mt-0.5 text-[11px] text-ink-500">Your NEX world, organised in one place.</p>
+      <div className="mb-3 text-center">
+        <p className="text-sm font-black uppercase tracking-wider text-brand-500">{title}</p>
+        <p className="mt-0.5 text-[11px] text-ink-300">Your NEX world, organised in one place.</p>
       </div>
       <ul
-        className="grid grid-cols-3 gap-2"
+        className="grid grid-cols-3 gap-2.5"
         role="list"
         data-testid="nex-directory-grid"
       >
@@ -78,15 +77,23 @@ function DirectoryTile({
       onClick={onClick}
       data-testid={`nex-directory-tile-${category.id}`}
       aria-label={category.label}
-      className="group w-full flex flex-col items-center justify-center gap-1.5 rounded-xl border border-ink-200/60 bg-white/80 px-2 py-3 text-ink-700 transition active:scale-[0.98] hover:border-brand-200 hover:bg-brand-50/60"
+      className={
+        'group w-full flex flex-col items-center justify-center gap-2 ' +
+        'rounded-2xl border-2 border-brand-500/80 ' +
+        'bg-gradient-to-b from-ink-700 via-ink-800 to-black ' +
+        'px-2 py-4 text-white ' +
+        'shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_4px_12px_rgba(255,114,0,0.25)] ' +
+        'transition active:translate-y-px active:scale-[0.98] ' +
+        'hover:border-brand-500 hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_6px_16px_rgba(255,114,0,0.4)]'
+      }
     >
       <span
         aria-hidden="true"
-        className="grid place-items-center w-10 h-10 rounded-lg bg-ink-50 text-brand-500 group-hover:bg-brand-500/10"
+        className="grid place-items-center w-10 h-10 text-brand-500 drop-shadow-[0_1px_2px_rgba(255,114,0,0.5)]"
       >
         {iconFor(category.id)}
       </span>
-      <span className="text-[11px] font-semibold leading-tight truncate max-w-full">
+      <span className="text-[11px] font-semibold leading-tight truncate max-w-full text-white">
         {category.label}
       </span>
     </button>
@@ -100,8 +107,8 @@ function DirectoryTile({
  */
 function iconFor(id: DirectoryCategoryId): ReactNode {
   const common = {
-    width: 20,
-    height: 20,
+    width: 28,
+    height: 28,
     viewBox: '0 0 24 24',
     fill: 'none' as const,
     stroke: 'currentColor',

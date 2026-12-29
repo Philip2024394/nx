@@ -58,6 +58,26 @@ export async function requireAdmin(
   const getUser = opts.getUser ?? getVisitorOrNull;
   const user = await getUser();
 
+  // ─────────────────────────────────────────────────────────────────
+  // LOCAL DEV FOUNDER BYPASS — owner-authorised 2026-12-29.
+  // When NODE_ENV !== 'production' AND HQ_LOCAL_DEV_SUPER_ADMIN=1,
+  // treat any logged-in visitor as super_admin without consulting
+  // the HQ repository. Lets the founder open /hq on the local dev
+  // server while Supabase PostgREST schema cache + bootstrap are
+  // being sorted out on the canonical project. Explicitly guarded
+  // against production so a leaked env var cannot elevate.
+  // ─────────────────────────────────────────────────────────────────
+  if (
+    process.env.NODE_ENV !== 'production' &&
+    process.env.HQ_LOCAL_DEV_SUPER_ADMIN === '1' &&
+    user
+  ) {
+    return {
+      ok: true,
+      ctx: { user, role: 'super_admin', elevationId: null },
+    };
+  }
+
   const repository = opts.repository ?? supabaseHqRepository();
   const elevationId = opts.requireElevation
     ? (await (opts.getElevationId ?? (() => Promise.resolve(null)))()) ?? null

@@ -3,6 +3,7 @@ import ClaimForm from '@/components/ClaimForm';
 import PageShell from '@/components/PageShell';
 import { TERMS_VERSION, PRIVACY_VERSION } from '@/lib/legal/versions';
 import { toSafeLocalPath } from '@/lib/safe-redirect';
+import { CTAPillLink } from '@/components/ui/CTAPill';
 
 export const dynamic = 'force-dynamic';
 
@@ -61,12 +62,9 @@ export default async function ClaimPage({
           {/* Honour a validated return path for claimed visitors too — a
               user who followed `/claim?return=/packages` while already
               claimed should not be stranded on this page. */}
-          <a
-            href={returnTo ?? '/me'}
-            className="mt-3 inline-block rounded-md bg-brand-500 text-white px-3 py-1 text-sm font-semibold hover:bg-brand-600"
-          >
+          <CTAPillLink href={returnTo ?? '/me'} className="mt-3" compact>
             {returnTo ? 'Continue' : 'Go to Your account'}
-          </a>
+          </CTAPillLink>
         </section>
       )}
     </PageShell>

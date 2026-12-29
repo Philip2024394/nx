@@ -35,14 +35,15 @@ import type {
   StatusView,
   ContributionPolicy,
   AbuseReport,
-} from '../types';
-import { claimedPublicId, guestPublicId, internalId, rid } from '../ids';
+} from '../types.ts';
+import { claimedPublicId, guestPublicId, internalId, rid } from '../ids.ts';
 import {
   sanitiseRestoredSubscription,
   sanitiseInMemorySubscriptionsForPersist,
-} from '../billing/restore-policy';
-import { isReservedSlug } from '../slug/reserved';
-import { withSlugClaimLock } from '../slug/claim-mutex';
+} from '../billing/restore-policy.ts';
+import { isReservedSlug } from '../slug/reserved.ts';
+import { withSlugClaimLock } from '../slug/claim-mutex.ts';
+import { emitRegistrationEvent } from '../hq/audit/registration-events.ts';
 
 interface Store {
   users: Record<string, NexUser>;
@@ -196,8 +197,8 @@ async function applyHqSeedOnBoot(_s: Store): Promise<void> {
   // Dynamic import to avoid a circular dependency: the hq/accounts module
   // imports from data/store.ts to perform its mutations.
   try {
-    const gateMod: typeof import('../hq/accounts/seed-gate') = await import(
-      '../hq/accounts/seed-gate'
+    const gateMod: typeof import('../hq/accounts/seed-gate.ts') = await import(
+      '../hq/accounts/seed-gate.ts'
     );
     const decision = gateMod.isHqSeedBootAllowed();
     if (!decision.allow) {
@@ -207,8 +208,8 @@ async function applyHqSeedOnBoot(_s: Store): Promise<void> {
       );
       return;
     }
-    const mod: typeof import('../hq/accounts/apply-seed') = await import(
-      '../hq/accounts/apply-seed'
+    const mod: typeof import('../hq/accounts/apply-seed.ts') = await import(
+      '../hq/accounts/apply-seed.ts'
     );
     await mod.applyHqSeed();
   } catch (err) {
@@ -1155,6 +1156,8 @@ export async function updateProfile(
     statusEnabled?: boolean;
     acceptsEnquiries?: boolean;
     profileVisibility?: NexUser['profileVisibility'];
+    // Tier C — Shop-level basics (owner-sealed 2026-12-29)
+    shopProfile?: NexUser['shopProfile'];
   }
 ): Promise<NexUser | null> {
   const s = await load();
@@ -1178,6 +1181,7 @@ export async function updateProfile(
     statusEnabled: patch.statusEnabled === undefined ? u.statusEnabled : patch.statusEnabled,
     acceptsEnquiries: patch.acceptsEnquiries === undefined ? u.acceptsEnquiries : patch.acceptsEnquiries,
     profileVisibility: patch.profileVisibility === undefined ? u.profileVisibility : patch.profileVisibility,
+    shopProfile: patch.shopProfile === undefined ? (u.shopProfile ?? null) : patch.shopProfile,
   };
   s.users[userId] = next;
   void persistSoon();
@@ -1328,6 +1332,163 @@ export async function deleteAccount(userId: string): Promise<DeleteAccountReport
   };
 
   void persistSoon();
+  void emitRegistrationEvent({
+    action: 'nex_id.deleted',
+    nexId: u.nexId,
+    source: 'account_delete_api',
+    priorState: u.state === 'claimed' ? 'claimed' : 'guest',
+    newState: 'deleted',
+    extra: { retired_nex_id: retiredNexId },
+  });
+  return report;
+}
+
+export interface ResetAccountReport {
+  otherSessionsRevoked: number;
+  productsDeleted: number;
+  subscriptionsDeleted: number;
+  basketsDeleted: number;
+  invitationsDeleted: number;
+  quotesAnonymised: number;
+  conversationsRetained: number;
+}
+
+/**
+ * Reset an UNCLAIMED guest's account back to a fresh starting state
+ * while keeping the public NEX ID intact.
+ *
+ * Difference from deleteAccount:
+ *   - The user row is NOT flipped to state='deleted'. It stays
+ *     state='guest' and keeps the SAME nexId, so re-opening the same
+ *     session shows the same NEX ID the user already knew.
+ *   - The caller's own session (currentSid) is preserved so the
+ *     browser does not mint a brand-new visitor with a different id.
+ *     Every OTHER session bound to this user is revoked.
+ *
+ * Same cascade as deleteAccount for:
+ *   products, subscription, baskets, contact invitations, quote PII.
+ *   Conversations and messages are retained (the counter-party history
+ *   should not evaporate because a guest reset their profile).
+ *
+ * Reset to guest defaults:
+ *   displayName='NEX Guest', slug=null, country=null, phone=null,
+ *   profileImage=fresh preset, about=null, location=null,
+ *   hideOnline=false, savedQuoteDetails=null, contacts=[].
+ *
+ * Guard: only guests may reset. Claimed accounts must use deleteAccount
+ * (the whole point of reset is that it preserves the guest's nexId —
+ * claimed accounts have a public slug and other users' contacts
+ * pointing at them, so quietly wiping identity is wrong).
+ *
+ * Caller must have already verified that `userId` is the authenticated
+ * session's owner and `currentSid` is that same session.
+ */
+export async function resetAccount(
+  userId: string,
+  currentSid: string,
+): Promise<ResetAccountReport | null> {
+  const s = await load();
+  const u = s.users[userId];
+  if (!u) return null;
+  if (u.state !== 'guest') return null;
+
+  const report: ResetAccountReport = {
+    otherSessionsRevoked: 0,
+    productsDeleted: 0,
+    subscriptionsDeleted: 0,
+    basketsDeleted: 0,
+    invitationsDeleted: 0,
+    quotesAnonymised: 0,
+    conversationsRetained: 0,
+  };
+
+  // 1. Revoke every OTHER session bound to this user (keep current one).
+  for (const [sid, sess] of Object.entries(s.sessions)) {
+    if (sess.userId === userId && sid !== currentSid) {
+      delete s.sessions[sid];
+      report.otherSessionsRevoked++;
+    }
+  }
+
+  // 2. Delete products this user shops.
+  for (const [pid, p] of Object.entries(s.products)) {
+    if (p.shopUserId === userId) {
+      delete s.products[pid];
+      report.productsDeleted++;
+    }
+  }
+
+  // 3. Delete subscription (keyed by userId directly).
+  if (s.subscriptions[userId]) {
+    delete s.subscriptions[userId];
+    report.subscriptionsDeleted++;
+  }
+
+  // 4. Delete baskets referencing this user (either owner or visitor).
+  for (const key of Object.keys(s.baskets)) {
+    const parts = key.split(':');
+    if (parts.length === 2 && (parts[0] === userId || parts[1] === userId)) {
+      delete s.baskets[key];
+      report.basketsDeleted++;
+    }
+  }
+
+  // 5. Delete contact invitations touching this user in either direction.
+  for (const [id, inv] of Object.entries(s.contactInvitations)) {
+    if (inv.requesterUserId === userId || inv.recipientUserId === userId) {
+      delete s.contactInvitations[id];
+      report.invitationsDeleted++;
+    }
+  }
+
+  // 6. Anonymise quote request customer PII where this user is the customer.
+  for (const q of Object.values(s.quotes)) {
+    if (q.visitorUserId === userId) {
+      q.customer = {
+        fullName: 'NEX Guest',
+        email: '',
+        phone: '',
+        address: { street: '', city: '', region: null, postcode: null, country: q.customer.address.country },
+      };
+      report.quotesAnonymised++;
+    }
+  }
+
+  // 7. Conversations retained — just count for the report.
+  for (const c of Object.values(s.conversations)) {
+    if (c.ownerUserId === userId || c.visitorUserId === userId) report.conversationsRetained++;
+  }
+
+  // 8. Reset the user row to guest defaults (keep id + nexId + createdAt).
+  s.users[userId] = {
+    id: u.id,
+    nexId: u.nexId,            // PRESERVED — this is the whole point.
+    slug: null,
+    state: 'guest',
+    displayName: 'NEX Guest',
+    country: null,
+    phone: null,
+    currencyPref: u.currencyPref,
+    profileImage: pickDefaultPresetRef(),
+    about: null,
+    location: null,
+    hideOnline: false,
+    createdAt: u.createdAt,
+    lastSeenAt: new Date().toISOString(),
+    guestLineageNexId: undefined,
+    savedQuoteDetails: null,
+    contacts: [],
+  };
+
+  void persistSoon();
+  void emitRegistrationEvent({
+    action: 'nex_id.reset',
+    nexId: u.nexId,
+    source: 'account_reset_api',
+    priorState: 'guest',
+    newState: 'guest',
+    sid: currentSid,
+  });
   return report;
 }
 
@@ -1386,6 +1547,14 @@ export async function claimGuest(
     };
     s.users[guestId] = next;
     void persistSoon();
+    void emitRegistrationEvent({
+      action: 'nex_id.claimed',
+      nexId: next.nexId,
+      source: 'claim_api',
+      priorState: 'guest',
+      newState: 'claimed',
+      extra: { guest_lineage_nex_id: u.nexId, slug: input.slug },
+    });
     return next;
   });
 }
@@ -1413,6 +1582,13 @@ export async function createGuestUserForSid(sid: string): Promise<NexUser> {
   const now = new Date().toISOString();
   s.sessions[sid] = { sid, userId: user.id, createdAt: now, lastSeenAt: now };
   void persistSoon();
+  void emitRegistrationEvent({
+    action: 'nex_id.created',
+    nexId: user.nexId,
+    source: 'guest_middleware',
+    newState: 'guest',
+    sid,
+  });
   return user;
 }
 

@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { getOrCreateVisitor } from '@/lib/session/session';
+import { CTAPillLink, ShieldCheckGlyph } from '@/components/ui/CTAPill';
 import { getSignedInSession } from '@/lib/session/signed-in';
 import { getUserBySlug, listProductsByShop } from '@/lib/data/store';
 import LandingNav from '@/components/landing/LandingNav';
@@ -360,13 +361,10 @@ export default async function Home() {
               </div>
 
               <div className="mt-8 flex flex-col sm:flex-row items-stretch sm:items-center gap-3 sm:justify-start justify-center">
-                <Link
-                  href="/alex"
-                  className="inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-xl bg-brand-500 hover:bg-brand-600 text-white text-[15px] font-semibold shadow-[0_10px_30px_-10px_rgba(255,114,0,0.6)] transition"
-                >
+                <CTAPillLink href="/alex">
                   Explore NEX
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
-                </Link>
+                </CTAPillLink>
                 <a
                   href="#how"
                   className="inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-xl bg-white/80 backdrop-blur border border-ink-200 text-ink-900 text-[15px] font-semibold hover:bg-white transition"
@@ -473,13 +471,10 @@ export default async function Home() {
              * want to activate. Owner-approved 2026-12-19.
              */}
             <div className="mt-6">
-              <Link
-                href="/packages"
-                className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-brand-500 text-white text-[14px] font-semibold hover:bg-brand-600 active:scale-[0.98] transition shadow-[0_8px_24px_-6px_rgba(10,11,16,0.35)]"
-              >
+              <CTAPillLink href="/packages">
                 Activate your shop
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
-              </Link>
+              </CTAPillLink>
             </div>
 
             <div className="mt-14 grid md:grid-cols-3 gap-5">
@@ -541,12 +536,9 @@ export default async function Home() {
                   {/* CTA button pinned to the lower-right of the banner.
                       Owner directive 2026-12-19. Orange brand pill with
                       heavy shadow for separation from the photo. */}
-                  <Link
-                    href={s.href}
-                    className="absolute bottom-4 right-4 inline-flex items-center gap-1 px-4 py-2 rounded-xl bg-brand-500 text-white text-[13px] font-semibold hover:bg-brand-600 active:scale-[0.98] transition shadow-[0_8px_24px_-6px_rgba(10,11,16,0.55)]"
-                  >
+                  <CTAPillLink href={s.href} className="absolute bottom-4 right-4" compact>
                     {s.l}
-                  </Link>
+                  </CTAPillLink>
                 </div>
               ))}
             </div>
@@ -577,7 +569,7 @@ export default async function Home() {
                     Commission styling, video, photography and more. Browse creator feeds, hire an advertised gig, or send a custom brief for anything else they can do.
                   </p>
                 </div>
-                <span className="flex-none inline-flex items-center gap-1 px-4 py-2 rounded-xl bg-brand-500 text-white text-[13px] font-semibold group-hover:bg-brand-600 transition shadow-[0_8px_24px_-6px_rgba(10,11,16,0.35)]">
+                <span className="flex-none inline-flex items-center justify-center gap-2 rounded-full px-5 py-2 text-white font-semibold text-sm bg-gradient-to-b from-amber-300 via-brand-500 to-brand-600 shadow-[0_4px_12px_rgba(255,114,0,0.45),inset_0_1px_0_rgba(255,255,255,0.55),inset_0_-2px_0_rgba(0,0,0,0.12)] group-hover:from-amber-200 transition">
                   Open Creators
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
                 </span>
@@ -685,10 +677,10 @@ export default async function Home() {
                 </ul>
               </BodyCard>
               <div className="mt-8 flex flex-wrap gap-3">
-                <Link href="/alex" className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-brand-500 hover:bg-brand-600 text-white text-[14px] font-semibold transition">
+                <CTAPillLink href="/alex">
                   Browse Alex&rsquo;s shop
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
-                </Link>
+                </CTAPillLink>
               </div>
             </div>
             <div>
@@ -764,13 +756,13 @@ export default async function Home() {
                         />
                       </Link>
                       <div className="p-4">
-                        <Link
+                        <CTAPillLink
                           href={`/checkout/door-knocker?package=${pkg.id}`}
-                          className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-brand-500 hover:bg-brand-600 text-white py-3 text-sm font-semibold shadow-[0_10px_30px_-12px_rgba(255,114,0,0.6)] transition"
+                          className="w-full"
                         >
                           View details &amp; purchase
                           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
-                        </Link>
+                        </CTAPillLink>
                       </div>
                     </article>
                   );
@@ -809,13 +801,10 @@ export default async function Home() {
                   </p>
                 </div>
                 <div className="flex flex-col gap-3 sm:items-end">
-                  <Link
-                    href="/door-knocker"
-                    className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-brand-500 hover:bg-brand-600 text-white text-[14px] font-semibold shadow-[0_10px_30px_-10px_rgba(255,114,0,0.6)] transition"
-                  >
+                  <CTAPillLink href="/door-knocker">
                     View Door Knocker packages
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
-                  </Link>
+                  </CTAPillLink>
                   <Link
                     href="/checkout/door-knocker"
                     className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-white text-[14px] font-semibold transition"
@@ -886,10 +875,10 @@ export default async function Home() {
                   </div>
 
                   <div className="mt-6">
-                    <Link href="/claim" className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-white text-ink-900 text-[14px] font-semibold hover:bg-ink-50 transition">
+                    <CTAPillLink href="/claim" icon={<ShieldCheckGlyph />}>
                       Claim your NEX
                       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
-                    </Link>
+                    </CTAPillLink>
                   </div>
                 </div>
                 <div>
@@ -1054,12 +1043,12 @@ export default async function Home() {
             >
               <div className="absolute bottom-6 right-6 sm:bottom-8 sm:right-8 flex flex-col items-end gap-3">
                 <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
-                  <Link href="/alex" className="inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-xl bg-brand-500 hover:bg-brand-600 text-white text-[15px] font-semibold shadow-[0_10px_30px_-10px_rgba(255,114,0,0.6)] transition">
+                  <CTAPillLink href="/alex">
                     Explore /alex
-                  </Link>
-                  <Link href="/claim" className="inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-xl bg-ink-900 hover:bg-ink-800 text-white text-[15px] font-semibold transition">
+                  </CTAPillLink>
+                  <CTAPillLink href="/claim" icon={<ShieldCheckGlyph />}>
                     Claim your NEX
-                  </Link>
+                  </CTAPillLink>
                 </div>
                 <div className="text-[12px] text-white bg-ink-900/70 backdrop-blur-sm rounded-md px-2.5 py-1 shadow-sm">
                   Visiting as <span className="font-mono">{visitor.nexId}</span> · {visitor.state === 'guest' ? 'guest — no registration needed' : visitor.state}

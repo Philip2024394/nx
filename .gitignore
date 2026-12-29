@@ -1,5 +1,11 @@
 node_modules
 .next
+# Isolated build-cache variants (e.g. NEXT_DIST_DIR=.next-cf for the
+# Cloudflare adapter, .next-preflight for the preflight harness,
+# .next-3200 for alternate-port smoke runs). All derived output.
+.next-*
+.open-next
+tsconfig.tsbuildinfo
 out
 .DS_Store
 *.log
@@ -35,3 +41,6 @@ data/store.json.pre-hq-seed-*.bak
 /test-results/
 /playwright-report/
 /playwright/.cache/
+# Owner evidence/preservation bundles — stashes, patches, snapshots
+# produced for private recovery. Never pushed to the public remote.
+.preservation/

@@ -17,6 +17,7 @@
  */
 import Link from 'next/link';
 import type { ReactNode } from 'react';
+import PhoneFrame from './PhoneFrame';
 
 interface PageShellProps {
   title: string;
@@ -25,12 +26,20 @@ interface PageShellProps {
   children: ReactNode;
   /** When true, the back-to-home link in the header is suppressed. */
   hideHomeLink?: boolean;
+  /** When true, the Inbox shortcut in the header is suppressed. */
+  hideInboxLink?: boolean;
 }
 
-export default function PageShell({ title, subtitle, rightSlot, children, hideHomeLink }: PageShellProps) {
+export default function PageShell({ title, subtitle, rightSlot, children, hideHomeLink, hideInboxLink }: PageShellProps) {
+  // Layout policy (owner directive, sealed): on desktop every NX
+  // surface renders inside the iPhone chassis via <PhoneFrame/>. On
+  // mobile the chassis is dropped (phone visitors are already inside
+  // a phone). PhoneFrame's inner panel carries the `bg-white/60
+  // backdrop-blur-sm` treatment that used to live on this shell's
+  // max-w-md mx-auto wrapper, so the mobile look is preserved.
   return (
-    <main className="min-h-screen">
-      <div className="max-w-md mx-auto bg-white/60 backdrop-blur-sm">
+    <main className="min-h-screen bg-ink-50/50 sm:bg-ink-100/40">
+      <PhoneFrame ariaLabel={`${title} — mobile preview`}>
         <header className="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-ink-100 px-5 py-3">
           <div className="flex items-center justify-between gap-3">
             <Link href="/" className="flex items-center gap-3 group">
@@ -47,7 +56,9 @@ export default function PageShell({ title, subtitle, rightSlot, children, hideHo
             </Link>
             <div className="flex items-center gap-3">
               {rightSlot}
-              <Link href="/inbox" className="text-xs text-brand-500 font-semibold">Inbox</Link>
+              {!hideInboxLink && (
+                <Link href="/inbox" className="text-xs text-brand-500 font-semibold">Inbox</Link>
+              )}
               {!hideHomeLink && (
                 <Link href="/" className="text-xs text-brand-500 font-semibold">Home</Link>
               )}
@@ -56,7 +67,7 @@ export default function PageShell({ title, subtitle, rightSlot, children, hideHo
           {subtitle && <p className="mt-2 text-xs text-ink-400">{subtitle}</p>}
         </header>
         <div className="px-5 py-5">{children}</div>
-      </div>
+      </PhoneFrame>
     </main>
   );
 }

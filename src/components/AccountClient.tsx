@@ -41,6 +41,9 @@ import Link from 'next/link';
 import { useState } from 'react';
 import type { NexUser } from '@/lib/types';
 import { UserAvatar } from '@/lib/avatars';
+import { CTAPillLink, ShieldCheckGlyph } from './ui/CTAPill';
+import { SectionCard } from './ui/SectionCard';
+import { RowIconBadge } from './ui/RowIconBadge';
 
 interface Props {
   user: NexUser;
@@ -56,48 +59,54 @@ export default function AccountClient({ user, publicOrigin }: Props) {
   // Help & Information is identical for guests and claimed users; the
   // legal pages are available before any account exists.
   const helpSection = (
-    <SectionCard title="Help and information">
+    <SectionCard title="Help and information" icon={<SectionHelpGlyph />}>
       <HubLink
         href="/support"
         label="Help and support"
         description="Report a problem or ask a question."
-        icon={<LifeBuoyIcon />}
+        icon={<HelpBubbleIcon />}
       />
       <HubLink
         href="/how-nex-works"
         label="How NEX works"
         description="A short tour of the NEX ID, shops and chat."
-        icon={<InfoIcon />}
+        icon={<PlayCircleIcon />}
       />
       <HubLink
         href="/terms"
         label="Terms and conditions"
+        description="Read our terms and conditions."
         icon={<DocIcon />}
       />
       <HubLink
         href="/privacy"
         label="Privacy policy"
-        icon={<DocIcon />}
+        description="How we protect your data."
+        icon={<ShieldIcon />}
       />
       <HubLink
         href="/legal/subscription-terms"
         label="Subscription terms"
-        icon={<DocIcon />}
+        description="Subscription terms and policies."
+        icon={<RefreshIcon />}
       />
       <HubLink
         href="/legal/cancellation"
         label="Cancellation policy"
-        icon={<DocIcon />}
+        description="How to cancel your subscription."
+        icon={<XCircleIcon />}
       />
       <HubLink
         href="/legal/payment-billing"
         label="Payment and billing policy"
-        icon={<DocIcon />}
+        description="Payment and billing information."
+        icon={<CardIcon />}
       />
       <HubLink
         href="/legal/refund"
         label="Refund policy"
-        icon={<DocIcon />}
+        description="Read our refund policy."
+        icon={<RefundIcon />}
       />
     </SectionCard>
   );
@@ -110,28 +119,35 @@ export default function AccountClient({ user, publicOrigin }: Props) {
       {isGuest && (
         <>
           <section className="flex flex-col gap-3">
-            <Link
-              href="/claim"
-              className="rounded-xl bg-brand-500 text-white text-center py-3 font-semibold shadow-[0_4px_12px_rgba(255,114,0,0.35)] hover:bg-brand-600"
-            >
+            <CTAPillLink href="/claim" icon={<ShieldCheckGlyph />}>
               Claim my NEX ID
-            </Link>
+            </CTAPillLink>
             <p className="text-[11px] text-ink-400 text-center">
               Claim to unlock shop, status, visibility controls and settings.
             </p>
           </section>
           {helpSection}
-          <SectionCard title="Account actions">
+          <SectionCard title="Account actions" icon={<SectionActionsGlyph />}>
+            {/*
+              Row label changed from "Reset my NEX Guest ID" to "Reset my
+              NEX Account" (owner directive 2026-12-29) — the NEX ID
+              itself is retained; only the surrounding account state
+              resets. See the DeleteAccountDialog body for the full
+              semantic breakdown shown to the user before confirm.
+            */}
             <button
               type="button"
               onClick={() => setDeleteOpen(true)}
               data-testid="hub-reset-guest"
-              className="w-full text-left rounded-xl border border-ink-200 bg-white px-3 py-3 hover:bg-ink-50"
+              className="w-full flex items-center gap-3 text-left rounded-xl px-4 py-3 bg-gradient-to-b from-amber-300 via-brand-500 to-brand-600 shadow-[0_4px_12px_rgba(255,114,0,0.45),inset_0_1px_0_rgba(255,255,255,0.55),inset_0_-2px_0_rgba(0,0,0,0.12)] hover:from-amber-200 active:translate-y-px transition"
             >
-              <div className="text-sm font-semibold text-ink-900">Reset my NEX Guest ID</div>
-              <div className="text-[11px] text-ink-500 mt-0.5">
-                Start a fresh guest session on this device. Cannot be undone.
-              </div>
+              <RefreshGlyph tone="white" size={28} />
+              <span className="min-w-0 flex-1">
+                <span className="block text-sm font-bold text-white">Reset my NEX Account</span>
+                <span className="block text-[11px] italic text-white/85 mt-0.5">
+                  Reset your account to a fresh starting state. Your NEX ID stays the same.
+                </span>
+              </span>
             </button>
           </SectionCard>
         </>
@@ -139,7 +155,7 @@ export default function AccountClient({ user, publicOrigin }: Props) {
 
       {isClaimed && (
         <>
-          <SectionCard title="Account">
+          <SectionCard title="Account" icon={<SectionAccountGlyph />}>
             <HubLink
               href="/me/account"
               label="Account details"
@@ -165,7 +181,7 @@ export default function AccountClient({ user, publicOrigin }: Props) {
             />
           </SectionCard>
 
-          <SectionCard title="Your NEX">
+          <SectionCard title="Your NEX" icon={<SectionNexGlyph />}>
             <HubLink
               href="/settings/chat"
               label="Chat settings"
@@ -196,7 +212,7 @@ export default function AccountClient({ user, publicOrigin }: Props) {
             />
           </SectionCard>
 
-          <SectionCard title="Shop and packages">
+          <SectionCard title="Shop and packages" icon={<SectionShopGlyph />}>
             <HubLink
               href="/me/shop"
               label="My Shop"
@@ -230,7 +246,7 @@ export default function AccountClient({ user, publicOrigin }: Props) {
 
           {helpSection}
 
-          <SectionCard title="Account actions">
+          <SectionCard title="Account actions" icon={<SectionActionsGlyph />}>
             <button
               type="button"
               onClick={() => setDeleteOpen(true)}
@@ -256,22 +272,7 @@ export default function AccountClient({ user, publicOrigin }: Props) {
   );
 }
 
-// ---------------------------------------------------------------------------
-// SectionCard — grouped bordered card with heading + full-width rows.
-// ---------------------------------------------------------------------------
-function SectionCard({ title, children }: { title: string; children: React.ReactNode }) {
-  return (
-    <section
-      className="rounded-xl border border-ink-100 bg-white p-3"
-      data-testid={`section-${title.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`}
-    >
-      <h2 className="px-1 pb-2 text-[11px] font-semibold uppercase tracking-wide text-ink-400">
-        {title}
-      </h2>
-      <div className="flex flex-col gap-1.5">{children}</div>
-    </section>
-  );
-}
+// SectionCard moved to `./ui/SectionCard` 2026-12-29 (dogfood refactor).
 
 // ---------------------------------------------------------------------------
 // HubLink — full-row clickable navigation link with icon, label,
@@ -297,13 +298,9 @@ function HubLink({
     <Link
       href={href}
       data-testid={testid}
-      className="group flex items-center gap-3 rounded-xl border border-ink-100 bg-white px-3 py-3 hover:bg-ink-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40 min-h-[56px]"
+      className="group flex items-center gap-3 rounded-xl border border-ink-100 bg-white px-3 py-3 hover:bg-ink-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40 min-h-[56px] shadow-[0_1px_2px_rgba(0,0,0,0.04)]"
     >
-      {icon && (
-        <span className="shrink-0 grid place-items-center w-10 h-10 rounded-lg bg-brand-500/10 text-brand-600">
-          {icon}
-        </span>
-      )}
+      {icon && <RowIconBadge>{icon}</RowIconBadge>}
       <span className="min-w-0 flex-1">
         <span className="block text-sm font-semibold text-ink-900 truncate">{label}</span>
         {description && (
@@ -324,12 +321,43 @@ function HubLink({
 // ---------------------------------------------------------------------------
 function IdentityHero({ user }: { user: NexUser }) {
   const statePill = user.state === 'claimed' ? 'Claimed' : user.state === 'guest' ? 'NEX Guest' : 'Deleted';
+  // Pill tones re-tuned for the dark banner surface (owner directive
+  // 2026-12-29: identity container restyled to the orange-trimmed
+  // glossy black banner reference).
   const pillTone = user.state === 'claimed'
-    ? 'bg-brand-500/10 text-brand-600 border-brand-500/20'
-    : 'bg-ink-100 text-ink-700 border-ink-200';
+    ? 'bg-brand-500/25 text-amber-200 border-brand-400/60'
+    : 'bg-gradient-to-b from-slate-100 via-slate-300 to-slate-500 text-slate-900 border-slate-400 shadow-[inset_0_1px_0_rgba(255,255,255,0.6)]';
 
   return (
-    <section className="rounded-2xl border border-ink-100 p-4 flex items-center gap-4" data-testid="section-identity">
+    <section
+      className="relative overflow-hidden rounded-2xl border-2 border-brand-500 p-4 flex items-center gap-4 bg-gradient-to-br from-black via-ink-900 to-black shadow-[inset_0_1px_0_0_rgba(255,255,255,0.08),0_6px_18px_rgba(0,0,0,0.25)]"
+      data-testid="section-identity"
+    >
+      {/* Decorative gloss + wave — matches the orange-trimmed banner reference. */}
+      <span
+        aria-hidden
+        className="pointer-events-none absolute inset-0"
+        style={{
+          background:
+            'radial-gradient(120% 70% at 25% 0%, rgba(255,255,255,0.10), transparent 60%),' +
+            'radial-gradient(90% 60% at 95% 110%, rgba(255,255,255,0.06), transparent 60%)',
+        }}
+      />
+      <svg
+        aria-hidden
+        viewBox="0 0 400 80"
+        preserveAspectRatio="none"
+        className="pointer-events-none absolute inset-0 w-full h-full opacity-40 mix-blend-screen"
+      >
+        <path
+          d="M0,55 C90,30 170,70 260,45 C330,25 370,55 400,45 L400,80 L0,80 Z"
+          fill="rgba(255,255,255,0.04)"
+        />
+        <path
+          d="M0,65 C100,45 180,80 280,55 C340,40 380,65 400,60 L400,80 L0,80 Z"
+          fill="rgba(255,255,255,0.035)"
+        />
+      </svg>
       <div className="relative shrink-0">
         <UserAvatar
           profileImage={user.profileImage}
@@ -337,18 +365,31 @@ function IdentityHero({ user }: { user: NexUser }) {
           size={64}
         />
       </div>
-      <div className="min-w-0 flex-1">
-        <div className="flex items-center gap-2 flex-wrap">
-          <span className="font-semibold text-ink-700 truncate">{user.displayName || 'NEX Guest'}</span>
-          <span className={`text-[10px] font-semibold uppercase tracking-wide border rounded-full px-2 py-0.5 ${pillTone}`}>
-            {statePill}
-          </span>
+      <div className="relative min-w-0 flex-1">
+        <span className="block font-semibold text-white truncate">{user.displayName || 'NEX Guest'}</span>
+        {/*
+          Visible NEX ID — always rendered with the NX- prefix (owner
+          directive 2026-12-29). Storage still uses NG- for unclaimed
+          guests (see src/lib/ids.ts + types.ts); this is a display-only
+          transform. The claimed/guest distinction is carried by the
+          state pill on the right, not by the ID prefix.
+        */}
+        <div className="font-mono text-base sm:text-lg font-semibold text-white mt-1 truncate tracking-wide">
+          {user.nexId ? user.nexId.replace(/^NG-/, 'NX-') : ''}
         </div>
-        <div className="font-mono text-xs text-ink-400 mt-1 truncate">{user.nexId}</div>
         {user.slug && (
-          <div className="text-xs text-ink-400 mt-0.5 truncate">{user.slug}</div>
+          <div className="text-xs text-white/60 mt-0.5 truncate">{user.slug}</div>
         )}
       </div>
+      {/*
+        State pill (owner directive 2026-12-29: move to the right side,
+        vertically centred). Lives outside the text column so it sits on
+        its own axis against the right edge of the banner; the parent
+        `items-center` on <section> handles vertical centering.
+      */}
+      <span className={`relative shrink-0 self-center text-[10px] font-semibold uppercase tracking-wide border rounded-full px-2 py-0.5 ${pillTone}`}>
+        {statePill}
+      </span>
     </section>
   );
 }
@@ -369,28 +410,32 @@ function DeleteAccountDialog({
   const [isPending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const heading = mode === 'claimed' ? 'Delete your NEX account?' : 'Reset your NEX Guest ID?';
-  const body = mode === 'claimed'
-    ? 'Are you sure you want to permanently delete your account? This action cannot be undone. Your NEX account and identity will be deleted. Other people may still see past conversations with you — your name will appear as "Deleted account" in those conversations. Deleted accounts cannot be restored.'
-    : 'Are you sure you want to reset your NEX Guest ID? This action cannot be undone. Your current NEX Guest ID cannot be recovered. Any people you have chatted with will see "Deleted account" in their history.';
-  const confirmLabel = mode === 'claimed' ? 'Delete' : 'Reset';
+  const heading = mode === 'claimed' ? 'Delete your NEX account?' : 'Reset your NEX account?';
+  const confirmLabel = mode === 'claimed' ? 'Delete' : 'Reset my account';
 
   async function confirmDelete() {
     setError(null);
     setPending(true);
     try {
-      const r = await fetch('/api/account', {
-        method: 'DELETE',
+      // Guest "reset" preserves the NEX ID — separate endpoint from
+      // the destructive claimed-account delete.
+      const endpoint = mode === 'guest' ? '/api/account/reset' : '/api/account';
+      const method = mode === 'guest' ? 'POST' : 'DELETE';
+      const r = await fetch(endpoint, {
+        method,
         headers: { 'content-type': 'application/json' },
         credentials: 'include',
         body: JSON.stringify({ confirm: true }),
       });
       if (!r.ok) {
         const d = await r.json().catch(() => ({})) as { error?: string };
-        setError(d.error ?? 'delete_failed');
+        setError(d.error ?? (mode === 'guest' ? 'reset_failed' : 'delete_failed'));
         return;
       }
-      window.location.href = '/';
+      // After reset the same sid still identifies the same guest, so
+      // we just reload Settings to show the fresh state. After delete
+      // the cookie is cleared so going home re-mints a guest.
+      window.location.href = mode === 'guest' ? '/me' : '/';
     } finally {
       setPending(false);
     }
@@ -405,10 +450,43 @@ function DeleteAccountDialog({
       onClick={(e) => { if (e.target === e.currentTarget && !isPending) onClose(); }}
     >
       <div className="max-w-sm w-full bg-white rounded-2xl shadow-soft p-5">
+        {/*
+          Guest-mode (reset) uses the glossy refresh glyph as its header
+          visual and the green=confirm / red=cancel button scheme (owner
+          directive 2026-12-29). Claimed-mode (delete) keeps the
+          destructive-red confirm and neutral cancel it had before —
+          delete is irreversible and should not look identical to reset.
+        */}
+        {mode === 'guest' && (
+          <div className="flex items-center justify-center mb-3">
+            <RefreshGlyph tone="gradient" size={56} />
+          </div>
+        )}
         <h2 className="text-base font-bold text-ink-700">{heading}</h2>
-        <p className="mt-2 text-sm text-ink-700 leading-relaxed">{body}</p>
+        {mode === 'guest' ? (
+          <div className="mt-2 text-sm text-ink-700 leading-relaxed space-y-2">
+            <p>Are you sure you want to reset your NEX account?</p>
+            <p>
+              Your NEX ID will remain the same, but your account will be reset to a
+              fresh starting state. Your existing account data, settings and chat
+              history may be permanently deleted or reset as described below.
+            </p>
+            <p>
+              People you have previously chatted with may still see existing messages
+              in their chat history.
+            </p>
+            <p className="font-bold">This action cannot be undone.</p>
+          </div>
+        ) : (
+          <p className="mt-2 text-sm text-ink-700 leading-relaxed">
+            Are you sure you want to permanently delete your account? This action cannot be undone.
+            Your NEX account and identity will be deleted. Other people may still see past
+            conversations with you — your name will appear as &quot;Deleted account&quot; in those
+            conversations. Deleted accounts cannot be restored.
+          </p>
+        )}
         <p className="mt-2 text-[11px] text-ink-400">
-          Note: operational backups and legally retained records may have separate retention periods and are not individually reached by this action.
+          Note: Operational backups and legally retained records may be subject to separate retention periods and are not individually deleted by this action.
         </p>
         {error && <div className="mt-2 text-xs text-off">Could not complete: {error}</div>}
         <div className="mt-4 grid grid-cols-2 gap-2">
@@ -416,7 +494,11 @@ function DeleteAccountDialog({
             type="button"
             onClick={onClose}
             disabled={isPending}
-            className="rounded-xl border border-ink-200 py-2.5 text-sm font-semibold text-ink-700 hover:bg-ink-50 disabled:opacity-40"
+            className={
+              mode === 'guest'
+                ? 'rounded-xl bg-off text-white py-2.5 text-sm font-semibold hover:opacity-90 disabled:opacity-40'
+                : 'rounded-xl border border-ink-200 py-2.5 text-sm font-semibold text-ink-700 hover:bg-ink-50 disabled:opacity-40'
+            }
           >
             Cancel
           </button>
@@ -424,7 +506,11 @@ function DeleteAccountDialog({
             type="button"
             onClick={confirmDelete}
             disabled={isPending}
-            className="rounded-xl bg-off text-white py-2.5 text-sm font-semibold hover:opacity-90 disabled:opacity-40"
+            className={
+              mode === 'guest'
+                ? 'rounded-xl bg-ok text-white py-2.5 text-sm font-semibold hover:opacity-90 disabled:opacity-40'
+                : 'rounded-xl bg-off text-white py-2.5 text-sm font-semibold hover:opacity-90 disabled:opacity-40'
+            }
           >
             {isPending ? 'Working…' : confirmLabel}
           </button>
@@ -438,6 +524,148 @@ function DeleteAccountDialog({
 // Inline SVG icons for each hub row. Kept simple and uniform — 20x20,
 // stroke-based, brand-tinted inside the square badge.
 // ---------------------------------------------------------------------------
+// ShieldCheckIcon replaced by ShieldCheckGlyph exported from
+// `./ui/CTAPill` 2026-12-29 (dogfood refactor).
+
+/**
+ * RefreshGlyph — two glossy circular refresh arrows used on the
+ * "Reset my NEX Account" row (tone="white", sits on the orange CTA)
+ * and in the Reset-confirmation dialog header (tone="gradient", sits
+ * on the white modal). Design matches the reference image the owner
+ * supplied 2026-12-29 (glossy orange refresh arrows).
+ *
+ * Kept local to this file because the reset flow is the only consumer;
+ * promote to `ui/*` if a second surface needs it.
+ */
+function RefreshGlyph({ tone, size = 22 }: { tone: 'white' | 'gradient'; size?: number }) {
+  const id = `nex-refresh-${tone}`;
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+      className="shrink-0 drop-shadow-[0_1px_1px_rgba(0,0,0,0.15)]"
+    >
+      {tone === 'gradient' && (
+        <defs>
+          <linearGradient id={id} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="#ffb14d" />
+            <stop offset="50%" stopColor="#ff7a00" />
+            <stop offset="100%" stopColor="#e66300" />
+          </linearGradient>
+        </defs>
+      )}
+      {/* Upper arc, clockwise from left: arrow head points down-right. */}
+      <path
+        d="M4.2 11.2a7.8 7.8 0 0 1 13.1-4l1.6-1.6V10h-4.2l1.6-1.6a5.8 5.8 0 0 0-9.8 2.8h-2.3z"
+        fill={tone === 'gradient' ? `url(#${id})` : 'currentColor'}
+      />
+      {/* Lower arc, counter-clockwise: arrow head points up-left. */}
+      <path
+        d="M19.8 12.8a7.8 7.8 0 0 1-13.1 4L5.1 18.4V14h4.2l-1.6 1.6a5.8 5.8 0 0 0 9.8-2.8h2.3z"
+        fill={tone === 'gradient' ? `url(#${id})` : 'currentColor'}
+      />
+    </svg>
+  );
+}
+// ---------------------------------------------------------------------------
+// Section header glyphs — small 12px icons rendered inside the orange
+// rounded pill that precedes each SectionCard title. Kept separate from
+// the larger HubLink row icons so the section badge can stay crisp at
+// 12x12.
+// ---------------------------------------------------------------------------
+function SectionAccountGlyph() {
+  return (
+    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <circle cx="12" cy="8" r="4" />
+      <path d="M4 21c0-4 4-6 8-6s8 2 8 6" />
+    </svg>
+  );
+}
+function SectionNexGlyph() {
+  return (
+    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M13 2 4 14h7l-1 8 9-12h-7l1-8z" />
+    </svg>
+  );
+}
+function SectionShopGlyph() {
+  return (
+    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M3 9l1-5h16l1 5" />
+      <path d="M4 9v11h16V9" />
+    </svg>
+  );
+}
+function SectionHelpGlyph() {
+  return (
+    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <circle cx="12" cy="12" r="9" />
+      <path d="M9.5 9a2.5 2.5 0 0 1 5 .5c0 1.75-2.5 2-2.5 3.5" />
+      <path d="M12 17h.01" />
+    </svg>
+  );
+}
+function SectionActionsGlyph() {
+  return (
+    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <circle cx="12" cy="12" r="3" />
+      <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" />
+    </svg>
+  );
+}
+function HelpBubbleIcon() {
+  return (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+      <path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 2-3 4" />
+      <path d="M12 17h.01" />
+    </svg>
+  );
+}
+function PlayCircleIcon() {
+  return (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <circle cx="12" cy="12" r="9" />
+      <path d="M10 8.5l6 3.5-6 3.5z" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
+function ShieldIcon() {
+  return (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M12 3 4 6v6c0 4.5 3.2 8.5 8 10 4.8-1.5 8-5.5 8-10V6l-8-3z" />
+      <path d="M8.5 12.2 11 14.7l4.5-5" />
+    </svg>
+  );
+}
+function RefreshIcon() {
+  return (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M21 12a9 9 0 1 1-3-6.7" />
+      <path d="M21 4v5h-5" />
+    </svg>
+  );
+}
+function XCircleIcon() {
+  return (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <circle cx="12" cy="12" r="9" />
+      <path d="M9 9l6 6M15 9l-6 6" />
+    </svg>
+  );
+}
+function RefundIcon() {
+  return (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M7 4h10l-1 3H8L7 4z" />
+      <path d="M6 7h12v12a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V7z" />
+      <path d="M9 14h4a2 2 0 0 0 0-4h-1" />
+      <path d="M11 8l-2 2 2 2" />
+    </svg>
+  );
+}
 function UserIcon() {
   return (
     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">

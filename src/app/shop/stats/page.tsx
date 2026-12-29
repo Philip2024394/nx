@@ -13,13 +13,21 @@
  *
  * It exists only so the burger-menu "Shop stats" link lands somewhere
  * honest while the full feature is being prepared.
+ *
+ * Layout policy (owner directive, sealed): on desktop this page
+ * renders inside the iPhone chassis via <PhoneFrame/>; on mobile the
+ * chassis is dropped.
  */
+import PhoneFrame from '@/components/PhoneFrame';
+
 export const dynamic = 'force-dynamic';
 
 export default function ShopStatsPage() {
   return (
-    <main className="min-h-screen max-w-md mx-auto bg-white/60 backdrop-blur-sm px-5 py-8">
-      <h1 className="text-2xl font-bold">Shop stats</h1>
+    <main className="min-h-screen bg-ink-50/50 sm:bg-ink-100/40">
+      <PhoneFrame ariaLabel="Shop stats — mobile preview">
+        <div className="px-5 py-8">
+          <h1 className="text-2xl font-bold">Shop stats</h1>
 
       <section className="mt-6 rounded-2xl border border-ink-100 bg-white p-5">
         <div className="text-[11px] uppercase tracking-[0.18em] font-bold text-brand-600">
@@ -50,10 +58,12 @@ export default function ShopStatsPage() {
         </ul>
       </section>
 
-      <p className="mt-6 text-[11px] text-ink-400 leading-relaxed">
-        This is a placeholder page. It does not represent a committed
-        delivery date for the full Shop Insights feature.
-      </p>
+          <p className="mt-6 text-[11px] text-ink-400 leading-relaxed">
+            This is a placeholder page. It does not represent a committed
+            delivery date for the full Shop Insights feature.
+          </p>
+        </div>
+      </PhoneFrame>
     </main>
   );
 }

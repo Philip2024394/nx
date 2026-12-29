@@ -29,6 +29,7 @@
  */
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
+import PhoneFrame from '@/components/PhoneFrame';
 import { getOrCreateVisitor } from '@/lib/session/session';
 import { listDoorKnockerPackages } from '@/lib/door-knocker/pricing';
 import { COUNTRIES, flagEmoji } from '@/lib/countries';
@@ -36,6 +37,10 @@ import { DOOR_KNOCKER_SUPPORTED_COUNTRIES } from '@/lib/door-knocker/countries';
 import DoorKnockerConfigureForm from './_form';
 
 export const dynamic = 'force-dynamic';
+
+// Layout policy (owner directive, sealed): on desktop this page
+// renders inside the iPhone chassis via <PhoneFrame/>; on mobile the
+// chassis is dropped.
 
 interface Props {
   searchParams: Promise<{ from?: string; package?: string }>;
@@ -65,8 +70,9 @@ export default async function DoorKnockerCheckoutPage({ searchParams }: Props) {
   }));
 
   return (
-    <main className="min-h-screen bg-ink-50/50">
-      <div className="max-w-5xl mx-auto px-5 sm:px-8 py-10 sm:py-14">
+    <main className="min-h-screen bg-ink-50/50 sm:bg-ink-100/40">
+      <PhoneFrame ariaLabel="Door Knocker checkout — mobile preview">
+      <div className="px-5 py-10">
         {/* ── Header ───────────────────────────────────────────── */}
         <header className="max-w-3xl">
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-brand-500/10 text-brand-600 text-[11px] font-bold uppercase tracking-[0.18em]">
@@ -100,11 +106,11 @@ export default async function DoorKnockerCheckoutPage({ searchParams }: Props) {
         </header>
 
         {/* ── Service explainer ─────────────────────────────────── */}
-        <section className="mt-10 rounded-2xl border border-ink-100 bg-white p-6 sm:p-8 shadow-soft">
+        <section className="mt-10 rounded-2xl border border-ink-100 bg-white p-6 shadow-soft">
           <h2 className="text-sm font-bold uppercase tracking-[0.14em] text-brand-600">
             How Door Knocker works
           </h2>
-          <div className="mt-4 grid sm:grid-cols-3 gap-5 text-[14px] text-ink-700 leading-relaxed">
+          <div className="mt-4 grid gap-5 text-[14px] text-ink-700 leading-relaxed">
             <div>
               <div className="w-8 h-8 rounded-lg bg-brand-500 text-white grid place-items-center text-sm font-black">1</div>
               <h3 className="mt-3 font-bold text-ink-900">Brief the campaign</h3>
@@ -175,6 +181,7 @@ export default async function DoorKnockerCheckoutPage({ searchParams }: Props) {
           </Link>
         </div>
       </div>
+      </PhoneFrame>
     </main>
   );
 }

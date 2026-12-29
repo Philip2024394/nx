@@ -24,6 +24,7 @@
  * between customer and creator (0% NEX commission).
  */
 import type { Metadata } from 'next';
+import PhoneFrame from '@/components/PhoneFrame';
 import { DemoFeedPost } from '@/components/demo/DemoFeedPost';
 import { DEMO_CREATOR_SERVICES } from '@/lib/demo/creator-services';
 
@@ -37,20 +38,35 @@ export const metadata: Metadata = {
 
 export default function CreatorDestinationPage() {
   return (
-    <main className="fixed inset-0 bg-black text-white">
+    // Layout policy (owner directive): on desktop the feed renders
+    // inside the standard iPhone chassis via <PhoneFrame/>, with the
+    // snap-scroll feed scrolling inside the frame (each post sized to
+    // the frame's inner 760px). On mobile the chassis is dropped and
+    // the page remains a fixed-inset full-viewport overlay — a phone
+    // visitor already IS inside a phone.
+    <main className="bg-black text-white sm:bg-ink-50/50 sm:text-ink-900 sm:min-h-screen">
       {/* Back button now lives at the top of the right-side trust rail
           inside each DemoFeedPost (owner directive 2026-12-26). The
           page itself no longer carries a floating back control. */}
 
-      {/* Snap-scroll feed — one post per viewport. */}
-      <div
-        className="h-[100dvh] w-full snap-y snap-mandatory overflow-y-scroll overscroll-y-contain [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"
-        aria-roledescription="carousel"
-        aria-label="NEX Creator feed"
-      >
-        {DEMO_CREATOR_SERVICES.map((service) => (
-          <DemoFeedPost key={service.product.id} service={service} />
-        ))}
+      {/* Mobile: fixed full-screen overlay. Desktop: flows into the
+          PhoneFrame below. */}
+      <div className="fixed inset-0 bg-black sm:static sm:bg-transparent">
+        <PhoneFrame ariaLabel="Creator feed — mobile preview">
+          {/* Snap-scroll feed — one post per frame on desktop, one
+              post per viewport on mobile. `--feed-post-h` sizes each
+              DemoFeedPost to match this container's own height so the
+              snap targets line up with the visible area. */}
+          <div
+            className="h-[100dvh] sm:h-[760px] w-full snap-y snap-mandatory overflow-y-scroll overscroll-y-contain [--feed-post-h:100dvh] sm:[--feed-post-h:760px] [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"
+            aria-roledescription="carousel"
+            aria-label="NEX Creator feed"
+          >
+            {DEMO_CREATOR_SERVICES.map((service) => (
+              <DemoFeedPost key={service.product.id} service={service} />
+            ))}
+          </div>
+        </PhoneFrame>
       </div>
     </main>
   );

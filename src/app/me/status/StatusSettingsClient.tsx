@@ -10,6 +10,7 @@
 import { useState, useTransition } from 'react';
 import type { NexUser } from '@/lib/types';
 import { isStatusEnabled } from '@/lib/account/preferences';
+import { SectionCard } from '@/components/ui/SectionCard';
 
 export default function StatusSettingsClient({ user: initialUser }: { user: NexUser }) {
   const [user, setUser] = useState<NexUser>(initialUser);
@@ -44,16 +45,13 @@ export default function StatusSettingsClient({ user: initialUser }: { user: NexU
 
   return (
     <div className="flex flex-col gap-5" data-testid="status-settings">
-      <section className="rounded-xl border border-ink-100 bg-white p-4">
-        <div className="flex items-center justify-between py-1">
-          <div>
-            <h2 className="text-sm font-semibold text-ink-900">Status is {on ? 'on' : 'off'}</h2>
-            <p className="mt-0.5 text-[12px] text-ink-500">
-              {on
-                ? 'You can post statuses that other NEX users see.'
-                : 'Your statuses are hidden from other users. You still see them yourself.'}
-            </p>
-          </div>
+      <SectionCard title={`Status is ${on ? 'on' : 'off'}`} icon={<SectionStatusGlyph />}>
+        <div className="flex items-center justify-between py-1 px-1">
+          <p className="text-[12px] text-ink-500">
+            {on
+              ? 'You can post statuses that other NEX users see.'
+              : 'Your statuses are hidden from other users. You still see them yourself.'}
+          </p>
           <input
             type="checkbox"
             role="switch"
@@ -62,10 +60,10 @@ export default function StatusSettingsClient({ user: initialUser }: { user: NexU
             onChange={toggle}
             aria-checked={on}
             data-testid="toggle-status-enabled"
-            className="h-5 w-5 accent-brand-500"
+            className="h-5 w-5 accent-brand-500 shrink-0 ml-3"
           />
         </div>
-      </section>
+      </SectionCard>
 
       {(notice || error) && (
         <div
@@ -77,5 +75,14 @@ export default function StatusSettingsClient({ user: initialUser }: { user: NexU
         </div>
       )}
     </div>
+  );
+}
+
+function SectionStatusGlyph() {
+  return (
+    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 6v6l4 2" />
+    </svg>
   );
 }

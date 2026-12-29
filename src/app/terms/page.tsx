@@ -8,6 +8,7 @@
  * container). Deep-linked /terms continues to work unchanged for
  * bookmarks, search engines and users arriving from outside the app.
  */
+import PhoneFrame from '@/components/PhoneFrame';
 import TermsContent from '@/components/legal/TermsContent';
 
 export const metadata = {
@@ -17,10 +18,17 @@ export const metadata = {
 
 export const dynamic = 'force-static';
 
+// Layout policy (owner directive, sealed): on desktop this page
+// renders inside the iPhone chassis via <PhoneFrame/>; on mobile the
+// chassis is dropped.
 export default function TermsPage() {
   return (
-    <main className="min-h-screen max-w-2xl mx-auto bg-white/70 backdrop-blur-sm px-5 py-10">
-      <TermsContent />
+    <main className="min-h-screen bg-ink-50/50 sm:bg-ink-100/40">
+      <PhoneFrame ariaLabel="Terms of Service — mobile preview">
+        <div className="px-5 py-10">
+          <TermsContent />
+        </div>
+      </PhoneFrame>
     </main>
   );
 }

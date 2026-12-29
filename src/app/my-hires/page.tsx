@@ -6,10 +6,15 @@
  * awaiting-binding state (no fabricated rows).
  */
 import Link from "next/link";
+import PhoneFrame from "@/components/PhoneFrame";
 import { getOrCreateVisitor } from "@/lib/session/session";
 import { adminOrNull } from "@/lib/server/supabase-admin";
 import type { WorkOrderStatus } from "@/lib/work-orders/types";
 import type { HireEnquiryStatus } from "@/lib/hire/types";
+
+// Layout policy (owner directive, sealed): on desktop this page
+// renders inside the iPhone chassis via <PhoneFrame/>; on mobile the
+// chassis is dropped.
 
 interface HireEnquiryRow {
   id: string;
@@ -35,13 +40,17 @@ export default async function MyHiresPage() {
 
   if (!client) {
     return (
-      <main className="mx-auto max-w-3xl p-6">
-        <h1 className="text-2xl font-semibold">My Hires</h1>
-        <p className="mt-4 text-sm text-gray-600">
-          Hire Enquiries and Work Orders become visible here once the NEX
-          Supabase project is bound. Nothing is shown until the real data
-          source is reachable — NEX does not fabricate activity.
-        </p>
+      <main className="min-h-screen bg-ink-50/50 sm:bg-ink-100/40">
+        <PhoneFrame ariaLabel="My Hires — mobile preview">
+          <div className="p-6">
+            <h1 className="text-2xl font-semibold">My Hires</h1>
+            <p className="mt-4 text-sm text-gray-600">
+              Hire Enquiries and Work Orders become visible here once the NEX
+              Supabase project is bound. Nothing is shown until the real data
+              source is reachable — NEX does not fabricate activity.
+            </p>
+          </div>
+        </PhoneFrame>
       </main>
     );
   }
@@ -65,8 +74,10 @@ export default async function MyHiresPage() {
   const workOrderRows = (orders ?? []) as unknown as WorkOrderIndexRow[];
 
   return (
-    <main className="mx-auto max-w-3xl p-6 space-y-8">
-      <h1 className="text-2xl font-semibold">My Hires</h1>
+    <main className="min-h-screen bg-ink-50/50 sm:bg-ink-100/40">
+      <PhoneFrame ariaLabel="My Hires — mobile preview">
+        <div className="p-6 space-y-8">
+          <h1 className="text-2xl font-semibold">My Hires</h1>
 
       <section>
         <h2 className="text-sm font-semibold uppercase tracking-wide text-gray-600">
@@ -128,6 +139,8 @@ export default async function MyHiresPage() {
           </ul>
         )}
       </section>
+        </div>
+      </PhoneFrame>
     </main>
   );
 }

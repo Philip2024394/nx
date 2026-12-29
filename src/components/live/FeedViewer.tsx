@@ -19,6 +19,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FeedPostView, FeedTab } from '@/lib/live/types';
+import PhoneFrame from '@/components/PhoneFrame';
 import { FeedTabs } from './FeedTabs';
 import { PostCard } from './PostCard';
 import { CommentsDrawer } from './CommentsDrawer';
@@ -116,8 +117,23 @@ export function FeedViewer({ initialTab = 'for_you', isClaimed, viewerUserId }: 
     setItems((prev) => prev.map((it) => it.post.id === postId ? { ...it, post: { ...it.post, commentCount: Math.max(0, it.post.commentCount + delta) } } : it));
   }
 
+  // Layout policy (owner directive, sealed): on desktop the entire
+  // Live feed renders inside the iPhone chassis via <PhoneFrame/>
+  // with the snap-scroll feed scrolling inside the frame (each
+  // PostCard sized to the frame's inner 760px via `--live-post-h`).
+  // On mobile the chassis is dropped; the feed remains a fixed-inset
+  // full-viewport overlay identical to the historical design. The
+  // absolute-positioned header + footer rail and the scroll
+  // container all live inside a common `relative` box so their
+  // positioning context matches the frame on desktop AND the
+  // viewport-sized overlay on mobile.
   return (
-    <div className="fixed inset-0 bg-black text-white">
+    <div className="bg-black text-white sm:bg-ink-100/40 sm:min-h-screen">
+      <div className="fixed inset-0 bg-black sm:static sm:bg-transparent">
+        <PhoneFrame ariaLabel="NEX Live feed — mobile preview" transparentInner>
+          <div
+            className="relative bg-black text-white h-[100dvh] sm:h-[760px] [--live-post-h:100dvh] sm:[--live-post-h:760px] overflow-hidden"
+          >
       <header className="absolute top-0 left-0 right-0 z-20 bg-gradient-to-b from-black/60 to-transparent">
         <FeedTabs active={tab} onChange={setTab} />
       </header>
@@ -130,7 +146,7 @@ export function FeedViewer({ initialTab = 'for_you', isClaimed, viewerUserId }: 
 
       <div
         ref={scrollerRef}
-        className="h-[100dvh] w-full snap-y snap-mandatory overflow-y-scroll overscroll-y-contain [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"
+        className="h-full w-full snap-y snap-mandatory overflow-y-scroll overscroll-y-contain [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"
         aria-roledescription="carousel"
         aria-label={`NEX Live ${tab.replace('_', ' ')} feed`}
       >
@@ -207,11 +223,17 @@ export function FeedViewer({ initialTab = 'for_you', isClaimed, viewerUserId }: 
           next page. Passing activeIdx + the active post's creator makes
           the rail re-assign on page change. Full page-binding wiring
           (category-exclusion, fair-exposure recency, impression schema =
-          per-page-view) is the Batch E scope; this wires the signal. */}
+          per-page-view) is the Batch E scope; this wires the signal.
+          Positioned `absolute bottom-0` relative to the frame content
+          box so on desktop it anchors to the bottom of the phone frame
+          and on mobile to the bottom of the viewport overlay. */}
       <FooterPlacementRail
         pageKey={items[activeIdx]?.post.id ?? null}
         pageCreatorUserId={items[activeIdx]?.creator.userId ?? null}
       />
+          </div>
+        </PhoneFrame>
+      </div>
     </div>
   );
 }
