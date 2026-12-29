@@ -37,47 +37,56 @@ async function openWelcome(page: Page) {
 }
 
 test.describe('NEX guest welcome — /welcome', () => {
-  test('mounts with NEX identity, tagline, Guest pill, and greeter bubble', async ({
+  test('mounts with NEX welcome headline, tagline, and Guest pill', async ({
     page,
   }) => {
     await openWelcome(page);
 
-    // §1 — NEX is the first identity.
-    await expect(page.getByText(/^NEX$/).first()).toBeVisible();
+    // Owner directive 2026-12-29: the identity bar carries the welcome
+    // headline + tagline directly (the N-logo tile and the separate
+    // greeter-bubble card have been removed).
     await expect(
-      page.getByText(/Your conversation\. Your world\./),
+      page.getByRole('heading', { name: /^Welcome to NEX$/ }),
+    ).toBeVisible();
+    await expect(
+      page.getByText(/The world is at your fingertips\./),
     ).toBeVisible();
     await expect(page.getByText(/^Guest$/)).toBeVisible();
-
-    // §3 — chat-style greeter bubble.
-    await expect(
-      page.getByRole('heading', { name: /Welcome to NEX/ }),
-    ).toBeVisible();
-    await expect(
-      page.getByText(/Discover people, have conversations and explore shops/),
-    ).toBeVisible();
   });
 
-  test('four quick-reply tiles present with correct hrefs and copy', async ({
+  test('destination tiles present with correct hrefs and copy', async ({
     page,
   }) => {
     await openWelcome(page);
 
+    // Owner directive 2026-12-22 (expanded to seven destinations) + the
+    // 2026-12-29 unification pass that renamed "How NEX Works" to
+    // "New to NEX?" and routed the former "Discover" entry into the
+    // unified NEX Live feed. Every tile must still point at a real,
+    // shipped route — no placeholders.
+    const live = page.locator('[data-nex-welcome-choice="NEX Live"]');
+    const linkPage = page.locator('[data-nex-welcome-choice="NEX Link Page"]');
     const chat = page.locator('[data-nex-welcome-choice="Start chatting"]');
     const shops = page.locator('[data-nex-welcome-choice="Explore shops"]');
-    const how = page.locator('[data-nex-welcome-choice="How NEX Works"]');
     const create = page.locator('[data-nex-welcome-choice="Create your NEX"]');
+    const biz = page.locator('[data-nex-welcome-choice="Build your business"]');
+    const how = page.locator('[data-nex-welcome-choice="New to NEX?"]');
 
+    await expect(live).toBeVisible();
+    await expect(linkPage).toBeVisible();
     await expect(chat).toBeVisible();
     await expect(shops).toBeVisible();
-    await expect(how).toBeVisible();
     await expect(create).toBeVisible();
+    await expect(biz).toBeVisible();
+    await expect(how).toBeVisible();
 
-    // hrefs are genuine routes into the existing app — not placeholders.
+    await expect(live).toHaveAttribute('href', '/live');
+    await expect(linkPage).toHaveAttribute('href', '/me/link-page');
     await expect(chat).toHaveAttribute('href', '/alex?sample=1');
     await expect(shops).toHaveAttribute('href', '/offers');
-    await expect(how).toHaveAttribute('href', '/how-nex-works');
     await expect(create).toHaveAttribute('href', '/claim');
+    await expect(biz).toHaveAttribute('href', '/packages');
+    await expect(how).toHaveAttribute('href', '/how-nex-works');
   });
 
   test('sample ribbon appears on /alex?sample=1', async ({ page }) => {

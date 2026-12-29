@@ -19,7 +19,6 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FeedPostView, FeedTab } from '@/lib/live/types';
-import PhoneFrame from '@/components/PhoneFrame';
 import { FeedTabs } from './FeedTabs';
 import { PostCard } from './PostCard';
 import { CommentsDrawer } from './CommentsDrawer';
@@ -117,10 +116,11 @@ export function FeedViewer({ initialTab = 'for_you', isClaimed, viewerUserId }: 
     setItems((prev) => prev.map((it) => it.post.id === postId ? { ...it, post: { ...it.post, commentCount: Math.max(0, it.post.commentCount + delta) } } : it));
   }
 
-  // Layout policy (owner directive, sealed): on desktop the entire
-  // Live feed renders inside the iPhone chassis via <PhoneFrame/>
-  // with the snap-scroll feed scrolling inside the frame (each
-  // PostCard sized to the frame's inner 760px via `--live-post-h`).
+  // Layout policy (owner directive, sealed): the iPhone chassis is
+  // now owned by the shared (chassis) route-group layout and is
+  // kept mounted across navigations. This viewer renders INSIDE that
+  // chassis on desktop. The snap-scroll feed scrolls inside the frame
+  // (each PostCard sized to the frame's inner 760px via `--live-post-h`).
   // On mobile the chassis is dropped; the feed remains a fixed-inset
   // full-viewport overlay identical to the historical design. The
   // absolute-positioned header + footer rail and the scroll
@@ -130,7 +130,6 @@ export function FeedViewer({ initialTab = 'for_you', isClaimed, viewerUserId }: 
   return (
     <div className="bg-black text-white sm:bg-ink-100/40 sm:min-h-screen">
       <div className="fixed inset-0 bg-black sm:static sm:bg-transparent">
-        <PhoneFrame ariaLabel="NEX Live feed — mobile preview" transparentInner>
           <div
             className="relative bg-black text-white h-[100dvh] sm:h-[760px] [--live-post-h:100dvh] sm:[--live-post-h:760px] overflow-hidden"
           >
@@ -232,7 +231,6 @@ export function FeedViewer({ initialTab = 'for_you', isClaimed, viewerUserId }: 
         pageCreatorUserId={items[activeIdx]?.creator.userId ?? null}
       />
           </div>
-        </PhoneFrame>
       </div>
     </div>
   );

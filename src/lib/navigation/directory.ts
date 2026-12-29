@@ -135,7 +135,7 @@ export const DIRECTORY_CATEGORIES: readonly DirectoryCategory[] = [
     description: 'Public creator posts and discovery.',
     subsections: [
       { id: 'live-feed',   label: 'Open Live feed',   description: 'Browse public posts from creators.', target: { kind: 'route', href: '/live' } },
-      { id: 'live-help',   label: 'How NEX Live works', description: 'What NEX Live is and who can see what.', target: { kind: 'route', href: '/how-nex-works' } },
+      { id: 'live-help',   label: 'How NEX Live works', description: 'What NEX Live is and who can see what.', target: { kind: 'route', href: '/live/how-it-works' } },
     ],
   },
   {

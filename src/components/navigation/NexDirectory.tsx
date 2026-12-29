@@ -38,13 +38,13 @@ export default function NexDirectory({ has, onOpenCategory, title = 'NEX Directo
   const categories = visibleCategoriesFor(has);
   return (
     <div
-      className="px-3 py-4 bg-gradient-to-b from-ink-900 via-black to-ink-900"
+      className="px-3 pt-1 pb-4"
       data-testid="nex-directory"
       aria-label={title}
     >
       <div className="mb-3 text-center">
-        <p className="text-sm font-black uppercase tracking-wider text-brand-500">{title}</p>
-        <p className="mt-0.5 text-[11px] text-ink-300">Your NEX world, organised in one place.</p>
+        <p className="text-lg font-black uppercase tracking-wider text-brand-500">{title}</p>
+        <p className="mt-0.5 text-[12px] text-ink-300">Your NEX world, organised in one place.</p>
       </div>
       <ul
         className="grid grid-cols-3 gap-2.5"

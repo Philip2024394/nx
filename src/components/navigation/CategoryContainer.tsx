@@ -54,26 +54,13 @@ export default function CategoryContainer({
 }: Props) {
   return (
     <div
-      className="px-3 py-4 bg-gradient-to-b from-ink-900 via-black to-ink-900 min-h-full"
+      className="px-3 py-4 min-h-full"
       data-testid={`category-container-${category.id}`}
       aria-label={category.label}
     >
-      <div className="mb-3 flex items-center gap-2">
-        <button
-          type="button"
-          onClick={onBack}
-          aria-label="Back to directory"
-          data-testid="category-back"
-          className="p-2 rounded-full border border-slate-400 text-slate-900 bg-gradient-to-b from-slate-100 via-slate-300 to-slate-500 shadow-[inset_0_1px_0_rgba(255,255,255,0.6)] hover:from-white hover:to-slate-400 active:translate-y-px transition"
-        >
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <path d="M19 12H5M12 19l-7-7 7-7" />
-          </svg>
-        </button>
-        <div className="flex-1 min-w-0">
-          <p className="text-sm font-black uppercase tracking-wider text-brand-500 truncate">{category.label}</p>
-          <p className="text-[11px] text-ink-300 truncate">{category.description}</p>
-        </div>
+      <div className="mb-3">
+        <p className="text-sm font-black uppercase tracking-wider text-brand-500 truncate">{category.label}</p>
+        <p className="text-[11px] text-ink-300 truncate">{category.description}</p>
       </div>
       <ul className="flex flex-col gap-2" role="list">
         {category.subsections.map((s) => (

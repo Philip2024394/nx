@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useId, useMemo, useRef, useState, useTransition } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import type { NexUser, Product, ProductVariant, QuoteRequest, SavedQuoteDetails, ShopProfile } from '@/lib/types';
 import Avatar from './Avatar';
 import { flagEmoji } from '@/lib/flags';
@@ -369,6 +370,10 @@ export default function PersonalDestination({
    * the mock.
    */
   const [menuPage, setMenuPage] = useState<MenuPageWhich | null>(null);
+  // Header notifications badge — incremented when there are unread
+  // notifications. Placeholder for now (notifications-source wiring
+  // to follow); pill in the header only renders when count > 0.
+  const [notificationCount] = useState<number>(0);
   /*
    * Session epoch — in-memory token used to invalidate stale
    * `popstate` events. See the Phase 2 history management useEffect
@@ -528,6 +533,29 @@ export default function PersonalDestination({
           : 'relative overflow-hidden min-h-screen max-w-md mx-auto flex flex-col md:min-h-[calc(100vh-3rem)] md:my-6 md:rounded-2xl md:shadow-2xl'
       }
     >
+      {/* Chassis-wide wallpaper when the NEX Directory is open. Painted
+          at chassis level (not inside the overlay) so it sits BEHIND the
+          sticky header too — no visible seam between header and body.
+          zIndex: 5 sits ABOVE the chat-view's own chat-container-bg
+          layer (zIndex: 0) so the chat image behind the transparent
+          overlay cannot bleed through, and BELOW the sticky header
+          (z-10) and the overlay content (z-40) so header controls and
+          directory tiles still render over the wallpaper. */}
+      {menuPage === 'menu' && (
+        <div
+          aria-hidden="true"
+          style={{
+            position: 'absolute',
+            top: 0, right: 0, bottom: 0, left: 0,
+            pointerEvents: 'none',
+            zIndex: 5,
+            backgroundImage: "image-set(url('/nex-wallpaper-phone.webp') type('image/webp'), url('/nex-wallpaper-phone.png') type('image/png'))",
+            backgroundSize: 'cover',
+            backgroundPosition: 'center',
+            backgroundRepeat: 'no-repeat',
+          }}
+        />
+      )}
       {/* HEADER — transparent so the body wallpaper reaches the very top of
           the app; header controls carry their own opaque pills/buttons so
           they remain legible against the image. The shop discovery arrow
@@ -618,32 +646,38 @@ export default function PersonalDestination({
               </div>
             )}
           </div>
-          <CurrencyFlagButton value={currency} onChange={setCurrency} />
-          {/* Share this shop — universal share icon per owner directive
-              2026-12-22 (§3). Shares the canonical shop URL built from
-              the owner's slug. Non-owner-identifying — anyone can
-              open this panel, regardless of visitor state. On guest
-              owner records (slug === null) the button is omitted
-              rather than shown with a broken URL. */}
-          {owner.slug && (
-            <ShareButton
-              target={{
-                kind: 'shop',
-                url: canonicalShopUrl(owner.slug),
-                shopName: owner.displayName,
-                imageUrl: owner.profileImage,
-              }}
-              variant="icon"
-              ariaLabel={`Share ${owner.displayName}'s NEX destination`}
-            />
-          )}
+          {/* Notifications bell — round black button with a dark-red
+              count pill that appears only when there are unread
+              notifications. Replaces the previous cart/share icon per
+              owner directive. Count pill uses the same ring-2 cutout
+              as the status badge so it reads as a header pill. */}
           <button
-            onClick={() => setMenuPage('menu')}
-            aria-label="Menu"
-            className="w-11 h-11 grid place-items-center rounded-md bg-black text-white hover:bg-ink-800"
+            type="button"
+            aria-label={notificationCount > 0 ? `Notifications (${notificationCount} unread)` : 'Notifications'}
+            className="relative w-11 h-11 grid place-items-center rounded-full bg-black text-white hover:bg-ink-800"
           >
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <line x1="3" y1="6" x2="21" y2="6" /><line x1="3" y1="12" x2="21" y2="12" /><line x1="3" y1="18" x2="21" y2="18" />
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M18 16v-5a6 6 0 1 0-12 0v5l-2 3h16z" />
+              <path d="M10 20a2 2 0 0 0 4 0" />
+            </svg>
+            {notificationCount > 0 && (
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute -top-1 -right-1 min-w-[18px] h-[18px] grid place-items-center px-1 rounded-full bg-red-800 text-white text-[10px] font-semibold ring-2 ring-white"
+              >
+                {notificationCount > 99 ? '99+' : notificationCount}
+              </span>
+            )}
+          </button>
+          <button
+            onClick={() => setMenuPage(menuPage === 'menu' ? null : 'menu')}
+            aria-label={menuPage === 'menu' ? 'Close NEX Directory' : 'Open NEX Directory'}
+            className="w-11 h-11 grid place-items-center rounded-full bg-black text-white hover:bg-ink-800"
+          >
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <circle cx="12" cy="12" r="10" />
+              <path d="M2 12h20" />
+              <path d="M12 2a15 15 0 0 1 0 20M12 2a15 15 0 0 0 0 20" />
             </svg>
           </button>
         </div>
@@ -660,6 +694,7 @@ export default function PersonalDestination({
          * arrow/home/end key navigation. Manual activation — Enter /
          * Space still required to switch tabs.
          */}
+        {menuPage !== 'menu' && (
         <nav
           role="tablist"
           aria-label="Destination"
@@ -765,6 +800,7 @@ export default function PersonalDestination({
             icon="location"
           />
         </nav>
+        )}
         {/*
          * Terms + Privacy are no longer rendered in the NEX header strip
          * (owner directive 2026-12-19). They live inside the burger menu
@@ -2990,10 +3026,14 @@ function ProductDetail({
     return variants.find((v) => v.id === variantId) ?? null;
   }, [variants, variantId]);
 
+  // Gallery index — thumbnails below the main image swap this.
+  // Variant image (when a variant is selected) overrides activeIdx.
+  const [activeImageIdx, setActiveImageIdx] = useState(0);
+
   // Mirror server-side resolveUnitPrice() for the price display — the server
   // still re-resolves on add/quote submit, so this is just UI.
   const unitMinor = selectedVariant?.priceMinor ?? product.priceMinor;
-  const image = selectedVariant?.image ?? product.images[0] ?? null;
+  const image = selectedVariant?.image ?? product.images[activeImageIdx] ?? product.images[0] ?? null;
   const sku = selectedVariant?.sku ?? product.sku ?? null;
 
   async function add() {
@@ -3024,7 +3064,7 @@ function ProductDetail({
   }
 
   return (
-    <div className="flex flex-col">
+    <div className="flex flex-col h-full min-h-0 overflow-y-auto">
       <div className="px-3 pt-3 flex items-center justify-between">
         <button onClick={onBack} className="text-xs text-ink-400 hover:text-ink-700">← Back to shop</button>
         {/* Per-product share icon (owner directive 2026-12-22 §4). Builds the
@@ -3055,26 +3095,62 @@ function ProductDetail({
             <span>no image</span>
           )}
         </div>
-        <div>
-          <h2 className="text-lg font-semibold text-ink-900">{product.name}</h2>
-          <div className="mt-0.5 text-sm">
-            <span className="font-semibold">{fmtPriceMinor(unitMinor, product.currency)}</span>
-            {product.condition && <span className="ml-2 text-xs text-ink-400">· {product.condition}</span>}
-            {sku && <span className="ml-2 text-[11px] text-ink-400 font-mono">· {sku}</span>}
+
+        {/* Thumbnail strip — only when more than one product image. Tapping
+            a thumbnail swaps the main image (unless a variant with its own
+            image is currently selected, in which case the variant wins). */}
+        {product.images.length > 1 && (
+          <div className="flex gap-2 overflow-x-auto pb-1" role="list" aria-label="Product images">
+            {product.images.map((src, i) => {
+              const selected = !selectedVariant?.image && i === activeImageIdx;
+              return (
+                <button
+                  key={`${src}-${i}`}
+                  type="button"
+                  onClick={() => setActiveImageIdx(i)}
+                  aria-label={`Show image ${i + 1} of ${product.images.length}`}
+                  className={`relative flex-none w-16 h-16 rounded-lg overflow-hidden border-2 transition ${selected ? 'border-brand-500 shadow-[0_0_0_2px_rgba(255,114,0,0.25)]' : 'border-ink-200 hover:border-brand-500/50'}`}
+                >
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={src} alt="" className="w-full h-full object-cover" />
+                </button>
+              );
+            })}
           </div>
-          <p className="mt-2 text-sm text-ink-700 whitespace-pre-wrap">{product.description}</p>
+        )}
+
+        {/* Title / price / description — tinted-black card so text stays
+            legible when the detail page sits over the shop wallpaper. */}
+        <div className="rounded-xl bg-ink-900/85 backdrop-blur-sm text-white px-3 py-3">
+          <h2 className="text-lg font-semibold text-white">{product.name}</h2>
+          <div className="mt-0.5 text-sm">
+            <span className="font-semibold text-white">{fmtPriceMinor(unitMinor, product.currency)}</span>
+            {product.condition && <span className="ml-2 text-xs text-white/60">· {product.condition}</span>}
+            {sku && <span className="ml-2 text-[11px] text-white/60 font-mono">· {sku}</span>}
+          </div>
+          {product.description && (
+            <p className="mt-2 text-sm text-white/80 whitespace-pre-wrap">{product.description}</p>
+          )}
         </div>
 
-        {product.specifications && product.specifications.length > 0 && (
-          <div className="rounded-xl bg-ink-900/85 backdrop-blur-sm text-white divide-y divide-white/10 text-sm">
-            {product.specifications.map((s, i) => (
+        {/* Specifications chart — always rendered so every product has a
+            consistent spec section. When the product has no spec rows,
+            we show a placeholder line instead of hiding the panel. */}
+        <div className="rounded-xl bg-ink-900/85 backdrop-blur-sm text-white divide-y divide-white/10 text-sm">
+          <div className="px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-white/50">
+            Specifications
+          </div>
+          {product.specifications && product.specifications.length > 0 ? (
+            product.specifications.map((s, i) => (
               <div key={i} className="flex justify-between px-3 py-1.5">
                 <span className="text-white/60">{s.label}</span>
                 <span className="text-white">{s.value}</span>
               </div>
-            ))}
-          </div>
-        )}
+            ))
+          ) : (
+            <div className="px-3 py-2 text-xs text-white/50">No specifications listed.</div>
+          )}
+        </div>
 
         {variants.length > 0 && (
           <div>
@@ -4440,29 +4516,42 @@ function MenuPage({
       // `/chat-container-bg.png` image used by ChatView, so opening
       // the menu swaps its content without changing the container's
       // original background.
-      className="absolute inset-3 z-40 flex flex-col rounded-xl2 overflow-hidden ring-1 ring-ink-200/60 bg-ink-50"
+      className={
+        which === 'menu'
+          ? 'absolute inset-0 z-40 flex flex-col overflow-hidden'
+          : 'absolute inset-3 z-40 flex flex-col rounded-xl2 overflow-hidden ring-1 ring-ink-200/60 bg-ink-50'
+      }
     >
       {/* Chat-container background layer — mirrors ChatView lines
           ~1307-1318 exactly so the menu reads as a panel of the same
-          container, not a foreign white sheet pasted over it. */}
-      <div
-        aria-hidden="true"
-        style={{
-          position: 'absolute',
-          top: 0, right: 0, bottom: 0, left: 0,
-          pointerEvents: 'none',
-          zIndex: 0,
-          backgroundImage: "image-set(url('/chat-container-bg.webp') type('image/webp'), url('/chat-container-bg.png') type('image/png'))",
-          backgroundSize: 'cover',
-          backgroundPosition: 'center',
-          backgroundRepeat: 'no-repeat',
-        }}
-      />
+          container, not a foreign white sheet pasted over it.
+          Menu case: this layer is SKIPPED — the chassis-level wallpaper
+          layer (added near the top-level chassis div) paints the
+          NEX Directory artwork across the full chassis instead, so
+          only one background image is ever drawn for the directory. */}
+      {which !== 'menu' && (
+        <div
+          aria-hidden="true"
+          style={{
+            position: 'absolute',
+            top: 0, right: 0, bottom: 0, left: 0,
+            pointerEvents: 'none',
+            zIndex: 0,
+            backgroundImage: "image-set(url('/chat-container-bg.webp') type('image/webp'), url('/chat-container-bg.png') type('image/png'))",
+            backgroundSize: 'cover',
+            backgroundPosition: 'center',
+            backgroundRepeat: 'no-repeat',
+          }}
+        />
+      )}
       {/* Vault renders with no chrome strip — owner directive
           2026-12-21 "remove this text and back arrow". The vault
           overlay handles its own close affordance (small ✕ top-right)
-          so navigation is preserved without the title bar. */}
-      {which !== 'vault' && (
+          so navigation is preserved without the title bar.
+          Menu (NEX Directory) also skips the strip — the header's
+          globe button toggles the directory open/closed, so no X is
+          needed and tiles start higher in the chassis. */}
+      {which !== 'vault' && which !== 'menu' && (
         <div className="relative z-10 flex items-center gap-2 px-3 py-2">
           <button
             onClick={onClose}
@@ -4480,7 +4569,7 @@ function MenuPage({
             )}
           </button>
           <div className="flex-1 text-center text-sm font-semibold text-ink-900 truncate">
-            {title}
+            {which === 'menu' ? '' : title}
           </div>
           <span className="w-9" aria-hidden="true" />
         </div>
@@ -4875,7 +4964,7 @@ function MenuRow({
  * Level 1 is the compact NexDirectory icon grid. Level 2 is the
  * CategoryContainer for the tapped category. All taps route through
  * the existing MenuPage callbacks (`onOpenMenuPage` for overlay
- * targets, `window.location.assign` for routes, `onOpenTranslator` /
+ * targets, `router.push` for routes, `onOpenTranslator` /
  * `onAddToHomeScreen` / inline share for actions) so no new navigation
  * surface is introduced — this is a visual swap of BurgerMenu's single
  * row list for the directory's two-level flow.
@@ -4901,6 +4990,7 @@ function DirectoryBody({
 }) {
   const [openCategory, setOpenCategory] = useState<DirectoryCategoryId | null>(null);
   const [translatorActive] = useTranslatorActive();
+  const router = useRouter();
 
   // Honest entitlement predicate:
   //  - 'claimed' is a visible visitor state — anything other than
@@ -4919,12 +5009,12 @@ function DirectoryBody({
   }
 
   function openRoute(href: string) {
-    // Full navigation rather than client-side router.push — matches the
-    // BurgerMenu pattern (see "NEX Link Page" row in BurgerMenu below)
-    // and guarantees the destination's own server components run.
-    if (typeof window !== 'undefined') {
-      window.location.assign(href);
-    }
+    // Soft client-side navigation keeps the shared (chassis) PhoneFrame
+    // layout mounted across the transition, so the user never sees the
+    // iPhone frame tear down and remount (owner directive 2026-12-29).
+    // Server components for the target route still run — router.push
+    // triggers them like any App-Router navigation.
+    router.push(href);
   }
 
   function openOverlay(which: Parameters<typeof onOpenMenuPage>[0]) {
@@ -5020,6 +5110,7 @@ function BurgerMenu({
   onPreviewAlert: (title: string, body: string) => void;
 }) {
   const [translatorActive] = useTranslatorActive();
+  const router = useRouter();
   // Computed at click-time so this never participates in SSR/hydration.
   function getShareUrl() {
     return `${window.location.origin}/${owner.slug}`;
@@ -5110,9 +5201,7 @@ function BurgerMenu({
         label="Add a product"
         href="/me/shop/new/category"
         onClick={() => {
-          if (typeof window !== 'undefined') {
-            window.location.assign('/me/shop/new/category');
-          }
+          router.push('/me/shop/new/category');
         }}
         icon={(
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -5137,9 +5226,7 @@ function BurgerMenu({
         label="NEX Link Page"
         href="/me/link-page"
         onClick={() => {
-          if (typeof window !== 'undefined') {
-            window.location.assign('/me/link-page');
-          }
+          router.push('/me/link-page');
         }}
         icon={(
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">

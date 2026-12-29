@@ -12,7 +12,6 @@
  */
 
 import type { ReactNode } from 'react';
-import PhoneFrame from '@/components/PhoneFrame';
 import { SPONSORSHIP_COPY } from '@/lib/live/sponsorship/config';
 
 export function DemoBadge() {
@@ -69,9 +68,10 @@ export function DemoDisabledNotice() {
   );
 }
 
-// Layout policy (owner directive, sealed): on desktop every NX surface
-// renders inside the iPhone chassis via <PhoneFrame/>; on mobile the
-// chassis is dropped and the page uses the full viewport.
+// Layout policy (owner directive 2026-12-29, Option A): the iPhone
+// chassis is owned by the shared (chassis) route-group layout. This
+// shell no longer wraps in <main> or <PhoneFrame> — it contributes
+// only the sponsorship surface-beige scroll pane + header.
 export function SponsorshipPageShell({
   title,
   subtitle,
@@ -84,28 +84,24 @@ export function SponsorshipPageShell({
   readonly rightSlot?: ReactNode;
 }) {
   return (
-    <main className="min-h-dvh bg-surface-beige sm:bg-ink-100/40">
-      <PhoneFrame ariaLabel={`${title} — mobile preview`} transparentInner>
-        <div className="bg-surface-beige px-3 pb-24 pt-4 sm:px-4 sm:pt-6 sm:h-[760px] sm:overflow-y-auto">
-          <div className="w-full space-y-4">
-            <header className="flex items-start justify-between gap-3">
-              <div className="min-w-0">
-                <h1 className="truncate text-lg font-semibold text-ink-900">
-                  {title}
-                </h1>
-                {subtitle ? (
-                  <p className="mt-0.5 text-xs text-ink-400">
-                    {subtitle}
-                  </p>
-                ) : null}
-              </div>
-              {rightSlot ? <div className="shrink-0">{rightSlot}</div> : null}
-            </header>
-            <DemoDisclosureBanner />
-            {children}
+    <div className="bg-surface-beige px-3 pb-24 pt-4 sm:px-4 sm:pt-6 sm:h-[760px] sm:overflow-y-auto">
+      <div className="w-full space-y-4">
+        <header className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <h1 className="truncate text-lg font-semibold text-ink-900">
+              {title}
+            </h1>
+            {subtitle ? (
+              <p className="mt-0.5 text-xs text-ink-400">
+                {subtitle}
+              </p>
+            ) : null}
           </div>
-        </div>
-      </PhoneFrame>
-    </main>
+          {rightSlot ? <div className="shrink-0">{rightSlot}</div> : null}
+        </header>
+        <DemoDisclosureBanner />
+        {children}
+      </div>
+    </div>
   );
 }
