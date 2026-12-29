@@ -27,6 +27,10 @@ import {
 import { findDepartment } from '@/lib/products/catalogue/departments';
 import type { DepartmentId } from '@/lib/products/catalogue/departments';
 import { ProductEditor } from '@/components/products/ProductEditor';
+import {
+  extractProductDefaults,
+  migrateLegacyShopProfile,
+} from '@/lib/shop/shop-profile-schema';
 
 export const dynamic = 'force-dynamic';
 
@@ -78,7 +82,9 @@ export default async function CreateProductPage({ params }: { params: Params }) 
       <ProductEditor
         departmentId={deptId}
         categoryId={catId}
-        categorySpec={categorySpec}
+        shopProfile={extractProductDefaults(
+          me.shopProfile ? migrateLegacyShopProfile(me.shopProfile) : null,
+        )}
       />
     </PageShell>
   );

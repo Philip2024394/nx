@@ -6,6 +6,7 @@
  * routes here. Visitors / guests are turned away server-side; only a
  * claimed user can run a shop.
  */
+import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { getOrCreateVisitor } from '@/lib/session/session';
 import { ensureFreeSubscription, listProductsByShop } from '@/lib/data/store';
@@ -48,6 +49,23 @@ export default async function ShopPage() {
     <PageShell title={shopName} subtitle={subtitle}>
       <BackToSettings />
       <ShopToggles user={me} />
+      <div style={{ margin: '8px 0 12px' }}>
+        <Link
+          href="/me/shop/settings"
+          style={{
+            display: 'inline-block',
+            padding: '7px 12px',
+            borderRadius: 8,
+            background: '#1e293b',
+            border: '1px solid #334155',
+            color: '#cbd5f5',
+            fontSize: 13,
+            textDecoration: 'none',
+          }}
+        >
+          Shop basics →
+        </Link>
+      </div>
       <ShopWorkspace
         initialProducts={products}
         allowance={plan.productAllowance}

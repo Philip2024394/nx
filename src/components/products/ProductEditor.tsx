@@ -27,7 +27,8 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import type { CategorySpec } from "@/lib/products/catalogue/specs/types";
+import { resolveCategorySpec } from "@/lib/products/catalogue/specs";
+import type { DepartmentId } from "@/lib/products/catalogue/departments";
 import {
   ProductImagesEditor,
   EMPTY_PRODUCT_IMAGES,
@@ -66,14 +67,76 @@ import {
   EMPTY_VARIANT,
   type VariantDraft,
 } from "./VariantsBuilder";
+import {
+  SizeChartEditor,
+  EMPTY_SIZE_CHART,
+} from "./SizeChartEditor";
+import { ProductFAQEditor } from "./ProductFAQEditor";
+import type {
+  ProductAudience,
+  ProductFAQ,
+  ProductSizeChart,
+} from "@/lib/types";
 import { NEX_FONT_SANS } from "@/lib/products/design-tokens";
 
 export interface ProductEditorProps {
   readonly departmentId: string;
   readonly categoryId: string;
-  readonly categorySpec: CategorySpec;
   readonly businessId?: string | null;
   readonly sellerLocationLabel?: string;
+  /**
+   * API endpoint for the POST. Defaults to the seller flow `/api/products`.
+   * HQ passes `/api/hq/shops/<userId>/products` to create on behalf of a
+   * managed account.
+   */
+  readonly submitUrl?: string;
+  /**
+   * Path to navigate to after a successful save. Defaults to `/me/shop`
+   * for the seller flow.
+   */
+  readonly redirectOnSuccess?: string;
+  /**
+   * Initial comma-separated tag/keyword list to seed the tags field.
+   * Used by the HQ picker to pass through its optional 5-keyword
+   * search input (seller flow leaves this undefined).
+   */
+  readonly initialTags?: string;
+  /**
+   * Shop-level basics subset (owner-sealed 2026-12-29, widened
+   * 2026-12-29). When present, the editor seeds defaults for a
+   * GENUINELY NEW product draft only.
+   *
+   * SIX-POINT INHERITANCE CONTRACT (locked by owner 2026-12-29):
+   *   1. Only ever read on component mount, inside the initial
+   *      useState() factory. NEVER in useEffect, event handlers, or
+   *      any later re-render. This guarantees an owner edit to the
+   *      shop profile can never silently rewrite an in-progress draft.
+   *   2. Only applied to GENUINELY NEW drafts — if the host is editing
+   *      an existing product (loaded by id), it must not pass this
+   *      prop. Existing products NEVER load shop defaults.
+   *   3. baseCurrency → Currency field. Fallback: "GBP".
+   *   4. offersLocalDelivery / localFlat* / offersPickup remain on
+   *      the prop so later product surfaces can opt-in to seed
+   *      delivery rows without a signature change. Today's
+   *      DeliveryEditor uses km/iso/days rather than city/days and
+   *      is intentionally NOT auto-seeded — the seller fills it per
+   *      product.
+   *   5. The prop is `readonly` end-to-end: nothing here mutates the
+   *      shop profile, and the ShopProfile is never written back by
+   *      product save.
+   *   6. Omitting the prop is fully supported — the editor falls back
+   *      to its historical defaults (GBP, empty delivery, no pickup).
+   *
+   * Pass `null` or omit for existing-product edit surfaces.
+   */
+  readonly shopProfile?: {
+    readonly baseCurrency?: Currency;
+    readonly offersLocalDelivery?: boolean;
+    readonly offersPickup?: boolean;
+    readonly localFlatPriceMajor?: string | null;
+    readonly localFlatDeliveryDaysMin?: number | null;
+    readonly localFlatDeliveryDaysMax?: number | null;
+  } | null;
 }
 
 type Currency = "GBP" | "USD" | "IDR" | "EUR";
@@ -93,17 +156,40 @@ function compactImages(value: ProductImagesValue): string[] {
 export function ProductEditor(props: ProductEditorProps): React.JSX.Element {
   const router = useRouter();
 
+  // Re-resolve the CategorySpec on the client side. The server page has
+  // already 404'd on unknown (dept, cat) pairs before we get here, so a
+  // null result would indicate a static-import drift, not user input.
+  // The spec registry is pure TypeScript and bundled on both sides, so
+  // this import is cheap and avoids serialising a Zod schema across the
+  // server→client boundary (Next.js 15 rejects non-plain objects).
+  const categorySpec = React.useMemo(
+    () => resolveCategorySpec(props.departmentId as DepartmentId, props.categoryId),
+    [props.departmentId, props.categoryId],
+  );
+
   // ─── Form state ─────────────────────────────────────────────────────
   const [name, setName] = React.useState("");
   const [description, setDescription] = React.useState("");
   const [priceMajor, setPriceMajor] = React.useState("");
-  const [currency, setCurrency] = React.useState<Currency>("GBP");
+  const [currency, setCurrency] = React.useState<Currency>(
+    props.shopProfile?.baseCurrency ?? "GBP",
+  );
   const [stockStatus, setStockStatus] = React.useState<
     "in_stock" | "low_stock" | "made_to_order" | "sold_out"
   >("in_stock");
   const [dispatchTime, setDispatchTime] = React.useState("");
   const [sampleRequestTime, setSampleRequestTime] = React.useState("");
-  const [tagsText, setTagsText] = React.useState("");
+  const [tagsText, setTagsText] = React.useState(props.initialTags ?? "");
+
+  // Universal product basics (owner-sealed 2026-12-29). Live at the
+  // Product root rather than in the per-category spec so every seller
+  // sees them regardless of department.
+  const [productRef, setProductRef] = React.useState(""); // persisted as `sku`
+  const [condition, setCondition] = React.useState<"" | "new" | "used" | "refurbished">("");
+  const [audience, setAudience] = React.useState<"" | ProductAudience>("");
+  const [packageSize, setPackageSize] = React.useState("");
+  const [packageWeightKg, setPackageWeightKg] = React.useState("");
+  const [faqs, setFaqs] = React.useState<readonly ProductFAQ[]>([]);
 
   const [images, setImages] = React.useState<ProductImagesValue>(EMPTY_PRODUCT_IMAGES);
   const [spec, setSpec] = React.useState<Record<string, unknown>>({});
@@ -114,6 +200,7 @@ export function ProductEditor(props: ProductEditorProps): React.JSX.Element {
   const [returns, setReturns] = React.useState<ReturnsDraft>(EMPTY_RETURNS);
   const [colors, setColors] = React.useState<ColorsEditorValue>(EMPTY_COLORS);
   const [variants, setVariants] = React.useState<readonly VariantDraft[]>([EMPTY_VARIANT]);
+  const [sizeChart, setSizeChart] = React.useState<ProductSizeChart>(EMPTY_SIZE_CHART);
 
   const [submitting, setSubmitting] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
@@ -186,9 +273,35 @@ export function ProductEditor(props: ProductEditorProps): React.JSX.Element {
         sampleRequestTime: sampleRequestTime.trim() || undefined,
         tags: tags.length > 0 ? tags : undefined,
         variants: variantPayload.length > 0 ? variantPayload : undefined,
+        sizeChart:
+          sizeChart.columns.length > 0 && sizeChart.rows.length > 0
+            ? sizeChart
+            : undefined,
+        // Universal product basics
+        sku: productRef.trim() || undefined,
+        condition: condition || undefined,
+        audience: audience || undefined,
+        packageSize: packageSize.trim() || undefined,
+        packageWeightKg: (() => {
+          const n = Number(packageWeightKg);
+          return packageWeightKg.trim() && Number.isFinite(n) && n > 0
+            ? n
+            : undefined;
+        })(),
+        // FAQs: strip blank rows at submit time; keep the row in local
+        // state so the seller doesn't lose a half-written entry.
+        faqs: (() => {
+          const cleaned = faqs
+            .map((f) => ({
+              question: f.question.trim(),
+              answer: f.answer.trim(),
+            }))
+            .filter((f) => f.question.length > 0 || f.answer.length > 0);
+          return cleaned.length > 0 ? cleaned : undefined;
+        })(),
       };
 
-      const res = await fetch("/api/products", {
+      const res = await fetch(props.submitUrl ?? "/api/products", {
         method: "POST",
         headers: { "content-type": "application/json" },
         credentials: "same-origin",
@@ -208,8 +321,8 @@ export function ProductEditor(props: ProductEditorProps): React.JSX.Element {
         return;
       }
 
-      // Successful create → return to the seller's shop dashboard.
-      router.push("/me/shop");
+      // Successful create → return to the caller's post-success path.
+      router.push(props.redirectOnSuccess ?? "/me/shop");
       router.refresh();
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : "unknown_error";
@@ -223,6 +336,79 @@ export function ProductEditor(props: ProductEditorProps): React.JSX.Element {
 
   return (
     <div className="flex flex-col gap-6" style={textStyle}>
+      {/* Product basics — universal fields that apply to every category */}
+      <section className="rounded-xl border border-ink-100 p-4 flex flex-col gap-3">
+        <h2 className="font-semibold text-sm text-ink-700">Product basics</h2>
+        <div className="grid grid-cols-2 gap-2">
+          <label className="flex flex-col gap-1 text-xs text-ink-700">
+            Product reference (SKU)
+            <input
+              type="text"
+              value={productRef}
+              onChange={(e) => setProductRef(e.target.value)}
+              maxLength={80}
+              className="rounded-md border border-ink-100 px-3 py-2 text-sm text-ink-700"
+              placeholder="e.g. TB-SCAF-001"
+            />
+          </label>
+          <label className="flex flex-col gap-1 text-xs text-ink-700">
+            Condition
+            <select
+              value={condition}
+              onChange={(e) =>
+                setCondition(e.target.value as typeof condition)
+              }
+              className="rounded-md border border-ink-100 px-3 py-2 text-sm text-ink-700"
+            >
+              <option value="">— Select —</option>
+              <option value="new">New</option>
+              <option value="used">Used</option>
+              <option value="refurbished">Refurbished</option>
+            </select>
+          </label>
+        </div>
+        <label className="flex flex-col gap-1 text-xs text-ink-700">
+          Audience
+          <select
+            value={audience}
+            onChange={(e) => setAudience(e.target.value as typeof audience)}
+            className="rounded-md border border-ink-100 px-3 py-2 text-sm text-ink-700"
+          >
+            <option value="">— Not specified —</option>
+            <option value="mens">Men&apos;s</option>
+            <option value="womens">Women&apos;s</option>
+            <option value="children">Children</option>
+            <option value="unisex">Unisex</option>
+          </select>
+        </label>
+        <div className="grid grid-cols-2 gap-2">
+          <label className="flex flex-col gap-1 text-xs text-ink-700">
+            Package size
+            <input
+              type="text"
+              value={packageSize}
+              onChange={(e) => setPackageSize(e.target.value)}
+              maxLength={80}
+              className="rounded-md border border-ink-100 px-3 py-2 text-sm text-ink-700"
+              placeholder="e.g. 40 × 30 × 10 cm"
+            />
+          </label>
+          <label className="flex flex-col gap-1 text-xs text-ink-700">
+            Package weight (kg)
+            <input
+              type="number"
+              inputMode="decimal"
+              value={packageWeightKg}
+              onChange={(e) => setPackageWeightKg(e.target.value)}
+              min={0}
+              step="0.01"
+              className="rounded-md border border-ink-100 px-3 py-2 text-sm text-ink-700"
+              placeholder="0.00"
+            />
+          </label>
+        </div>
+      </section>
+
       {/* Basic info */}
       <section className="rounded-xl border border-ink-100 p-4 flex flex-col gap-3">
         <h2 className="font-semibold text-sm text-ink-700">About the product</h2>
@@ -340,13 +526,13 @@ export function ProductEditor(props: ProductEditorProps): React.JSX.Element {
       </section>
 
       {/* Category-specific spec fields */}
-      {props.categorySpec.fields.length > 0 ? (
+      {categorySpec && categorySpec.fields.length > 0 ? (
         <section className="rounded-xl border border-ink-100 p-4">
           <h2 className="font-semibold text-sm text-ink-700 mb-2">
-            {props.categorySpec.label} details
+            {categorySpec.label} details
           </h2>
           <SpecFormBuilder
-            fields={props.categorySpec.fields}
+            fields={categorySpec.fields}
             value={spec}
             onChange={setSpec}
           />
@@ -400,6 +586,22 @@ export function ProductEditor(props: ProductEditorProps): React.JSX.Element {
       <section className="rounded-xl border border-ink-100 p-4">
         <h2 className="font-semibold text-sm text-ink-700 mb-2">Variants</h2>
         <VariantsBuilder value={variants} onChange={setVariants} />
+      </section>
+
+      {/* Size chart (optional — rendered for every category; omitted on
+          product page when columns or rows are empty) */}
+      <section className="rounded-xl border border-ink-100 p-4">
+        <h2 className="font-semibold text-sm text-ink-700 mb-2">Size chart</h2>
+        <SizeChartEditor value={sizeChart} onChange={setSizeChart} />
+      </section>
+
+      {/* FAQs */}
+      <section className="rounded-xl border border-ink-100 p-4">
+        <h2 className="font-semibold text-sm text-ink-700 mb-2">FAQ</h2>
+        <ProductFAQEditor
+          value={faqs}
+          onChange={(next) => setFaqs(next)}
+        />
       </section>
 
       {/* Error + actions */}

@@ -218,6 +218,12 @@ export interface NexUser {
   hqLastActorNexId?: string;
   hqSuspendedAt?: string;
   hqSuspensionReason?: string;
+  /**
+   * Shop-level basics (owner-sealed 2026-12-29). When null/absent the
+   * ProductEditor falls back to empty defaults and asks on every listing.
+   * See ShopProfile for shape semantics.
+   */
+  shopProfile?: ShopProfile | null;
 }
 
 /**
@@ -330,6 +336,118 @@ export interface ShopPlan {
   currency: Currency | null;
   productAllowance: number;     // 5 for free; higher for paid
   billingPeriod: 'none' | 'monthly';
+}
+
+/**
+ * Shop-level basics (owner-sealed 2026-12-29, revised 2026-12-29).
+ *
+ * One record per shop that governs every NEW product listing uploaded
+ * under it. Captured once by the owner (or by HQ on their behalf).
+ *
+ * Design rules (locked by owner on 2026-12-29):
+ *   1. Pickup, local delivery and international shipping are INDEPENDENT.
+ *      A shop may offer any subset; none of them exclude any other.
+ *   2. Disabling a delivery method MUST NOT delete its saved settings.
+ *      The editor hides inactive sections; explicit removal only happens
+ *      when the owner clicks "×" on a row or empties a field. This is
+ *      why the normaliser does not cross-prune enabled/disabled sections.
+ *   3. Currency defaults from the home country (via a suggestion helper)
+ *      but, once the owner deliberately picks a currency, subsequent
+ *      country changes do not overwrite it. The `baseCurrencyIsExplicit`
+ *      flag is the durable record of that choice.
+ *   4. Existing products never load shop defaults. ProductEditor only
+ *      seeds from this record for GENUINELY NEW drafts, and only inside
+ *      its initial useState — see ProductEditor.tsx for the full contract.
+ *
+ * Prices are stored as MAJOR units (strings so the UI doesn't fight
+ * floating point on entry). Delivery estimates are integer day counts
+ * (min + max). For back-compat with records that carried free-text day
+ * strings, each *DeliveryDaysRaw sibling optionally preserves the raw
+ * legacy value until the owner re-enters valid min/max numbers.
+ */
+export type ShopLocalScope = 'all_country' | 'cities';
+
+export interface ShopCityZone {
+  /** Human-visible city name. Cap: 80 chars. */
+  city: string;
+  /** Price in the shop's baseCurrency, MAJOR units (e.g. "4.50"). Null
+   *  while the row is being filled in and the owner hasn't typed a
+   *  price yet. The schema rejects null priceMajor only when a city
+   *  row is submitted — editor rows can carry null during editing. */
+  priceMajor: string | null;
+  /** Minimum estimated delivery (days). Null = not set. */
+  deliveryDaysMin: number | null;
+  /** Maximum estimated delivery (days). Null = not set. */
+  deliveryDaysMax: number | null;
+  /**
+   * Legacy preservation: when migrating a record that carried a
+   * freeform day string we could not parse, the raw text is preserved
+   * here so nothing is silently erased. Dropped on save once the owner
+   * has supplied valid min/max numbers.
+   */
+  deliveryDaysRaw?: string;
+}
+
+export interface ShopExportZone {
+  /** ISO 3166-1 alpha-2 country code. */
+  iso: string;
+  /** Price in the shop's baseCurrency, MAJOR units. Null while
+   *  the owner is filling in the row — see ShopCityZone.priceMajor. */
+  priceMajor: string | null;
+  /** Minimum estimated delivery (days). Null = not set. */
+  deliveryDaysMin: number | null;
+  /** Maximum estimated delivery (days). Null = not set. */
+  deliveryDaysMax: number | null;
+  /** See ShopCityZone.deliveryDaysRaw — same legacy preservation rule. */
+  deliveryDaysRaw?: string;
+}
+
+export interface ShopProfile {
+  /** The shop's base currency — ProductEditor prefills from this. */
+  baseCurrency: Currency;
+  /**
+   * True once the owner has deliberately selected a currency from the
+   * dropdown (or the record has been loaded as an existing persisted
+   * profile). While false, a home-country change re-suggests the
+   * currency. Once true, country changes never overwrite the currency.
+   */
+  baseCurrencyIsExplicit: boolean;
+  /** ISO 3166-1 alpha-2. Null until the owner selects one. */
+  homeCountry: string | null;
+  /** Independent delivery-method flags. See rule 1 above. */
+  offersLocalDelivery: boolean;
+  offersInternationalShipping: boolean;
+  offersPickup: boolean;
+  /**
+   * Only meaningful when offersLocalDelivery is true. 'all_country' uses
+   * the flat price/day fields below; 'cities' uses cityZones. Both are
+   * preserved across disable/enable toggles.
+   */
+  localScope: ShopLocalScope | null;
+  localFlatPriceMajor: string | null;
+  localFlatDeliveryDaysMin: number | null;
+  localFlatDeliveryDaysMax: number | null;
+  /** See ShopCityZone.deliveryDaysRaw — same legacy preservation rule. */
+  localFlatDeliveryDaysRaw?: string;
+  /** Per-city zone list — ordered; preserved across enable toggles. */
+  cityZones: ShopCityZone[];
+  /** Per-country export rows — preserved across enable toggles. */
+  exportCountries: ShopExportZone[];
+  /** True → pickup is free; false → pickupFeeMajor applies. */
+  pickupIsFree: boolean;
+  /** Pickup fee in baseCurrency MAJOR units when !pickupIsFree. */
+  pickupFeeMajor: string | null;
+  /** Freeform pickup instructions (hours, address hint). Cap: 500. */
+  pickupNotes: string | null;
+  /** ISO timestamp of the last save — used by the UI to show freshness. */
+  updatedAt: string;
+  /**
+   * Any top-level keys present on an incoming legacy record that are
+   * not recognised by the current schema are preserved here during
+   * migration (correction 3, 2026-12-29). Never surfaced in the UI; the
+   * seller save path leaves this bucket intact.
+   */
+  _legacy?: Record<string, unknown>;
 }
 
 export interface ShopSubscription {
@@ -449,8 +567,59 @@ export interface Product {
    * in the promotional carousel — see `isPromoActive`.
    */
   discountEndsAt?: string | null;
+  /**
+   * Optional size chart (owner-sealed 2026-12-29). Structured as a
+   * table of size rows × measurement columns so it renders cleanly on
+   * clothing, footwear, hats, lingerie, and other sized categories
+   * without baking category-specific layout into the editor. Absence
+   * means no chart — the product page simply omits the section.
+   */
+  sizeChart?: ProductSizeChart | null;
+  /**
+   * Target audience (owner-sealed 2026-12-29). Universal across every
+   * category — a shop may list a mens watch next to a children's toy
+   * next to a unisex tool belt, so this lives at the product level
+   * rather than in a category-specific spec.
+   */
+  audience?: ProductAudience | null;
+  /**
+   * Packaged dimensions as free-text (e.g. "40 × 30 × 10 cm").
+   * Carriers need the packed size, not just the product size.
+   */
+  packageSize?: string | null;
+  /** Packaged weight in kilograms. Carriers use this for rate class. */
+  packageWeightKg?: number | null;
+  /**
+   * Buyer-facing FAQ list. Each entry is a {question, answer} pair.
+   * Rendered on the product page below the spec table. Sellers may
+   * leave this absent; the section is omitted in that case.
+   */
+  faqs?: ProductFAQ[] | null;
   createdAt: string;
   updatedAt: string;
+}
+
+/** Target audience for a product. */
+export type ProductAudience = 'mens' | 'womens' | 'children' | 'unisex';
+
+/** A single product FAQ entry. */
+export interface ProductFAQ {
+  question: string;
+  answer: string;
+}
+
+/**
+ * Structured size chart. `columns` are the measurement names shown as
+ * table headers (e.g. "Chest", "Waist", "Length"). Each `rows` entry
+ * is a labelled row (e.g. "S", "M", "L") whose `values` align
+ * positionally with `columns`. `unit` is a display hint only — the
+ * seller may mix units in-value (e.g. "90 cm / 35 in") and leave
+ * `unit` empty.
+ */
+export interface ProductSizeChart {
+  unit?: 'cm' | 'in' | '';
+  columns: string[];
+  rows: Array<{ label: string; values: string[] }>;
 }
 
 export interface ProductSpec {
@@ -642,6 +811,22 @@ export interface Message {
    */
   deletedForEveryoneAt?: string | null;
   deletedBy?: string | null;
+  /**
+   * HQ support-identity marker (owner-sealed 2026-12-29).
+   *
+   * Set to `true` on messages produced by the `hq_send_as_managed`
+   * RPC (HQ writing on behalf of a managed account). The chat UI
+   * renders a visible "NEX Support" badge beside the sender name
+   * on both the HQ side and the recipient side. Never silently
+   * impersonates — the message still carries the managed account's
+   * sender identity so the recipient's thread history is preserved,
+   * but the badge discloses that an HQ operator pressed Send.
+   *
+   * Absent/false on every normal user message. On the Supabase side
+   * this maps to a dedicated `sent_by_hq` column (migration
+   * authored but not applied — flagged for owner approval).
+   */
+  sentByHq?: boolean;
 }
 
 /**

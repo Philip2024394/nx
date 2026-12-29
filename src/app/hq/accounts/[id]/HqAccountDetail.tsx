@@ -3,9 +3,15 @@
  * HQ-managed account detail — tabbed workspace (Profile / Shop / Feed /
  * Conversations / Status). Each tab speaks to the HQ API routes.
  */
+import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import type { HqAccountBundle } from '@/lib/hq/accounts/store';
-import type { Message } from '@/lib/types';
+import type { Message, ShopProfile } from '@/lib/types';
+import { ShopBasicsEditor } from '@/components/shop/ShopBasicsEditor';
+import {
+  EMPTY_SHOP_PROFILE,
+  migrateLegacyShopProfile,
+} from '@/lib/shop/shop-profile-schema';
 
 type Tab = 'profile' | 'shop' | 'feed' | 'conversations' | 'status';
 
@@ -171,26 +177,43 @@ function ShopTab({
   bundle: HqAccountBundle;
   onChange: () => Promise<void>;
 }) {
-  const [name, setName] = useState('');
-  const [description, setDescription] = useState('');
-  const [priceMinor, setPriceMinor] = useState<number>(1000);
-  const [currency, setCurrency] = useState<'GBP' | 'USD' | 'IDR' | 'EUR'>('GBP');
-  const [status, setStatus] = useState<string | null>(null);
+  // Shop-level basics (currency + delivery). Owner-sealed 2026-12-29.
+  // Governs every subsequent product upload.
+  //
+  // Correction 1 (2026-12-29): existence comes from the authoritative
+  // `bundle.user.shopProfile != null` check, NEVER from inspecting
+  // field values. Correction 4: we migrate for display only — the next
+  // HQ save is the only path that persists.
+  const existingProfile = bundle.user.shopProfile ?? null;
+  const isExistingProfile = existingProfile !== null;
+  const initialProfile: ShopProfile = isExistingProfile
+    ? migrateLegacyShopProfile(existingProfile)
+    : { ...EMPTY_SHOP_PROFILE };
+  const [basicsSaving, setBasicsSaving] = useState(false);
+  const [basicsStatus, setBasicsStatus] = useState<string | null>(null);
 
-  const add = async () => {
-    setStatus('creating…');
-    const res = await fetch(`/api/hq/shops/${bundle.user.id}/products`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ name, description, priceMinor, currency }),
-    });
-    if (res.ok) {
-      setName('');
-      setDescription('');
-      setStatus('added');
-      await onChange();
-    } else {
-      setStatus(`error: ${res.status}`);
+  const saveBasics = async (next: ShopProfile) => {
+    setBasicsSaving(true);
+    setBasicsStatus('saving…');
+    try {
+      const res = await fetch(
+        `/api/hq/shops/${bundle.user.id}/settings`,
+        {
+          method: 'PATCH',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(next),
+        },
+      );
+      if (res.ok) {
+        setBasicsStatus('saved');
+        await onChange();
+      } else {
+        setBasicsStatus(`error: ${res.status}`);
+      }
+    } catch {
+      setBasicsStatus('error: network');
+    } finally {
+      setBasicsSaving(false);
     }
   };
 
@@ -212,7 +235,35 @@ function ShopTab({
 
   return (
     <div>
-      <h3 style={{ fontSize: 16, marginBottom: 8 }}>Products</h3>
+      <ShopBasicsEditor
+        value={initialProfile}
+        isExistingProfile={isExistingProfile}
+        onSubmit={saveBasics}
+        saving={basicsSaving}
+        status={basicsStatus}
+      />
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+        <h3 style={{ fontSize: 16, margin: 0 }}>Products</h3>
+        <Link
+          href={`/hq/accounts/${bundle.user.id}/shop/new`}
+          style={{
+            background: '#f97316',
+            color: '#ffffff',
+            padding: '7px 14px',
+            borderRadius: 8,
+            fontSize: 13,
+            fontWeight: 600,
+            textDecoration: 'none',
+            boxShadow: '0 1px 3px rgba(249,115,22,0.3)',
+          }}
+        >
+          + Add product (full editor) →
+        </Link>
+      </div>
+      <p style={{ fontSize: 12, color: '#64748b', marginTop: 0, marginBottom: 12 }}>
+        The full editor covers category/subcategory, images, variants, size chart,
+        delivery, returns and promo fields — the same surface the seller uses.
+      </p>
       <ul style={{ listStyle: 'none', padding: 0 }}>
         {bundle.products.map((p) => (
           <li key={p.id} style={rowStyle}>
@@ -236,22 +287,6 @@ function ShopTab({
           </li>
         ))}
       </ul>
-      <h3 style={{ fontSize: 16, margin: '16px 0 8px' }}>Add product</h3>
-      <div style={formGrid}>
-        <input placeholder="Name" value={name} onChange={(e) => setName(e.target.value)} style={inputStyle} />
-        <textarea placeholder="Description" value={description} onChange={(e) => setDescription(e.target.value)} rows={3} style={{ ...inputStyle, resize: 'vertical' }} />
-        <input type="number" placeholder="Price minor" value={priceMinor} onChange={(e) => setPriceMinor(Number(e.target.value))} style={inputStyle} />
-        <select value={currency} onChange={(e) => setCurrency(e.target.value as 'GBP' | 'USD' | 'IDR' | 'EUR')} style={inputStyle}>
-          <option>GBP</option>
-          <option>USD</option>
-          <option>IDR</option>
-          <option>EUR</option>
-        </select>
-        <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
-          <button onClick={add} style={primaryBtn}>Add</button>
-          {status && <span style={{ color: '#9ca3af', alignSelf: 'center' }}>{status}</span>}
-        </div>
-      </div>
     </div>
   );
 }
