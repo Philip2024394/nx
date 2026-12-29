@@ -1,0 +1,5 @@
+# Shop Basics preserved untracked inventory
+# format: relative_path<TAB>size_bytes<TAB>sha256
+untracked/src/app/api/shop/settings/route.ts	2723	775cf29ff003078e7e3d1b1d2d938017305e9b60fce24f92056931728b81c086
+untracked/src/app/me/shop/settings/page.tsx	2112	c7cf846ef288cf692e1f79fc56fab2d8c1fe35594379a73f43d7593ff143b5cf
+untracked/src/app/me/shop/settings/ShopSettingsForm.tsx	2104	b7aad0ba869f45e86661f19c5232af1486001c35c606a05c054c194e4be6619c

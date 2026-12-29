@@ -1,0 +1,146 @@
+ M .env.example
+ M .gitignore
+ M e2e/chat-actions.spec.ts
+ M e2e/messaging-flow.spec.ts
+ M migrations/0009_account_preferences.sql
+ M next.config.mjs
+ M package.json
+ M playwright.config.ts
+ M pnpm-lock.yaml
+ M scripts/supabase-backup.sh
+ M src/app/api/billing/stripe/webhook/route.ts
+ M src/app/api/hq/shops/[shopUserId]/products/[productId]/route.ts
+ M src/app/api/hq/shops/[shopUserId]/products/route.ts
+ M src/app/api/live/posts/[id]/like/route.ts
+ M src/app/api/messages/route.ts
+ M src/app/api/products/route.ts
+ M src/app/api/upload/live-media/route.ts
+ M src/app/billing/page.tsx
+ M src/app/checkout/[pkg]/page.tsx
+ M src/app/checkout/cancel/page.tsx
+ M src/app/checkout/door-knocker/_form.tsx
+ M src/app/checkout/door-knocker/page.tsx
+ M src/app/checkout/page.tsx
+ M src/app/checkout/success/page.tsx
+ M src/app/claim/page.tsx
+ M src/app/creator/page.tsx
+ M src/app/door-knocker/review/page.tsx
+ M src/app/hire/[serviceId]/page.tsx
+ M src/app/hq/accounts/[id]/HqAccountDetail.tsx
+ M src/app/hq/layout.tsx
+ M src/app/hq/page.tsx
+ M src/app/legal/cancellation/page.tsx
+ M src/app/legal/payment-billing/page.tsx
+ M src/app/legal/refund/page.tsx
+ M src/app/legal/subscription-terms/page.tsx
+ M src/app/live/[postId]/client.tsx
+ M src/app/live/notifications/page.tsx
+ M src/app/live/publish/page.tsx
+ M src/app/me/account/AccountDetailsClient.tsx
+ M src/app/me/page.tsx
+ M src/app/me/security/SecurityClient.tsx
+ M src/app/me/shop/ShopToggles.tsx
+ M src/app/me/shop/new/[dept]/[cat]/page.tsx
+ M src/app/me/shop/stats/page.tsx
+ M src/app/me/status/StatusSettingsClient.tsx
+ M src/app/my-hires/[id]/EnquiryActions.tsx
+ M src/app/my-hires/[id]/page.tsx
+ M src/app/my-hires/page.tsx
+ M src/app/offers/page.tsx
+ M src/app/page.tsx
+ M src/app/privacy/page.tsx
+ M src/app/promo/page.tsx
+ M src/app/settings/chat/page.tsx
+ M src/app/shop/stats/page.tsx
+ M src/app/support/SupportForm.tsx
+ M src/app/support/page.tsx
+ M src/app/terms/page.tsx
+ M src/app/work-orders/[id]/page.tsx
+ M src/components/AccountClient.tsx
+ M src/components/InboxClient.tsx
+ M src/components/PackagesBody.tsx
+ M src/components/PageShell.tsx
+ M src/components/PersonalDestination.tsx
+ M src/components/billing/ConfirmCheckoutButton.tsx
+ M src/components/billing/PackageCard.tsx
+ M src/components/chat/ChatBubble.tsx
+ M src/components/demo/DemoFeedPost.tsx
+ M src/components/landing/HowNexWorks.tsx
+ M src/components/landing/MobileSplash.tsx
+ M src/components/link-page/LinkPageEditor.tsx
+ M src/components/link-page/LinkPageView.tsx
+ M src/components/live/FeedViewer.tsx
+ M src/components/live/PostCard.tsx
+ M src/components/live/sponsorship/DemoShell.tsx
+ M src/components/navigation/CategoryContainer.tsx
+ M src/components/navigation/NexDirectory.tsx
+ M src/components/products/ProductEditor.tsx
+ M src/lib/billing/restore-policy.ts
+ M src/lib/chat/transactional.ts
+ M src/lib/data/store.ts
+ M src/lib/hire/create-enquiry.ts
+ M src/lib/hire/rpc.test.ts
+ M src/lib/hire/rpc.ts
+ M src/lib/hq/accounts/seed.ts
+ M src/lib/hq/accounts/store.ts
+ M src/lib/hq/audit/events.ts
+ M src/lib/hq/server/require-admin.ts
+ M src/lib/products/catalogue/departments.ts
+ M src/lib/products/catalogue/specs/tools-diy-construction.ts
+ M src/lib/types.ts
+ M tsconfig.json
+ M tsconfig.tsbuildinfo
+ M wrangler.toml
+?? .github/
+?? .preservation/
+?? docs/chat-finish-pass-2026-12-28.md
+?? docs/launch1/
+?? docs/nx-launch-readiness-register.md
+?? docs/operations/
+?? docs/owner-review/
+?? e2e/chat-reliability.spec.ts
+?? migrations/0045_grant_fix.sql
+?? migrations/0046_user_tier.sql
+?? migrations/0047_live_feed_policies.sql
+?? migrations/0048_nex_registrations_and_support_identity.sql
+?? migrations/0048_rollback.sql
+?? migrations/0049_session_version.sql
+?? migrations/0049_session_version_rollback.sql
+?? open-next.config.ts
+?? scripts/hq-count-registrations.mjs
+?? scripts/hq-inspect-full.mjs
+?? scripts/hq-inspect-state.ts
+?? scripts/hq-test-audit-insert.mjs
+?? scripts/hq-test-each-table.mjs
+?? src/app/api/account/data-delete/
+?? src/app/api/account/data-export/
+?? src/app/api/account/reset/
+?? src/app/api/chat/
+?? src/app/api/health/
+?? src/app/api/hq/shops/[shopUserId]/settings/
+?? src/app/api/me/
+?? src/app/api/ready/
+?? src/app/hq/accounts/[id]/shop/
+?? src/app/hq/registrations/
+?? src/app/install/
+?? src/app/invite/
+?? src/app/not-found.tsx
+?? src/components/install/
+?? src/components/invite/
+?? src/components/products/ProductFAQEditor.tsx
+?? src/components/products/SizeChartEditor.tsx
+?? src/components/shop/
+?? src/components/ui/
+?? src/lib/chat/relay-client.test.ts
+?? src/lib/chat/relay-client.ts
+?? src/lib/chat/relay-crypto.test.ts
+?? src/lib/chat/relay-crypto.ts
+?? src/lib/chat/relay/
+?? src/lib/data/store-reset.test.ts
+?? src/lib/hq/audit/registration-events.ts
+?? src/lib/hq/server/registrations.ts
+?? src/lib/server/user-tier-sync.ts
+?? src/lib/shop/
+?? src/lib/tier/
+?? supabase/
+?? workers/
