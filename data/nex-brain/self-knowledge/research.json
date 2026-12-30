@@ -1,0 +1,328 @@
+{
+  "record_type": "research",
+  "record_version": 2,
+  "compiled_by": "claude (engineering partner); not independently verified",
+  "compiled_at": "2026-12-30",
+  "owning_experiment": "E0017",
+  "integrity_note": "Every research thread cites its on-disk source with SHA-256 captured at compile time. Status values come from the YAML frontmatter of the thread file, verbatim; where the frontmatter has no status, the proposal_state is set to 'no_status' rather than being inferred. Titles are the H1/frontmatter title of the file, not Claude prose.",
+
+  "four_tier_contract": {
+    "description": "Research records must preserve four distinct tiers so a reader can tell a proposal from a measured result. A thread may advance tier-by-tier, but never jumps a tier; a passed experiment is not an independently verified capability.",
+    "tiers": {
+      "tier_1_proposal": "A research document exists on disk. The idea has been written down. No code ran.",
+      "tier_2_experiment_conducted": "One or more experiments were actually executed from this proposal. Code ran. A harness produced output.",
+      "tier_3_result_measured": "A sealed artefact (JSON with SHA-256) records what the experiment produced. The numbers are on disk, locked, and reproducible.",
+      "tier_4_independently_verified": "A non-Claude evaluator exercised the capability against unseen material and recorded a sealed pass. This tier is currently empty across the entire NEX project."
+    },
+    "advancement_rule": "A thread MUST have tier N before it can have tier N+1. tier_4=true implies tier_3=non-empty and tier_2=non-empty. tier_1=false is impossible for any listed thread (listing requires the document to exist)."
+  },
+
+  "scope_note": "Research threads are PROPOSALS and PLANS. The proposal_state field captures where the DOCUMENT is in its lifecycle (proposed / in_execution / draft / blocked etc.). The four-tier fields capture the research EVIDENCE lifecycle (did it run, was it measured, was it independently verified).",
+
+  "aggregates": {
+    "total_threads": 15,
+    "at_tier_1_only": 14,
+    "at_tier_2_or_higher": 1,
+    "at_tier_3_or_higher": 0,
+    "at_tier_4": 0,
+    "by_proposal_state": {
+      "proposed": 4,
+      "no_status": 4,
+      "in_execution": 1,
+      "draft_queued": 1,
+      "open_blocked": 1,
+      "draft": 4
+    },
+    "note": "Only R0009 has advanced past tier 1 (its execution has begun). No research thread has yet reached tier 3 (a sealed measurement attributable to that specific thread's hypothesis). No thread has reached tier 4. This gap is the honest headline of the research record."
+  },
+
+  "threads": [
+    {
+      "id": "R0001",
+      "title": "NEX-native 2-hop relational reasoning on a controlled micro-world",
+      "source": {
+        "path": "docs/nex-brain/research/R0001-microworld-2hop-reasoning.md",
+        "sha256": "076660c7260f0eb6c9959827570404d9ca0c24b6cddc1846dc5e81f0744aeaa2",
+        "size_bytes": 4090
+      },
+      "proposal_state": "proposed",
+      "verification_status": "built",
+      "topic_tags": ["reasoning", "micro-world", "2-hop"],
+      "tier_1_proposal": true,
+      "tier_2_experiments_conducted": [],
+      "tier_3_results_measured": [],
+      "tier_4_independently_verified": { "value": false, "reason": "no execution yet" },
+      "connected_to_threads": ["R0002", "R0003"]
+    },
+    {
+      "id": "R0002",
+      "title": "Deterministic parser + fact store + forward-chaining inference",
+      "source": {
+        "path": "docs/nex-brain/research/R0002-rule-based-inference.md",
+        "sha256": "2f524418a7e8f1ad9108c9e9cc1d527c63e5b5fe6ed30e13abb4cd907eed3624",
+        "size_bytes": 3123
+      },
+      "proposal_state": "proposed",
+      "verification_status": "built",
+      "topic_tags": ["parser", "fact-store", "inference"],
+      "tier_1_proposal": true,
+      "tier_2_experiments_conducted": [],
+      "tier_3_results_measured": [],
+      "tier_4_independently_verified": { "value": false, "reason": "no execution yet" },
+      "connected_to_threads": ["R0001", "R0003"],
+      "note": "E0009-C4 shares topic area (dispatcher) but was not run as an execution of this proposal — it is a separate engineering workstream."
+    },
+    {
+      "id": "R0003",
+      "title": "Generalised rule-based inference (N-hop, k-way, paraphrase)",
+      "source": {
+        "path": "docs/nex-brain/research/R0003-generalised-inference.md",
+        "sha256": "4e043821cd183e77a467ccb9a62a3798387f17fb7c8df96fc7155f7d018898ca",
+        "size_bytes": 3508
+      },
+      "proposal_state": "proposed",
+      "verification_status": "built",
+      "topic_tags": ["inference", "N-hop", "paraphrase"],
+      "tier_1_proposal": true,
+      "tier_2_experiments_conducted": [],
+      "tier_3_results_measured": [],
+      "tier_4_independently_verified": { "value": false, "reason": "no execution yet" },
+      "connected_to_threads": ["R0002"]
+    },
+    {
+      "id": "R0004",
+      "title": "NEX Library Room, first book: find · read · answer (zero-LLM)",
+      "source": {
+        "path": "docs/nex-brain/research/R0004-library-room-first-book.md",
+        "sha256": "1cc44845ca6a475c8898f260af2705e52129a013244a996f225132ff5d9309c9",
+        "size_bytes": 6384
+      },
+      "proposal_state": "proposed",
+      "verification_status": "built",
+      "topic_tags": ["library-room", "find-read-answer", "zero-llm"],
+      "tier_1_proposal": true,
+      "tier_2_experiments_conducted": [],
+      "tier_3_results_measured": [],
+      "tier_4_independently_verified": { "value": false, "reason": "no execution yet" },
+      "connected_to_threads": ["R0005", "R0011"]
+    },
+    {
+      "id": "R0005",
+      "title": "Book 1 (microworld primer) admission + library pipeline",
+      "source": {
+        "path": "docs/nex-brain/research/R0005-book-001-microworld-primer.md",
+        "sha256": "15e20eb243642941712406a618316d1a9e3d1207c469f4efbcdc663037c381b6",
+        "size_bytes": 6032
+      },
+      "proposal_state": "no_status",
+      "verification_status": "built",
+      "topic_tags": ["book-admission", "library", "primer"],
+      "tier_1_proposal": true,
+      "tier_2_experiments_conducted": [],
+      "tier_3_results_measured": [],
+      "tier_4_independently_verified": { "value": false, "reason": "no execution yet" },
+      "connected_to_threads": ["R0004"]
+    },
+    {
+      "id": "R0006",
+      "title": "Entity-name awareness + inverse queries (Book 2 admission)",
+      "source": {
+        "path": "docs/nex-brain/research/R0006-entity-awareness-and-inverse-queries.md",
+        "sha256": "69413c704145640d21b1384c776312d73c70164c25a21f43c8b941d38b8bf9c2",
+        "size_bytes": 7532
+      },
+      "proposal_state": "no_status",
+      "verification_status": "built",
+      "topic_tags": ["entity-awareness", "inverse-queries", "book-2"],
+      "tier_1_proposal": true,
+      "tier_2_experiments_conducted": [],
+      "tier_3_results_measured": [],
+      "tier_4_independently_verified": { "value": false, "reason": "no execution directly attributable to this proposal; E0006 shares topic area but is a separate workstream" },
+      "connected_to_threads": ["R0005"]
+    },
+    {
+      "id": "R0007",
+      "title": "Contradiction detection + open-world unknown (Book 3 admission)",
+      "source": {
+        "path": "docs/nex-brain/research/R0007-contradiction-detection.md",
+        "sha256": "d2d55870df27d4b94b38038b906df17e7f662ee29b81afec4201613c04d31e4a",
+        "size_bytes": 6516
+      },
+      "proposal_state": "no_status",
+      "verification_status": "built",
+      "topic_tags": ["contradiction", "open-world", "unknown", "book-3"],
+      "tier_1_proposal": true,
+      "tier_2_experiments_conducted": [],
+      "tier_3_results_measured": [],
+      "tier_4_independently_verified": { "value": false, "reason": "E0007 shares topic area but was not run as an execution of this proposal" },
+      "connected_to_threads": ["R0006"]
+    },
+    {
+      "id": "R0008",
+      "title": "Confidence / evidence weight (G-011) + weakest-link composition",
+      "source": {
+        "path": "docs/nex-brain/research/R0008-confidence-and-evidence-weight.md",
+        "sha256": "90872990184eb37570e92e9735f412a0eb8558b670b7c7969fc854c8c8a6127b",
+        "size_bytes": 10484
+      },
+      "proposal_state": "no_status",
+      "verification_status": "built",
+      "topic_tags": ["confidence", "evidence-weight", "weakest-link", "G-011"],
+      "tier_1_proposal": true,
+      "tier_2_experiments_conducted": [],
+      "tier_3_results_measured": [],
+      "tier_4_independently_verified": { "value": false, "reason": "E0008 shares topic area but was not run as an execution of this proposal" },
+      "connected_to_threads": ["R0007"]
+    },
+    {
+      "id": "R0009",
+      "title": "NEX Understands NX (application comprehension on D:/nx)",
+      "source": {
+        "path": "docs/nex-brain/research/R0009-nex-understands-nx.md",
+        "sha256": "9bfcdcd8b32f0609a5c5643ab51bfbce2bc3c46519a5d6653525cfb5dcc7747b",
+        "size_bytes": 17496
+      },
+      "proposal_state": "in_execution",
+      "proposal_state_detail": "Owner selected Path C (staged source-code comprehension) on 2026-12-30; Stage C1 (Markdown & project-document comprehension) underway.",
+      "verification_status": "built",
+      "topic_tags": ["application-comprehension", "nx-repo", "path-c"],
+      "tier_1_proposal": true,
+      "tier_2_experiments_conducted": [
+        "E0009-C4 (stage C1 via dispatcher)",
+        "E0027 (stage C1 applied to three authorised NEX-side NX documents; renamed from E0026 on 2026-12-30)"
+      ],
+      "tier_3_results_measured": [
+        {
+          "experiment": "E0009-C4",
+          "metric": "30/30 ingestion fallthrough with FP=0",
+          "cited_in_record": "experiments.json → E0009-C4"
+        },
+        {
+          "experiment": "E0027",
+          "metric": "18/18 pass across six question classes (8 positive, 3 negative, 1 ambiguous, 3 unsupported, 1 conflicting, 2 rejection); FP=0",
+          "cited_in_record": "experiments.json → E0027",
+          "evidence_artefact": "data/nex-brain/nx-application-intelligence/evidence-index-2026-12-30-e0027.json (SHA f90b9877...)",
+          "note": "Tier-3 result is confined to Stage C1 over NEX-side Claude-authored documents. Does NOT advance R0009 to stages C2–C6. Stage C6 (real D:/nx comprehension benchmark) remains unattempted and blocked behind E0023 resumption gate."
+        }
+      ],
+      "tier_4_independently_verified": { "value": false, "reason": "all tests Claude-authored" },
+      "connected_to_threads": ["R0010"]
+    },
+    {
+      "id": "R0010",
+      "title": "Independent-author transfer (G-015)",
+      "source": {
+        "path": "docs/nex-brain/research/R0010-independent-author-transfer.md",
+        "sha256": "3ed8be58dee3017afbd67c088df02d03b381317fa49e8960cdb7c6f73c4424b4",
+        "size_bytes": 6724
+      },
+      "proposal_state": "draft_queued",
+      "proposal_state_detail": "Owner qualified that R0009-NX does not by itself upgrade Transfer ⛔; independent-author transfer remains a separate open concern.",
+      "verification_status": "built",
+      "topic_tags": ["transfer", "independence", "G-015"],
+      "tier_1_proposal": true,
+      "tier_2_experiments_conducted": [],
+      "tier_3_results_measured": [],
+      "tier_4_independently_verified": { "value": false, "reason": "This thread is itself the plan to achieve tier 4 someday; it cannot have tier 4 until executed." },
+      "connected_to_threads": ["R0009", "R0011"]
+    },
+    {
+      "id": "R0011",
+      "title": "Real-World Library Knowledge Acquisition",
+      "source": {
+        "path": "docs/nex-brain/research/R0011-real-world-library-knowledge-acquisition.md",
+        "sha256": "82c85cdf26484271199496551f4be920465a9193a9d2a31737d3bac2f0874af2",
+        "size_bytes": 12047
+      },
+      "proposal_state": "open_blocked",
+      "proposal_state_detail": "Step 1 inventory complete; blocked pending owner decision at Step 2.",
+      "verification_status": "blocked",
+      "topic_tags": ["library", "knowledge-acquisition", "real-world", "independence"],
+      "tier_1_proposal": true,
+      "tier_2_experiments_conducted": [],
+      "tier_3_results_measured": [],
+      "tier_4_independently_verified": { "value": false, "reason": "Blocked at Step 2; execution has not begun." },
+      "connected_to_threads": ["R0004", "R0010"]
+    },
+    {
+      "id": "R0012",
+      "title": "Native Intelligence Expansion Programme",
+      "source": {
+        "path": "docs/nex-brain/research/R0012-native-intelligence-expansion-programme.md",
+        "sha256": "3f8f7921aee560bca8a3de4ef2763259dbd3d46dd4d0dca6764f450e2037dc36",
+        "size_bytes": 14408
+      },
+      "proposal_state": "draft",
+      "verification_status": "built",
+      "topic_tags": ["native-intelligence", "expansion", "programme"],
+      "tier_1_proposal": true,
+      "tier_2_experiments_conducted": [],
+      "tier_3_results_measured": [],
+      "tier_4_independently_verified": { "value": false, "reason": "no execution yet" },
+      "connected_to_threads": []
+    },
+    {
+      "id": "R0013",
+      "title": "C5 Long-Form Prose Reader",
+      "source": {
+        "path": "docs/nex-brain/research/R0013-c5-long-form-prose-reader.md",
+        "sha256": "7c78453760e3c14264738bb57d5dccb641bc9c7e0e4c320e76c830607374fc46",
+        "size_bytes": 13502
+      },
+      "proposal_state": "draft",
+      "verification_status": "built",
+      "topic_tags": ["c5", "long-form-prose", "reader"],
+      "tier_1_proposal": true,
+      "tier_2_experiments_conducted": [],
+      "tier_3_results_measured": [],
+      "tier_4_independently_verified": { "value": false, "reason": "E0010-C5 shares topic area but was not run as an execution of this proposal (which is the later-draft version of the long-form reader plan)." },
+      "connected_to_threads": []
+    },
+    {
+      "id": "R0014",
+      "title": "Cross-book connection + unknown-handling measurement",
+      "source": {
+        "path": "docs/nex-brain/research/R0014-cross-book-and-unknown-handling.md",
+        "sha256": "893255c7b3b4f9424ffc7e1ff692f1bbe90d7794999dda4088424ba8130286f9",
+        "size_bytes": 4655
+      },
+      "proposal_state": "draft",
+      "proposal_state_detail": "Another Claude session is actively working on this thread as of 2026-12-30; this session does not touch R0014 artefacts.",
+      "verification_status": "built",
+      "topic_tags": ["cross-book", "unknown-handling", "measurement"],
+      "tier_1_proposal": true,
+      "tier_2_experiments_conducted": ["E0012", "E0013", "E0014"],
+      "tier_3_results_measured": [
+        { "experiment": "E0012", "metric": "24/40 answer_pass, 0 FP", "cited_in_record": "experiments.json → E0012" },
+        { "experiment": "E0013", "metric": "26/40 answer_pass, 0 FP", "cited_in_record": "experiments.json → E0013" },
+        { "experiment": "E0014", "metric": "26/40 answer_pass, 0 FP", "cited_in_record": "experiments.json → E0014" }
+      ],
+      "tier_4_independently_verified": { "value": false, "reason": "all tests Claude-authored; no non-Claude evaluator has composed a cross-book sealed set" },
+      "connected_to_threads": []
+    },
+    {
+      "id": "R0015",
+      "title": "Native evidence composition over atomic C1 facts",
+      "source": {
+        "path": "docs/nex-brain/research/R0015-native-evidence-composition.md",
+        "sha256": "a4cc858fb6d6d732bf8d5c7acadf6572b0cd15c9c7071f61bc5b1686af6ebdb7",
+        "size_bytes": 9642
+      },
+      "proposal_state": "draft",
+      "proposal_state_detail": "Drafted 2026-12-31 in response to owner directive to 'prepare the C2 native evidence-composition proposal separately.' Terminology note: this 'C2' is NOT R0009's Path-C Stage C2 (JSON & config ingestion); it is an orthogonal composition mechanism over atomic C1 facts. Awaiting owner decision in §6 of the document.",
+      "verification_status": "built",
+      "topic_tags": ["evidence-composition", "zero-llm", "deterministic", "provenance", "repository-identity", "nx-application-intelligence"],
+      "tier_1_proposal": true,
+      "tier_2_experiments_conducted": [],
+      "tier_3_results_measured": [],
+      "tier_4_independently_verified": { "value": false, "reason": "proposal only; E0028 harness not authored and will not be until owner approval" },
+      "connected_to_threads": ["R0009"],
+      "proposes_experiment": "E0028 (subject-keyed composition over the E0027 fact store; not yet authorised)"
+    }
+  ],
+
+  "active_execution": ["R0009"],
+  "blocked": ["R0011"],
+  "produced_tier_3_results": ["R0009", "R0014"],
+  "produced_tier_4_results": []
+}

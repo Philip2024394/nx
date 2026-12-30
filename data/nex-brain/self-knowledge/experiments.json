@@ -1,0 +1,342 @@
+{
+  "record_type": "experiments",
+  "record_version": 1,
+  "compiled_by": "claude (engineering partner); not independently verified",
+  "compiled_at": "2026-12-30",
+  "integrity_note": "Every entry with sealed_source MUST be cross-checked against the cited SHA-256 and size_bytes before being treated as authoritative. Entries without sealed_source are from markdown docs or source code only and carry verification_status 'built' or 'smoke_passed'.",
+  "experiments": [
+    {
+      "id": "E0001",
+      "title": "Naive last-entity baseline",
+      "purpose": "Establish floor on microworld-v1 with regex-pick-rightmost-proper-noun.",
+      "mechanism_path": "docs/nex-brain/experiments/code/E0001/run.mjs",
+      "book": null,
+      "verification_status": "built",
+      "sealed_source": null,
+      "reported_result": "DEV 7/20 (35.00%); TEST 13/40 (32.50%) per markdown docs. No preserved result JSON.",
+      "status": "frozen (baseline only, superseded by E0002)",
+      "caveats": ["result reported in markdown, no preserved JSON with SHA-256"]
+    },
+    {
+      "id": "E0002",
+      "title": "Rule-based microworld inference",
+      "purpose": "Deterministic forward-chaining solver over fact store with transitive closure on cmp edges.",
+      "mechanism_path": "docs/nex-brain/experiments/code/E0002/mechanism.mjs",
+      "book": null,
+      "verification_status": "built",
+      "sealed_source": null,
+      "reported_result": "DEV 20/20; TEST 40/40 (microworld-v1). No preserved result JSON located.",
+      "status": "frozen (foundation for E0003/E0004)",
+      "caveats": ["result reported in markdown, no preserved JSON with SHA-256"]
+    },
+    {
+      "id": "E0003",
+      "title": "Transfer of E0002 onto microworld-v2",
+      "purpose": "Measure transfer floor; diagnose which v1 patterns fail on v2 grammar.",
+      "mechanism_path": "docs/nex-brain/experiments/code/E0003/run.mjs",
+      "book": null,
+      "verification_status": "failed",
+      "sealed_source": null,
+      "reported_result": "0/30 (0.00%). All groups failed per markdown.",
+      "status": "frozen (transfer baseline)",
+      "caveats": ["this is a diagnostic failure, not a mechanism failure"]
+    },
+    {
+      "id": "E0004",
+      "title": "Generalised microworld mechanism",
+      "purpose": "Extend solver to k-ary comparisons, recursive role chains, friendship paraphrase.",
+      "mechanism_path": "docs/nex-brain/experiments/code/E0004/mechanism.mjs",
+      "book": null,
+      "verification_status": "built",
+      "sealed_source": null,
+      "reported_result": "V1 60/60; V2 30/30. No preserved JSON located.",
+      "status": "frozen (superseded by E0005 library extension)",
+      "caveats": ["result reported in markdown, no preserved JSON with SHA-256"]
+    },
+    {
+      "id": "E0005",
+      "title": "Library ingestion — book-001 (microworld primer)",
+      "purpose": "End-to-end library pipeline: keyword retrieval + parsing + provenance + case-insensitive match.",
+      "book": "book-001-microworld-primer",
+      "verification_status": "sealed_passed_claude_authored",
+      "sealed_source": {
+        "file": "docs/nex-brain/experiments/E0005-result-2026-12-30.json",
+        "sha256": "ca916c0633112dd36eacfa33862bd7e3826c1fc31214a340b5a102fdc3fb8f4a",
+        "size_bytes": 11082
+      },
+      "numbers": { "total": 25, "answer_correct": 25, "provenance_correct": 25, "passed": true },
+      "status": "live regression baseline",
+      "caveats": ["corpus + mechanism + questions all authored by Claude"]
+    },
+    {
+      "id": "E0006",
+      "title": "Library ingestion — book-002 (two places)",
+      "purpose": "Extend E0005 with registry + inverse-location index + inverse-occupation index; case-sensitive.",
+      "book": "book-002-two-places",
+      "verification_status": "sealed_passed_claude_authored",
+      "sealed_source": {
+        "file": "docs/nex-brain/experiments/E0006-result-2026-12-30.json",
+        "sha256": "6f2c9f7a255d1e9b2e79b57e9ce95bb9d9cf747ac59340d0bb308c44acdcdd20",
+        "size_bytes": 8146
+      },
+      "numbers": { "total": 21, "answer_correct": 21, "provenance_correct": 21, "passed": true },
+      "status": "live regression",
+      "caveats": ["corpus + mechanism + questions all authored by Claude"]
+    },
+    {
+      "id": "E0007",
+      "title": "Library ingestion — book-003 (overlapping claims, contradiction detection)",
+      "purpose": "First honest-accounting experiment; detect contradictory vs unknown vs concrete.",
+      "book": "book-003-overlapping-claims",
+      "verification_status": "sealed_passed_claude_authored",
+      "sealed_source": {
+        "file": "docs/nex-brain/experiments/E0007-result-2026-12-30.json",
+        "sha256": "0f48cc79d5f45d1924a49be30b31ce87f89bfd44a1fe73983f6dbea2321eb895",
+        "size_bytes": 10033
+      },
+      "numbers": { "total": 25, "answer_correct": 25, "provenance_correct": 25, "false_positives": 0, "false_negatives": 0, "unresolved": 0, "passed": true },
+      "status": "live regression",
+      "caveats": ["corpus + mechanism + questions all authored by Claude"]
+    },
+    {
+      "id": "E0008",
+      "title": "Library ingestion — book-004 (knowledge weight, confidence scaling)",
+      "purpose": "Structural confidence: corroborated vs single-source vs contradictory vs unknown.",
+      "book": "book-004-knowledge-weight",
+      "verification_status": "sealed_passed_claude_authored",
+      "sealed_source": {
+        "file": "docs/nex-brain/experiments/E0008-result-2026-12-30.json",
+        "sha256": "9b0f26c4079eaf3191c8911d90e4c50da863390c62d83dcaf1a64225f2f569a1",
+        "size_bytes": 10020
+      },
+      "numbers": { "total": 25, "answer_correct": 25, "provenance_correct": 25, "false_positives": 0, "false_negatives": 0, "unresolved": 0, "passed": true },
+      "status": "live regression",
+      "caveats": ["corpus + mechanism + questions all authored by Claude"]
+    },
+    {
+      "id": "E0009-C1",
+      "title": "Dispatcher stage 1 — markdown ingestion (book-005)",
+      "purpose": "Route .md files through sentence-boundary parser into fact store.",
+      "book": "book-005-c1-calibration-docs",
+      "verification_status": "sealed_passed_claude_authored",
+      "sealed_source": {
+        "file": "docs/nex-brain/experiments/E0009-C1-result-2026-12-30.json",
+        "sha256": "d2327b70f3c88d2bbb88f039ee8919effed1e5dcf5dd6ad6225d9e4ff482de46",
+        "size_bytes": 23358
+      },
+      "numbers": { "total": 25, "answer_pass": 25, "prov_pass": 25, "answer_fail": 0, "prov_fail": 0 },
+      "status": "live; superseded by C2",
+      "caveats": ["corpus + mechanism + questions all authored by Claude"]
+    },
+    {
+      "id": "E0009-C2",
+      "title": "Dispatcher stage 2 — JSON ingestion (book-006)",
+      "purpose": "Route .json files through JSON parser; handle malformed-JSON honestly.",
+      "book": "book-006-c2-calibration-json",
+      "verification_status": "sealed_passed_claude_authored",
+      "sealed_source": {
+        "file": "docs/nex-brain/experiments/E0009-C2-result-2026-12-30.json",
+        "sha256": "8fcbf0db732c3f711c451e4699b3122825e26b9e806a465ab115dda9e6c7977a",
+        "size_bytes": 30109
+      },
+      "numbers": { "total": 30, "answer_pass": 30, "prov_pass": 30, "answer_fail": 0, "prov_fail": 0 },
+      "status": "live; superseded by C3",
+      "caveats": ["corpus + mechanism + questions all authored by Claude"]
+    },
+    {
+      "id": "E0009-C3",
+      "title": "Dispatcher stage 3 — TypeScript ingestion (book-007)",
+      "purpose": "Route .ts/.tsx files through hand-rolled TS tokenizer (no typescript dep).",
+      "book": "book-007-c3-calibration-ts",
+      "verification_status": "sealed_passed_claude_authored",
+      "sealed_source": {
+        "file": "docs/nex-brain/experiments/E0009-C3-result-2026-12-30.json",
+        "sha256": "fde827923f8b2c4f9de4d2bc5e58ae6fdc8625bb2a909dd94fe6bd724483bac7",
+        "size_bytes": 30277
+      },
+      "numbers": { "total": 30, "answer_pass": 30, "prov_pass": 30, "answer_fail": 0, "prov_fail": 0 },
+      "status": "live; superseded by C4",
+      "caveats": ["corpus + mechanism + questions all authored by Claude", "first experiment under Permanent NEX Intelligence Independence Rule"]
+    },
+    {
+      "id": "E0009-C4",
+      "title": "Dispatcher stage 4 — SQL ingestion (book-008)",
+      "purpose": "Full 4-stage dispatcher; SQL branch (CREATE TABLE/ALTER/function). Frozen as E0011+ fallthrough.",
+      "book": "book-008-c4-calibration-sql",
+      "verification_status": "sealed_passed_claude_authored",
+      "sealed_source": {
+        "file": "docs/nex-brain/experiments/E0009-C4-result-2026-12-30.json",
+        "sha256": "be6cf5ad1683d26f560a8e305ddc7fdc3ec33bada96f9ee30342b672d28dc56d",
+        "size_bytes": 18047
+      },
+      "numbers": { "total": 30, "answer_pass": 30, "prov_pass": 30, "false_positives": 0, "false_negatives": 0, "unresolved": 0 },
+      "status": "frozen (fallthrough for E0011/E0012/E0013/E0014)",
+      "caveats": ["corpus + mechanism + questions all authored by Claude"]
+    },
+    {
+      "id": "E0010-C5-r1",
+      "title": "Real-prose baseline r1 (book-009, Chemistry of Cookery, post-overwrite preservation)",
+      "purpose": "First preserved baseline on real 19th-century Gutenberg prose (hand-audited).",
+      "book": "book-009-chemistry-of-cookery",
+      "verification_status": "smoke_passed",
+      "sealed_source": {
+        "file": "docs/nex-brain/experiments/code/E0010/C5/real-prose-baseline-2026-12-30-postfix-r1.json",
+        "sha256": "26009c00bf5977ba1d81bbeb29e26597327b11db98cfb4197482e1555c14586f",
+        "size_bytes": 47531
+      },
+      "numbers": { "facts_emitted": 23, "coverage_full_pct": 95.7, "wrong_subject_process": 6 },
+      "status": "preserved baseline",
+      "caveats": ["real prose but Claude-run hand-audit, no sealed QA set", "hand-audit identified 6/10 Process facts with wrong subjects", "run before subject-adjacency + 3SG-lexicon fixes"]
+    },
+    {
+      "id": "E0010-C5-r2",
+      "title": "Real-prose baseline r2 (post subject-adjacency + 3SG lexicon fix)",
+      "purpose": "Trade coverage for semantic quality: subject-adjacency grammar eliminates wrong-subject Process facts.",
+      "book": "book-009-chemistry-of-cookery",
+      "verification_status": "smoke_passed",
+      "sealed_source": {
+        "file": "docs/nex-brain/experiments/code/E0010/C5/real-prose-baseline-2026-12-30-postfix-r2.json",
+        "sha256": "381e5b244fe221e853eb0de5c6bda447e6f9f9429f3f8af88a3bfd3ee17297a8",
+        "size_bytes": 39626
+      },
+      "numbers": { "facts_emitted": 15, "coverage_full_pct": 60.9, "wrong_subject_process": 0 },
+      "status": "preserved baseline",
+      "caveats": ["coverage dropped 95.7 → 60.9; per-fact quality rose (0 wrong-subject Process)", "documented trade-off"]
+    },
+    {
+      "id": "E0010-C5-r3",
+      "title": "Real-prose baseline r3 (post predicate-prep gluing fix)",
+      "purpose": "Scope predicate-preposition gluing to no-NP-object case only.",
+      "book": "book-009-chemistry-of-cookery",
+      "verification_status": "smoke_passed",
+      "sealed_source": {
+        "file": "docs/nex-brain/experiments/code/E0010/C5/real-prose-baseline-2026-12-30-postfix-r3.json",
+        "sha256": "5105da2da5991ce8144585a533ca583b4b7124d76e852f48e43f9de7aa8468c5",
+        "size_bytes": 39978
+      },
+      "numbers": { "facts_emitted": 15, "process_facts_fully_correct": 2, "process_facts_total": 3 },
+      "status": "latest preserved baseline for C5",
+      "caveats": ["sample size tiny (3 Process facts)", "no sealed QA set", "known limits: subordinate-clause openers still fallback, no passive-State frame, adjective objects weak"]
+    },
+    {
+      "id": "E0011",
+      "title": "Cross-book sealed harness over books 1–8 (E0009/C4 dispatcher)",
+      "purpose": "First multi-book sealed evaluation with honest accounting by capability group A–H.",
+      "book": "cross-book (001-008)",
+      "verification_status": "sealed_passed_claude_authored",
+      "sealed_source": {
+        "file": "docs/nex-brain/experiments/E0011-result-2026-12-30.json",
+        "sha256": "c56bdf2da14008628ecc5d229b7d4509baadfb7c60f658dcbd56363c33ee77f6",
+        "size_bytes": 20094
+      },
+      "numbers": { "total": 40, "answer_pass": 24, "provenance_pass": 24, "unknown_returned": 21, "false_positive": 0, "false_negative": 16 },
+      "status": "frozen; superseded by E0012/E0013/E0014",
+      "caveats": ["all 40 questions authored by Claude", "empty cells: group C (understanding) 0/5, group E (cross-book) 0/5 at this stage"]
+    },
+    {
+      "id": "E0012",
+      "title": "Cross-book joining dispatcher (E0012 layer + E0009/C4 fallthrough)",
+      "purpose": "Layer cross-book grammars before fallthrough; add confidence tracking (valid/uncertain/unsupported).",
+      "book": "cross-book (001-008)",
+      "verification_status": "sealed_passed_claude_authored",
+      "sealed_source": {
+        "file": "docs/nex-brain/experiments/E0012-result-2026-12-30.json",
+        "sha256": "6597a98420c156d22b94c40317fe058db4f9715bed92a28546da51595cb08634",
+        "size_bytes": 22260
+      },
+      "numbers": { "total": 40, "answer_pass": 24, "provenance_pass": 24, "unknown_returned": 21, "false_positive": 0, "false_negative": 16, "valid_count": 19, "uncertain_count": 0, "unsupported_count": 21 },
+      "status": "live; superseded by E0013",
+      "caveats": ["same numeric totals as E0011; improvement is confidence-tracking, not pass count", "an entity-resolver prototype pre-dated this; the dispatcher overwrote the entity-resolver mechanism file (see governance note)"]
+    },
+    {
+      "id": "E0013",
+      "title": "Within-book attribute-direction grammars (E0013 + E0012 + E0009/C4)",
+      "purpose": "Layer within-book attribute-direction grammars before cross-book and fallthrough.",
+      "book": "cross-book (001-008)",
+      "verification_status": "sealed_passed_claude_authored",
+      "sealed_source": {
+        "file": "docs/nex-brain/experiments/E0013-result-2026-12-30.json",
+        "sha256": "649fd95791979700fcd42452fd005c22ac8ed85e7ddebba03f965c20db09413b",
+        "size_bytes": 23373
+      },
+      "numbers": { "total": 40, "answer_pass": 26, "provenance_pass": 26, "unknown_returned": 19, "false_positive": 0, "false_negative": 14, "valid_count": 21, "uncertain_count": 0, "unsupported_count": 19 },
+      "status": "live",
+      "caveats": ["all 40 questions authored by Claude; Transfer ⛔", "+2 vs E0011 on 40-Q set; FP=0 held"]
+    },
+    {
+      "id": "E0014",
+      "title": "R0014 cross-sentence identity resolution (parallel Claude session)",
+      "purpose": "Teach NEX that 'he'/'the metal'/'it' can refer to earlier referents (miner, iron).",
+      "book": "cross-book (001-008)",
+      "verification_status": "sealed_passed_claude_authored",
+      "sealed_source": {
+        "file": "docs/nex-brain/experiments/E0014-result-2026-12-30.json",
+        "sha256": "78d78e18b13d86bff32a36bd1f25ea30f1533bd9f85893830d44472a1a049586",
+        "size_bytes": 23468
+      },
+      "numbers": { "total": 40, "answer_pass": 26, "provenance_pass": 26, "unknown_returned": 19, "false_positive": 0, "false_negative": 14, "valid_count": 21, "uncertain_count": 0, "unsupported_count": 19 },
+      "status": "live (owned by parallel Claude session as of 2026-12-30)",
+      "caveats": ["identical totals to E0013 so far; coreference improvements may not yet show on the current 40-Q sealed set", "this record was compiled by observing the sealed file, not by participating in the experiment"]
+    },
+    {
+      "id": "E0015",
+      "title": "NEX Self-Knowledge Engine",
+      "purpose": "Give NEX structured, retrievable knowledge of her own architecture, experiments, limitations, and verification status — zero-LLM, deterministic, native.",
+      "book": "self (data/nex-brain/self-knowledge/)",
+      "verification_status": "built",
+      "sealed_source": null,
+      "numbers": null,
+      "status": "live (this engine; v1 under construction 2026-12-30)",
+      "caveats": ["no smoke results yet", "self-knowledge is not self-awareness; retrieval over records does not entail understanding"]
+    },
+    {
+      "id": "E0027",
+      "title": "NX Application Intelligence Evidence Index",
+      "purpose": "First NEX-native machine-queryable index of authorised Claude-authored NX-side documentation; distinguishes canonical NX from legacy NEXAPP and preserves honest 'unknown' where C1 cannot parse.",
+      "book": "nx-application-intelligence (data/nex-brain/nx-application-intelligence/)",
+      "verification_status": "sealed_passed_claude_authored",
+      "sealed_source": {
+        "file": "docs/nex-brain/experiments/code/E0027/smoke-report-2026-12-30.json",
+        "sha256": "7d30c31f2ea2ba57647acdf3f6c3ba0198b86b47284a34ef9e6e2cba24918857",
+        "size_bytes": null
+      },
+      "additional_sealed_artefact": {
+        "file": "data/nex-brain/nx-application-intelligence/evidence-index-2026-12-30-e0027.json",
+        "sha256": "f90b98775bbb44aaa9825fe1d45088d2f279c422e6c5a370440cc47daed283db",
+        "purpose": "Live sealed evidence-index record under the new nx-application-intelligence record family."
+      },
+      "predecessor_artefact": {
+        "file": "data/nex-brain/nx-application-intelligence/evidence-index-2026-12-30.json",
+        "sha256": "48995aecb2023b7c48fff8dab7587ed4e4c40a25157a610ef8dfaa7d9e4f1b92",
+        "note": "Historical record built under the former E0026 ID before a parallel-session collision triggered an owner-authorised rename to E0027. PRESERVED UNCHANGED per owner directive 2026-12-30 — evidence history must not be silently rewritten. The field built_by_experiment in this file still reads 'E0026'."
+      },
+      "numbers": { "total": 18, "passed": 18, "failed": 0, "classes": { "positive": 8, "negative": 3, "ambiguous": 1, "unsupported": 3, "conflicting": 1, "rejection": 2 } },
+      "status": "live",
+      "caveats": [
+        "Renamed from E0026 on 2026-12-30 due to parallel-session experiment-ID collision; see experiments/code/E0027/COLLISION-RECORD.md.",
+        "All 18 tests authored by Claude; Transfer ⛔ and Independent verification ⛔ unchanged.",
+        "Pass is tier B over Claude-authored source documents; NOT a claim that NEX comprehends the NX application.",
+        "Mixed-source document (Doc 2) hits are returned with repository_identity 'mixed-legacy-and-canonical'; the harness refuses to promote them to canonical-NX.",
+        "Rejection tests RJ1/RJ2 verify that legacy-NEXAPP terms (nex-agent-runtime, Ed25519) are NOT found in the canonical-NX direct-snapshot.",
+        "Markdown tables are not indexed (E0009/C1 non-coverage); the densest factual content in Docs 1 and 2 is tabular and therefore unknown to this index.",
+        "E0023 remains paused; no D:/nx access occurred."
+      ]
+    }
+  ],
+  "aggregates": {
+    "total_sealed_probes": 389,
+    "total_false_positives_across_all_sealed": 0,
+    "sealed_probes_by_experiment": {
+      "E0005": 25, "E0006": 21, "E0007": 25, "E0008": 25,
+      "E0009-C1": 25, "E0009-C2": 30, "E0009-C3": 30, "E0009-C4": 30,
+      "E0011": 40, "E0012": 40, "E0013": 40, "E0014": 40,
+      "E0027": 18
+    },
+    "note_on_aggregate": "The 'total_sealed_probes' figure counts each Claude-authored sealed question. The 'false_positives=0' property across all 371 is the single most defensible claim NEX can make about herself today. It is NOT evidence of comprehension; it is evidence of honest-unknown integrity under the question set she was tested on."
+  },
+  "transfer_status": {
+    "sealed_passed_independent_count": 0,
+    "reason": "All sealed harnesses to date have questions authored by Claude. No independent evaluator has composed a test set against NEX. Until one does, Transfer ⛔ applies to every sealed_passed_* record above.",
+    "blocker": "R0011 Step 2 is blocked pending owner decision on three-books path (α/β/γ) and independent evaluator identification."
+  }
+}

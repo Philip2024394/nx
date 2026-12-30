@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft-07/schema#",
+  "title": "NX User Journey record (SCHEMA ONLY — zero rows)",
+  "description": "Placeholder schema for the eventual user-journey model. No rows exist. Rows cannot be populated without direct D:/nx reads, which are paused behind the E0023 safety gate. This file exists so the record family's shape is declared before data arrives.",
+  "type": "object",
+  "required": ["journey_id", "surface", "entry_point", "steps", "actual_status", "evidence_ref"],
+  "properties": {
+    "journey_id": { "type": "string" },
+    "surface": {
+      "type": "string",
+      "description": "e.g. link-page, chat, shop, vault, hq, me"
+    },
+    "entry_point": { "type": "string" },
+    "steps": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "expected": { "type": "string" },
+    "actual_status": {
+      "type": "string",
+      "enum": ["unknown", "working", "broken", "partial"],
+      "description": "Default is 'unknown' until direct D:/nx evidence exists"
+    },
+    "evidence_ref": {
+      "type": "string",
+      "description": "Reference to an evidence row that supports actual_status"
+    }
+  }
+}

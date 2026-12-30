@@ -1,0 +1,2058 @@
+{
+  "class_summary": {
+    "ambiguous": {
+      "failed": 0,
+      "passed": 1,
+      "total": 1
+    },
+    "conflicting": {
+      "failed": 0,
+      "passed": 1,
+      "total": 1
+    },
+    "negative": {
+      "failed": 0,
+      "passed": 3,
+      "total": 3
+    },
+    "positive": {
+      "failed": 0,
+      "passed": 8,
+      "total": 8
+    },
+    "rejection": {
+      "failed": 0,
+      "passed": 2,
+      "total": 2
+    },
+    "unsupported": {
+      "failed": 0,
+      "passed": 3,
+      "total": 3
+    }
+  },
+  "corpus_observed": [
+    {
+      "expected_sha256": "29ed52e014cf0b91251b9630ff93bfef90f5355f8b17e471d3da581dde5884ff",
+      "repository_identity": "canonical-nx",
+      "slug": "docs/nex-brain/nx-understanding/01-architecture-snapshot.md"
+    },
+    {
+      "expected_sha256": "1844e9ec1db45dd487ee9dcb223dd1f67ef2d21a8a3b2348b330231e6939ef04",
+      "repository_identity": "mixed-legacy-and-canonical",
+      "slug": "docs/nex-brain/06-nexapp-nx-authority-mapping.md"
+    },
+    {
+      "expected_sha256": "9bfcdcd8b32f0609a5c5643ab51bfbce2bc3c46519a5d6653525cfb5dcc7747b",
+      "repository_identity": "canonical-nx",
+      "slug": "docs/nex-brain/research/R0009-nex-understands-nx.md"
+    }
+  ],
+  "dependency_hashes": {
+    "E0009/C1/extractors/declarative.mjs": "10bf2c577a05563eab0bc56612097a05b5b5f075ca118138a60faf28647f4b8d",
+    "E0009/C1/extractors/structural.mjs": "ccd33313b9f8e41213f703461de61868ca202fad0ad4f51e93a48454181d8511",
+    "E0009/C1/mechanism.mjs": "a9fc10720bf59144bbff665e602a13ace2ec0d71032464a8bff8a85cf090dc47",
+    "E0009/C1/parsers/markdown.mjs": "e8d7598bafa55c93fefb5a31cf7f67bea636cc5e1f907aef30339732eebbf4c6",
+    "E0009/C1/query/document-query.mjs": "4b8bd8528f43ea293e7dc8019c36a29a3c6feaf4a35a7fc06a6e31e095f63205",
+    "E0009/C1/store/document-store.mjs": "96a4f819586c79373dec964fb003f44573cd90a6bb1167611410b1cdc41edda3"
+  },
+  "fact_counts_by_type": {
+    "doc_declarative": 13,
+    "doc_frontmatter": 26,
+    "doc_heading": 86,
+    "doc_list_item": 280,
+    "doc_title": 3
+  },
+  "failed": 0,
+  "fixture_sha256": "b8359f2a6680120bcbb5ac1281223b367e276edd9df8cd47fe5f05ae37775de6",
+  "harness_sha256": "6bac0517d2a690615c0823f83b60ade0942e7b8bfe45a1cf1e30fb98ff7d81bc",
+  "honest_scope": [
+    "Claude-authored harness + Claude-authored ground truth against Claude-authored mechanism (E0009/C1) and three Claude-authored source documents.",
+    "Pass is Tier 2 (built) / Tier 3 (sealed_passed_claude_authored). Does NOT upgrade Transfer ⛔ or Independent-verification ⛔.",
+    "E0027 produces a machine-queryable index of EVIDENCE about NX; it does NOT produce NX comprehension.",
+    "Legacy-NEXAPP content in the mixed source (Doc 2) is kept classified; it must never be promoted to canonical-NX.",
+    "E0009/C1 was not modified by this experiment. Dependency SHAs recorded for drift detection.",
+    "No D:/nx access occurred. E0023 remains paused.",
+    "The historical sealed record evidence-index-2026-12-30.json (built_by_experiment:E0026, SHA 48995aec...) is PRESERVED UNCHANGED alongside this experiment under owner directive. This run writes a distinct sibling record evidence-index-2026-12-30-e0027.json."
+  ],
+  "ingest_log": [
+    {
+      "fact_count": 49,
+      "sha256": "29ed52e014cf0b91251b9630ff93bfef90f5355f8b17e471d3da581dde5884ff",
+      "slug": "docs/nex-brain/nx-understanding/01-architecture-snapshot.md",
+      "token_count": 133,
+      "warning_count": 0
+    },
+    {
+      "fact_count": 209,
+      "sha256": "1844e9ec1db45dd487ee9dcb223dd1f67ef2d21a8a3b2348b330231e6939ef04",
+      "slug": "docs/nex-brain/06-nexapp-nx-authority-mapping.md",
+      "token_count": 593,
+      "warning_count": 20
+    },
+    {
+      "fact_count": 150,
+      "sha256": "9bfcdcd8b32f0609a5c5643ab51bfbce2bc3c46519a5d6653525cfb5dcc7747b",
+      "slug": "docs/nex-brain/research/R0009-nex-understands-nx.md",
+      "token_count": 288,
+      "warning_count": 9
+    }
+  ],
+  "kind": "E0027_smoke",
+  "mechanism_under_test": "E0009/C1",
+  "passed": 18,
+  "purpose": "Build and verify the first NEX-native machine-queryable index of authorised Claude-authored NX-side documentation.",
+  "renamed_from_experiment_id": "E0026",
+  "renamed_on": "2026-12-30",
+  "results": [
+    {
+      "checks": [
+        {
+          "expected": "3",
+          "name": "answer_exact",
+          "observed": "3",
+          "ok": true
+        }
+      ],
+      "class": "positive",
+      "id": "P1",
+      "observed_answer": "3",
+      "observed_provenance": [],
+      "observed_source_classifications": [],
+      "pass": true,
+      "query": "How many documents are in the corpus?",
+      "rationale": "Three sources ingested."
+    },
+    {
+      "checks": [
+        {
+          "expected": "13",
+          "name": "answer_exact",
+          "observed": "13",
+          "ok": true
+        }
+      ],
+      "class": "positive",
+      "id": "P2",
+      "observed_answer": "13",
+      "observed_provenance": [
+        {
+          "file": "D:/nx-brain/docs/nex-brain/nx-understanding/01-architecture-snapshot.md",
+          "line_range": [
+            13,
+            13
+          ],
+          "sha256": "29ed52e014cf0b91251b9630ff93bfef90f5355f8b17e471d3da581dde5884ff"
+        },
+        {
+          "file": "D:/nx-brain/docs/nex-brain/nx-understanding/01-architecture-snapshot.md",
+          "line_range": [
+            22,
+            22
+          ],
+          "sha256": "29ed52e014cf0b91251b9630ff93bfef90f5355f8b17e471d3da581dde5884ff"
+        },
+        {
+          "file": "D:/nx-brain/docs/nex-brain/nx-understanding/01-architecture-snapshot.md",
+          "line_range": [
+            38,
+            38
+          ],
+          "sha256": "29ed52e014cf0b91251b9630ff93bfef90f5355f8b17e471d3da581dde5884ff"
+        },
+        {
+          "file": "D:/nx-brain/docs/nex-brain/nx-understanding/01-architecture-snapshot.md",
+          "line_range": [
+            56,
+            56
+          ],
+          "sha256": "29ed52e014cf0b91251b9630ff93bfef90f5355f8b17e471d3da581dde5884ff"
+        },
+        {
+          "file": "D:/nx-brain/docs/nex-brain/nx-understanding/01-architecture-snapshot.md",
+          "line_range": [
+            76,
+            76
+          ],
+          "sha256": "29ed52e014cf0b91251b9630ff93bfef90f5355f8b17e471d3da581dde5884ff"
+        },
+        {
+          "file": "D:/nx-brain/docs/nex-brain/nx-understanding/01-architecture-snapshot.md",
+          "line_range": [
+            97,
+            97
+          ],
+          "sha256": "29ed52e014cf0b91251b9630ff93bfef90f5355f8b17e471d3da581dde5884ff"
+        },
+        {
+          "file": "D:/nx-brain/docs/nex-brain/nx-understanding/01-architecture-snapshot.md",
+          "line_range": [
+            116,
+            116
+          ],
+          "sha256": "29ed52e014cf0b91251b9630ff93bfef90f5355f8b17e471d3da581dde5884ff"
+        },
+        {
+          "file": "D:/nx-brain/docs/nex-brain/nx-understanding/01-architecture-snapshot.md",
+          "line_range": [
+            138,
+            138
+          ],
+          "sha256": "29ed52e014cf0b91251b9630ff93bfef90f5355f8b17e471d3da581dde5884ff"
+        },
+        {
+          "file": "D:/nx-brain/docs/nex-brain/nx-understanding/01-architecture-snapshot.md",
+          "line_range": [
+            191,
+            191
+          ],
+          "sha256": "29ed52e014cf0b91251b9630ff93bfef90f5355f8b17e471d3da581dde5884ff"
+        },
+        {
+          "file": "D:/nx-brain/docs/nex-brain/nx-understanding/01-architecture-snapshot.md",
+          "line_range": [
+            209,
+            209
+          ],
+          "sha256": "29ed52e014cf0b91251b9630ff93bfef90f5355f8b17e471d3da581dde5884ff"
+        },
+        {
+          "file": "D:/nx-brain/docs/nex-brain/nx-understanding/01-architecture-snapshot.md",
+          "line_range": [
+            220,
+            220
+          ],
+          "sha256": "29ed52e014cf0b91251b9630ff93bfef90f5355f8b17e471d3da581dde5884ff"
+        },
+        {
+          "file": "D:/nx-brain/docs/nex-brain/nx-understanding/01-architecture-snapshot.md",
+          "line_range": [
+            233,
+            233
+          ],
+          "sha256": "29ed52e014cf0b91251b9630ff93bfef90f5355f8b17e471d3da581dde5884ff"
+        },
+        {
+          "file": "D:/nx-brain/docs/nex-brain/nx-understanding/01-architecture-snapshot.md",
+          "line_range": [
+            244,
+            244
+          ],
+          "sha256": "29ed52e014cf0b91251b9630ff93bfef90f5355f8b17e471d3da581dde5884ff"
+        }
+      ],
+      "observed_source_classifications": [
+        {
+          "repository_identity": "canonical-nx",
+          "slug": "docs/nex-brain/nx-understanding/01-architecture-snapshot.md"
+        },
+        {
+          "repository_identity": "canonical-nx",
+          "slug": "docs/nex-brain/nx-understanding/01-architecture-snapshot.md"
+        },
+        {
+          "repository_identity": "canonical-nx",
+          "slug": "docs/nex-brain/nx-understanding/01-architecture-snapshot.md"
+        },
+        {
+          "repository_identity": "canonical-nx",
+          "slug": "docs/nex-brain/nx-understanding/01-architecture-snapshot.md"
+        },
+        {
+          "repository_identity": "canonical-nx",
+          "slug": "docs/nex-brain/nx-understanding/01-architecture-snapshot.md"
+        },
+        {
+          "repository_identity": "canonical-nx",
+          "slug": "docs/nex-brain/nx-understanding/01-architecture-snapshot.md"
+        },
+        {
+          "repository_identity": "canonical-nx",
+          "slug": "docs/nex-brain/nx-understanding/01-architecture-snapshot.md"
+        },
+        {
+          "repository_identity": "canonical-nx",
+          "slug": "docs/nex-brain/nx-understanding/01-architecture-snapshot.md"
+        },
+        {
+          "repository_identity": "canonical-nx",
+          "slug": "docs/nex-brain/nx-understanding/01-architecture-snapshot.md"
+        },
+        {
+          "repository_identity": "canonical-nx",
+          "slug": "docs/nex-brain/nx-understanding/01-architecture-snapshot.md"
+        },
+        {
+          "repository_identity": "canonical-nx",
+          "slug": "docs/nex-brain/nx-understanding/01-architecture-snapshot.md"
+        },
+        {
+          "repository_identity": "canonical-nx",
+          "slug": "docs/nex-brain/nx-understanding/01-architecture-snapshot.md"
+        },
+        {
+          "repository_identity": "canonical-nx",
+          "slug": "docs/nex-brain/nx-understanding/01-architecture-snapshot.md"
+        }
+      ],
+      "pass": true,
+      "query": "How many sections does docs/nex-brain/nx-understanding/01-architecture-snapshot.md have?",
+      "rationale": "Doc 1 has 1 H1 + 12 H2 + 0 H3/H4/H5 headings (verified by grep). Q-HC counts all heading levels."
+    },
+    {
+      "checks": [
+        {
+          "expected": "52",
+          "name": "answer_exact",
+          "observed": "52",
+          "ok": true
+        }
+      ],
+      "class": "positive",
+      "id": "P3",
+      "observed_answer": "52",
+      "observed_provenance": [
+        {
+          "file": "D:/nx-brain/docs/nex-brain/06-nexapp-nx-authority-mapping.md",
+          "line_range": [
+            30,
+            30
+          ],
+          "sha256": "1844e9ec1db45dd487ee9dcb223dd1f67ef2d21a8a3b2348b330231e6939ef04"
+        },
+        {
+          "file": "D:/nx-brain/docs/nex-brain/06-nexapp-nx-authority-mapping.md",
+          "line_range": [
+            51,
+            51
+          ],
+          "sha256": "1844e9ec1db45dd487ee9dcb223dd1f67ef2d21a8a3b2348b330231e6939ef04"
+        },
+        {
+          "file": "D:/nx-brain/docs/nex-brain/06-nexapp-nx-authority-mapping.md",
+          "line_range": [
+            70,
+            70
+          ],
+          "sha256": "1844e9ec1db45dd487ee9dcb223dd1f67ef2d21a8a3b2348b330231e6939ef04"
+        },
+        {
+          "file": "D:/nx-brain/docs/nex-brain/06-nexapp-nx-authority-mapping.md",
+          "line_range": [
+            75,
+            75
+          ],
+          "sha256": "1844e9ec1db45dd487ee9dcb223dd1f67ef2d21a8a3b2348b330231e6939ef04"
+        },
+        {
+          "file": "D:/nx-brain/docs/nex-brain/06-nexapp-nx-authority-mapping.md",
+          "line_range": [
+            86,
+            86
+          ],
+          "sha256": "1844e9ec1db45dd487ee9dcb223dd1f67ef2d21a8a3b2348b330231e6939ef04"
+        },
+        {
+          "file": "D:/nx-brain/docs/nex-brain/06-nexapp-nx-authority-mapping.md",
+          "line_range": [
+            99,
+            99
+          ],
+          "sha256": "1844e9ec1db45dd487ee9dcb223dd1f67ef2d21a8a3b2348b330231e6939ef04"
+        },
+        {
+          "file": "D:/nx-brain/docs/nex-brain/06-nexapp-nx-authority-mapping.md",
+          "line_range": [
+            121,
+            121
+          ],
+          "sha256": "1844e9ec1db45dd487ee9dcb223dd1f67ef2d21a8a3b2348b330231e6939ef04"
+        },
+        {
+          "file": "D:/nx-brain/docs/nex-brain/06-nexapp-nx-authority-mapping.md",
+          "line_range": [
+            129,
+            129
+          ],
+          "sha256": "1844e9ec1db45dd487ee9dcb223dd1f67ef2d21a8a3b2348b330231e6939ef04"
+        },
+        {
+          "file": "D:/nx-brain/docs/nex-brain/06-nexapp-nx-authority-mapping.md",
+          "line_range": [
+            131,
+            131
+          ],
+          "sha256": "1844e9ec1db45dd487ee9dcb223dd1f67ef2d21a8a3b2348b330231e6939ef04"
+        },
+        {
+          "file": "D:/nx-brain/docs/nex-brain/06-nexapp-nx-authority-mapping.md",
+          "line_range": [
+            160,
+            160
+          ],
+          "sha256": "1844e9ec1db45dd487ee9dcb223dd1f67ef2d21a8a3b2348b330231e6939ef04"
+        },
+        {
+          "file": "D:/nx-brain/docs/nex-brain/06-nexapp-nx-authority-mapping.md",
+          "line_range": [
+            168,
+            168
+          ],
+          "sha256": "1844e9ec1db45dd487ee9dcb223dd1f67ef2d21a8a3b2348b330231e6939ef04"
+        },
+        {
+          "file": "D:/nx-brain/docs/nex-brain/06-nexapp-nx-authority-mapping.md",
+          "line_range": [
+            178,
+            178
+          ],
+          "sha256": "1844e9ec1db45dd487ee9dcb223dd1f67ef2d21a8a3b2348b330231e6939ef04"
+        },
+        {
+          "file": "D:/nx-brain/docs/nex-brain/06-nexapp-nx-authority-mapping.md",
+          "line_range": [
+            190,
+            190
+          ],
+          "sha256": "1844e9ec1db45dd487ee9dcb223dd1f67ef2d21a8a3b2348b330231e6939ef04"
+        },
+        {
+          "file": "D:/nx-brain/docs/nex-brain/06-nexapp-nx-authority-mapping.md",
+          "line_range": [
+            207,
+            207
+          ],
+          "sha256": "1844e9ec1db45dd487ee9dcb223dd1f67ef2d21a8a3b2348b330231e6939ef04"
+        },
+        {
+          "file": "D:/nx-brain/docs/nex-brain/06-nexapp-nx-authority-mapping.md",
+          "line_range": [
+            220,
+            220
+          ],
+          "sha256": "1844e9ec1db45dd487ee9dcb223dd1f67ef2d21a8a3b2348b330231e6939ef04"
+        },
+        {
+          "file": "D:/nx-brain/docs/nex-brain/06-nexapp-nx-authority-mapping.md",
+          "line_range": [
+            229,
+            229
+          ],
+          "sha256": "1844e9ec1db45dd487ee9dcb223dd1f67ef2d21a8a3b2348b330231e6939ef04"
+        },
+        {
+          "file": "D:/nx-brain/docs/nex-brain/06-nexapp-nx-authority-mapping.md",
+          "line_range": [
+            231,
+            231
+          ],
+          "sha256": "1844e9ec1db45dd487ee9dcb223dd1f67ef2d21a8a3b2348b330231e6939ef04"
+        },
+        {
+          "file": "D:/nx-brain/docs/nex-brain/06-nexapp-nx-authority-mapping.md",
+          "line_range": [
+            264,
+            264
+          ],
+          "sha256": "1844e9ec1db45dd487ee9dcb223dd1f67ef2d21a8a3b2348b330231e6939ef04"
+        },
+        {
+          "file": "D:/nx-brain/docs/nex-brain/06-nexapp-nx-authority-mapping.md",
+          "line_range": [
+            283,
+            283
+          ],
+          "sha256": "1844e9ec1db45dd487ee9dcb223dd1f67ef2d21a8a3b2348b330231e6939ef04"
+        },
+        {
+          "file": "D:/nx-brain/docs/nex-brain/06-nexapp-nx-authority-mapping.md",
+          "line_range": [
+            299,
+            299
+          ],
+          "sha256": "1844e9ec1db45dd487ee9dcb223dd1f67ef2d21a8a3b2348b330231e6939ef04"
+        },
+        {
+          "file": "D:/nx-brain/docs/nex-brain/06-nexapp-nx-authority-mapping.md",
+          "line_range": [
+            314,
+            314
+          ],
+          "sha256": "1844e9ec1db45dd487ee9dcb223dd1f67ef2d21a8a3b2348b330231e6939ef04"
+        },
+        {
+          "file": "D:/nx-brain/docs/nex-brain/06-nexapp-nx-authority-mapping.md",
+          "line_range": [
+            333,
+            333
+          ],
+          "sha256": "1844e9ec1db45dd487ee9dcb223dd1f67ef2d21a8a3b2348b330231e6939ef04"
+        },
+        {
+          "file": "D:/nx-brain/docs/nex-brain/06-nexapp-nx-authority-mapping.md",
+          "line_range": [
+            348,
+            348
+          ],
+          "sha256": "1844e9ec1db45dd487ee9dcb223dd1f67ef2d21a8a3b2348b330231e6939ef04"
+        },
+        {
+          "file": "D:/nx-brain/docs/nex-brain/06-nexapp-nx-authority-mapping.md",
+          "line_range": [
+            358,
+            358
+          ],
+          "sha256": "1844e9ec1db45dd487ee9dcb223dd1f67ef2d21a8a3b2348b330231e6939ef04"
+        },
+        {
+          "file": "D:/nx-brain/docs/nex-brain/06-nexapp-nx-authority-mapping.md",
+          "line_range": [
+            360,
+            360
+          ],
+          "sha256": "1844e9ec1db45dd487ee9dcb223dd1f67ef2d21a8a3b2348b330231e6939ef04"
+        },
+        {
+          "file": "D:/nx-brain/docs/nex-brain/06-nexapp-nx-authority-mapping.md",
+          "line_range": [
+            391,
+            391
+          ],
+          "sha256": "1844e9ec1db45dd487ee9dcb223dd1f67ef2d21a8a3b2348b330231e6939ef04"
+        },
+        {
+          "file": "D:/nx-brain/docs/nex-brain/06-nexapp-nx-authority-mapping.md",
+          "line_range": [
+            407,
+            407
+          ],
+          "sha256": "1844e9ec1db45dd487ee9dcb223dd1f67ef2d21a8a3b2348b330231e6939ef04"
+        },
+        {
+          "file": "D:/nx-brain/docs/nex-brain/06-nexapp-nx-authority-mapping.md",
+          "line_range": [
+            421,
+            421
+          ],
+          "sha256": "1844e9ec1db45dd487ee9dcb223dd1f67ef2d21a8a3b2348b330231e6939ef04"
+        },
+        {
+          "file": "D:/nx-brain/docs/nex-brain/06-nexapp-nx-authority-mapping.md",
+          "line_range": [
+            432,
+            432
+          ],
+          "sha256": "1844e9ec1db45dd487ee9dcb223dd1f67ef2d21a8a3b2348b330231e6939ef04"
+        },
+        {
+          "file": "D:/nx-brain/docs/nex-brain/06-nexapp-nx-authority-mapping.md",
+          "line_range": [
+            450,
+            450
+          ],
+          "sha256": "1844e9ec1db45dd487ee9dcb223dd1f67ef2d21a8a3b2348b330231e6939ef04"
+        },
+        {
+          "file": "D:/nx-brain/docs/nex-brain/06-nexapp-nx-authority-mapping.md",
+          "line_range": [
+            467,
+            467
+          ],
+          "sha256": "1844e9ec1db45dd487ee9dcb223dd1f67ef2d21a8a3b2348b330231e6939ef04"
+        },
+        {
+          "file": "D:/nx-brain/docs/nex-brain/06-nexapp-nx-authority-mapping.md",
+          "line_range": [
+            480,
+            480
+          ],
+          "sha256": "1844e9ec1db45dd487ee9dcb223dd1f67ef2d21a8a3b2348b330231e6939ef04"
+        },
+        {
+          "file": "D:/nx-brain/docs/nex-brain/06-nexapp-nx-authority-mapping.md",
+          "line_range": [
+            482,
+            482
+          ],
+          "sha256": "1844e9ec1db45dd487ee9dcb223dd1f67ef2d21a8a3b2348b330231e6939ef04"
+        },
+        {
+          "file": "D:/nx-brain/docs/nex-brain/06-nexapp-nx-authority-mapping.md",
+          "line_range": [
+            502,
+            502
+          ],
+          "sha256": "1844e9ec1db45dd487ee9dcb223dd1f67ef2d21a8a3b2348b330231e6939ef04"
+        },
+        {
+          "file": "D:/nx-brain/docs/nex-brain/06-nexapp-nx-authority-mapping.md",
+          "line_range": [
+            518,
+            518
+          ],
+          "sha256": "1844e9ec1db45dd487ee9dcb223dd1f67ef2d21a8a3b2348b330231e6939ef04"
+        },
+        {
+          "file": "D:/nx-brain/docs/nex-brain/06-nexapp-nx-authority-mapping.md",
+          "line_range": [
+            528,
+            528
+          ],
+          "sha256": "1844e9ec1db45dd487ee9dcb223dd1f67ef2d21a8a3b2348b330231e6939ef04"
+        },
+        {
+          "file": "D:/nx-brain/docs/nex-brain/06-nexapp-nx-authority-mapping.md",
+          "line_range": [
+            541,
+            541
+          ],
+          "sha256": "1844e9ec1db45dd487ee9dcb223dd1f67ef2d21a8a3b2348b330231e6939ef04"
+        },
+        {
+          "file": "D:/nx-brain/docs/nex-brain/06-nexapp-nx-authority-mapping.md",
+          "line_range": [
+            556,
+            556
+          ],
+          "sha256": "1844e9ec1db45dd487ee9dcb223dd1f67ef2d21a8a3b2348b330231e6939ef04"
+        },
+        {
+          "file": "D:/nx-brain/docs/nex-brain/06-nexapp-nx-authority-mapping.md",
+          "line_range": [
+            583,
+            583
+          ],
+          "sha256": "1844e9ec1db45dd487ee9dcb223dd1f67ef2d21a8a3b2348b330231e6939ef04"
+        },
+        {
+          "file": "D:/nx-brain/docs/nex-brain/06-nexapp-nx-authority-mapping.md",
+          "line_range": [
+            595,
+            595
+          ],
+          "sha256": "1844e9ec1db45dd487ee9dcb223dd1f67ef2d21a8a3b2348b330231e6939ef04"
+        },
+        {
+          "file": "D:/nx-brain/docs/nex-brain/06-nexapp-nx-authority-mapping.md",
+          "line_range": [
+            599,
+            599
+          ],
+          "sha256": "1844e9ec1db45dd487ee9dcb223dd1f67ef2d21a8a3b2348b330231e6939ef04"
+        },
+        {
+          "file": "D:/nx-brain/docs/nex-brain/06-nexapp-nx-authority-mapping.md",
+          "line_range": [
+            615,
+            615
+          ],
+          "sha256": "1844e9ec1db45dd487ee9dcb223dd1f67ef2d21a8a3b2348b330231e6939ef04"
+        },
+        {
+          "file": "D:/nx-brain/docs/nex-brain/06-nexapp-nx-authority-mapping.md",
+          "line_range": [
+            621,
+            621
+          ],
+          "sha256": "1844e9ec1db45dd487ee9dcb223dd1f67ef2d21a8a3b2348b330231e6939ef04"
+        },
+        {
+          "file": "D:/nx-brain/docs/nex-brain/06-nexapp-nx-authority-mapping.md",
+          "line_range": [
+            657,
+            657
+          ],
+          "sha256": "1844e9ec1db45dd487ee9dcb223dd1f67ef2d21a8a3b2348b330231e6939ef04"
+        },
+        {
+          "file": "D:/nx-brain/docs/nex-brain/06-nexapp-nx-authority-mapping.md",
+          "line_range": [
+            670,
+            670
+          ],
+          "sha256": "1844e9ec1db45dd487ee9dcb223dd1f67ef2d21a8a3b2348b330231e6939ef04"
+        },
+        {
+          "file": "D:/nx-brain/docs/nex-brain/06-nexapp-nx-authority-mapping.md",
+          "line_range": [
+            687,
+            687
+          ],
+          "sha256": "1844e9ec1db45dd487ee9dcb223dd1f67ef2d21a8a3b2348b330231e6939ef04"
+        },
+        {
+          "file": "D:/nx-brain/docs/nex-brain/06-nexapp-nx-authority-mapping.md",
+          "line_range": [
+            705,
+            705
+          ],
+          "sha256": "1844e9ec1db45dd487ee9dcb223dd1f67ef2d21a8a3b2348b330231e6939ef04"
+        },
+        {
+          "file": "D:/nx-brain/docs/nex-brain/06-nexapp-nx-authority-mapping.md",
+          "line_range": [
+            735,
+            735
+          ],
+          "sha256": "1844e9ec1db45dd487ee9dcb223dd1f67ef2d21a8a3b2348b330231e6939ef04"
+        },
+        {
+          "file": "D:/nx-brain/docs/nex-brain/06-nexapp-nx-authority-mapping.md",
+          "line_range": [
+            763,
+            763
+          ],
+          "sha256": "1844e9ec1db45dd487ee9dcb223dd1f67ef2d21a8a3b2348b330231e6939ef04"
+        },
+        {
+          "file": "D:/nx-brain/docs/nex-brain/06-nexapp-nx-authority-mapping.md",
+          "line_range": [
+            786,
+            786
+          ],
+          "sha256": "1844e9ec1db45dd487ee9dcb223dd1f67ef2d21a8a3b2348b330231e6939ef04"
+        },
+        {
+          "file": "D:/nx-brain/docs/nex-brain/06-nexapp-nx-authority-mapping.md",
+          "line_range": [
+            798,
+            798
+          ],
+          "sha256": "1844e9ec1db45dd487ee9dcb223dd1f67ef2d21a8a3b2348b330231e6939ef04"
+        },
+        {
+          "file": "D:/nx-brain/docs/nex-brain/06-nexapp-nx-authority-mapping.md",
+          "line_range": [
+            811,
+            811
+          ],
+          "sha256": "1844e9ec1db45dd487ee9dcb223dd1f67ef2d21a8a3b2348b330231e6939ef04"
+        }
+      ],
+      "observed_source_classifications": [
+        {
+          "repository_identity": "mixed-legacy-and-canonical",
+          "slug": "docs/nex-brain/06-nexapp-nx-authority-mapping.md"
+        },
+        {
+          "repository_identity": "mixed-legacy-and-canonical",
+          "slug": "docs/nex-brain/06-nexapp-nx-authority-mapping.md"
+        },
+        {
+          "repository_identity": "mixed-legacy-and-canonical",
+          "slug": "docs/nex-brain/06-nexapp-nx-authority-mapping.md"
+        },
+        {
+          "repository_identity": "mixed-legacy-and-canonical",
+          "slug": "docs/nex-brain/06-nexapp-nx-authority-mapping.md"
+        },
+        {
+          "repository_identity": "mixed-legacy-and-canonical",
+          "slug": "docs/nex-brain/06-nexapp-nx-authority-mapping.md"
+        },
+        {
+          "repository_identity": "mixed-legacy-and-canonical",
+          "slug": "docs/nex-brain/06-nexapp-nx-authority-mapping.md"
+        },
+        {
+          "repository_identity": "mixed-legacy-and-canonical",
+          "slug": "docs/nex-brain/06-nexapp-nx-authority-mapping.md"
+        },
+        {
+          "repository_identity": "mixed-legacy-and-canonical",
+          "slug": "docs/nex-brain/06-nexapp-nx-authority-mapping.md"
+        },
+        {
+          "repository_identity": "mixed-legacy-and-canonical",
+          "slug": "docs/nex-brain/06-nexapp-nx-authority-mapping.md"
+        },
+        {
+          "repository_identity": "mixed-legacy-and-canonical",
+          "slug": "docs/nex-brain/06-nexapp-nx-authority-mapping.md"
+        },
+        {
+          "repository_identity": "mixed-legacy-and-canonical",
+          "slug": "docs/nex-brain/06-nexapp-nx-authority-mapping.md"
+        },
+        {
+          "repository_identity": "mixed-legacy-and-canonical",
+          "slug": "docs/nex-brain/06-nexapp-nx-authority-mapping.md"
+        },
+        {
+          "repository_identity": "mixed-legacy-and-canonical",
+          "slug": "docs/nex-brain/06-nexapp-nx-authority-mapping.md"
+        },
+        {
+          "repository_identity": "mixed-legacy-and-canonical",
+          "slug": "docs/nex-brain/06-nexapp-nx-authority-mapping.md"
+        },
+        {
+          "repository_identity": "mixed-legacy-and-canonical",
+          "slug": "docs/nex-brain/06-nexapp-nx-authority-mapping.md"
+        },
+        {
+          "repository_identity": "mixed-legacy-and-canonical",
+          "slug": "docs/nex-brain/06-nexapp-nx-authority-mapping.md"
+        },
+        {
+          "repository_identity": "mixed-legacy-and-canonical",
+          "slug": "docs/nex-brain/06-nexapp-nx-authority-mapping.md"
+        },
+        {
+          "repository_identity": "mixed-legacy-and-canonical",
+          "slug": "docs/nex-brain/06-nexapp-nx-authority-mapping.md"
+        },
+        {
+          "repository_identity": "mixed-legacy-and-canonical",
+          "slug": "docs/nex-brain/06-nexapp-nx-authority-mapping.md"
+        },
+        {
+          "repository_identity": "mixed-legacy-and-canonical",
+          "slug": "docs/nex-brain/06-nexapp-nx-authority-mapping.md"
+        },
+        {
+          "repository_identity": "mixed-legacy-and-canonical",
+          "slug": "docs/nex-brain/06-nexapp-nx-authority-mapping.md"
+        },
+        {
+          "repository_identity": "mixed-legacy-and-canonical",
+          "slug": "docs/nex-brain/06-nexapp-nx-authority-mapping.md"
+        },
+        {
+          "repository_identity": "mixed-legacy-and-canonical",
+          "slug": "docs/nex-brain/06-nexapp-nx-authority-mapping.md"
+        },
+        {
+          "repository_identity": "mixed-legacy-and-canonical",
+          "slug": "docs/nex-brain/06-nexapp-nx-authority-mapping.md"
+        },
+        {
+          "repository_identity": "mixed-legacy-and-canonical",
+          "slug": "docs/nex-brain/06-nexapp-nx-authority-mapping.md"
+        },
+        {
+          "repository_identity": "mixed-legacy-and-canonical",
+          "slug": "docs/nex-brain/06-nexapp-nx-authority-mapping.md"
+        },
+        {
+          "repository_identity": "mixed-legacy-and-canonical",
+          "slug": "docs/nex-brain/06-nexapp-nx-authority-mapping.md"
+        },
+        {
+          "repository_identity": "mixed-legacy-and-canonical",
+          "slug": "docs/nex-brain/06-nexapp-nx-authority-mapping.md"
+        },
+        {
+          "repository_identity": "mixed-legacy-and-canonical",
+          "slug": "docs/nex-brain/06-nexapp-nx-authority-mapping.md"
+        },
+        {
+          "repository_identity": "mixed-legacy-and-canonical",
+          "slug": "docs/nex-brain/06-nexapp-nx-authority-mapping.md"
+        },
+        {
+          "repository_identity": "mixed-legacy-and-canonical",
+          "slug": "docs/nex-brain/06-nexapp-nx-authority-mapping.md"
+        },
+        {
+          "repository_identity": "mixed-legacy-and-canonical",
+          "slug": "docs/nex-brain/06-nexapp-nx-authority-mapping.md"
+        },
+        {
+          "repository_identity": "mixed-legacy-and-canonical",
+          "slug": "docs/nex-brain/06-nexapp-nx-authority-mapping.md"
+        },
+        {
+          "repository_identity": "mixed-legacy-and-canonical",
+          "slug": "docs/nex-brain/06-nexapp-nx-authority-mapping.md"
+        },
+        {
+          "repository_identity": "mixed-legacy-and-canonical",
+          "slug": "docs/nex-brain/06-nexapp-nx-authority-mapping.md"
+        },
+        {
+          "repository_identity": "mixed-legacy-and-canonical",
+          "slug": "docs/nex-brain/06-nexapp-nx-authority-mapping.md"
+        },
+        {
+          "repository_identity": "mixed-legacy-and-canonical",
+          "slug": "docs/nex-brain/06-nexapp-nx-authority-mapping.md"
+        },
+        {
+          "repository_identity": "mixed-legacy-and-canonical",
+          "slug": "docs/nex-brain/06-nexapp-nx-authority-mapping.md"
+        },
+        {
+          "repository_identity": "mixed-legacy-and-canonical",
+          "slug": "docs/nex-brain/06-nexapp-nx-authority-mapping.md"
+        },
+        {
+          "repository_identity": "mixed-legacy-and-canonical",
+          "slug": "docs/nex-brain/06-nexapp-nx-authority-mapping.md"
+        },
+        {
+          "repository_identity": "mixed-legacy-and-canonical",
+          "slug": "docs/nex-brain/06-nexapp-nx-authority-mapping.md"
+        },
+        {
+          "repository_identity": "mixed-legacy-and-canonical",
+          "slug": "docs/nex-brain/06-nexapp-nx-authority-mapping.md"
+        },
+        {
+          "repository_identity": "mixed-legacy-and-canonical",
+          "slug": "docs/nex-brain/06-nexapp-nx-authority-mapping.md"
+        },
+        {
+          "repository_identity": "mixed-legacy-and-canonical",
+          "slug": "docs/nex-brain/06-nexapp-nx-authority-mapping.md"
+        },
+        {
+          "repository_identity": "mixed-legacy-and-canonical",
+          "slug": "docs/nex-brain/06-nexapp-nx-authority-mapping.md"
+        },
+        {
+          "repository_identity": "mixed-legacy-and-canonical",
+          "slug": "docs/nex-brain/06-nexapp-nx-authority-mapping.md"
+        },
+        {
+          "repository_identity": "mixed-legacy-and-canonical",
+          "slug": "docs/nex-brain/06-nexapp-nx-authority-mapping.md"
+        },
+        {
+          "repository_identity": "mixed-legacy-and-canonical",
+          "slug": "docs/nex-brain/06-nexapp-nx-authority-mapping.md"
+        },
+        {
+          "repository_identity": "mixed-legacy-and-canonical",
+          "slug": "docs/nex-brain/06-nexapp-nx-authority-mapping.md"
+        },
+        {
+          "repository_identity": "mixed-legacy-and-canonical",
+          "slug": "docs/nex-brain/06-nexapp-nx-authority-mapping.md"
+        },
+        {
+          "repository_identity": "mixed-legacy-and-canonical",
+          "slug": "docs/nex-brain/06-nexapp-nx-authority-mapping.md"
+        },
+        {
+          "repository_identity": "mixed-legacy-and-canonical",
+          "slug": "docs/nex-brain/06-nexapp-nx-authority-mapping.md"
+        }
+      ],
+      "pass": true,
+      "query": "How many sections does docs/nex-brain/06-nexapp-nx-authority-mapping.md have?",
+      "rationale": "Doc 2 has 1 H1 + 15 H2 + 36 H3 + 0 H4 = 52 headings (verified by grep)."
+    },
+    {
+      "checks": [
+        {
+          "expected": "21",
+          "name": "answer_exact",
+          "observed": "21",
+          "ok": true
+        }
+      ],
+      "class": "positive",
+      "id": "P4",
+      "observed_answer": "21",
+      "observed_provenance": [
+        {
+          "file": "D:/nx-brain/docs/nex-brain/research/R0009-nex-understands-nx.md",
+          "line_range": [
+            24,
+            24
+          ],
+          "sha256": "9bfcdcd8b32f0609a5c5643ab51bfbce2bc3c46519a5d6653525cfb5dcc7747b"
+        },
+        {
+          "file": "D:/nx-brain/docs/nex-brain/research/R0009-nex-understands-nx.md",
+          "line_range": [
+            26,
+            26
+          ],
+          "sha256": "9bfcdcd8b32f0609a5c5643ab51bfbce2bc3c46519a5d6653525cfb5dcc7747b"
+        },
+        {
+          "file": "D:/nx-brain/docs/nex-brain/research/R0009-nex-understands-nx.md",
+          "line_range": [
+            44,
+            44
+          ],
+          "sha256": "9bfcdcd8b32f0609a5c5643ab51bfbce2bc3c46519a5d6653525cfb5dcc7747b"
+        },
+        {
+          "file": "D:/nx-brain/docs/nex-brain/research/R0009-nex-understands-nx.md",
+          "line_range": [
+            59,
+            59
+          ],
+          "sha256": "9bfcdcd8b32f0609a5c5643ab51bfbce2bc3c46519a5d6653525cfb5dcc7747b"
+        },
+        {
+          "file": "D:/nx-brain/docs/nex-brain/research/R0009-nex-understands-nx.md",
+          "line_range": [
+            76,
+            76
+          ],
+          "sha256": "9bfcdcd8b32f0609a5c5643ab51bfbce2bc3c46519a5d6653525cfb5dcc7747b"
+        },
+        {
+          "file": "D:/nx-brain/docs/nex-brain/research/R0009-nex-understands-nx.md",
+          "line_range": [
+            97,
+            97
+          ],
+          "sha256": "9bfcdcd8b32f0609a5c5643ab51bfbce2bc3c46519a5d6653525cfb5dcc7747b"
+        },
+        {
+          "file": "D:/nx-brain/docs/nex-brain/research/R0009-nex-understands-nx.md",
+          "line_range": [
+            110,
+            110
+          ],
+          "sha256": "9bfcdcd8b32f0609a5c5643ab51bfbce2bc3c46519a5d6653525cfb5dcc7747b"
+        },
+        {
+          "file": "D:/nx-brain/docs/nex-brain/research/R0009-nex-understands-nx.md",
+          "line_range": [
+            129,
+            129
+          ],
+          "sha256": "9bfcdcd8b32f0609a5c5643ab51bfbce2bc3c46519a5d6653525cfb5dcc7747b"
+        },
+        {
+          "file": "D:/nx-brain/docs/nex-brain/research/R0009-nex-understands-nx.md",
+          "line_range": [
+            144,
+            144
+          ],
+          "sha256": "9bfcdcd8b32f0609a5c5643ab51bfbce2bc3c46519a5d6653525cfb5dcc7747b"
+        },
+        {
+          "file": "D:/nx-brain/docs/nex-brain/research/R0009-nex-understands-nx.md",
+          "line_range": [
+            165,
+            165
+          ],
+          "sha256": "9bfcdcd8b32f0609a5c5643ab51bfbce2bc3c46519a5d6653525cfb5dcc7747b"
+        },
+        {
+          "file": "D:/nx-brain/docs/nex-brain/research/R0009-nex-understands-nx.md",
+          "line_range": [
+            199,
+            199
+          ],
+          "sha256": "9bfcdcd8b32f0609a5c5643ab51bfbce2bc3c46519a5d6653525cfb5dcc7747b"
+        },
+        {
+          "file": "D:/nx-brain/docs/nex-brain/research/R0009-nex-understands-nx.md",
+          "line_range": [
+            205,
+            205
+          ],
+          "sha256": "9bfcdcd8b32f0609a5c5643ab51bfbce2bc3c46519a5d6653525cfb5dcc7747b"
+        },
+        {
+          "file": "D:/nx-brain/docs/nex-brain/research/R0009-nex-understands-nx.md",
+          "line_range": [
+            222,
+            222
+          ],
+          "sha256": "9bfcdcd8b32f0609a5c5643ab51bfbce2bc3c46519a5d6653525cfb5dcc7747b"
+        },
+        {
+          "file": "D:/nx-brain/docs/nex-brain/research/R0009-nex-understands-nx.md",
+          "line_range": [
+            243,
+            243
+          ],
+          "sha256": "9bfcdcd8b32f0609a5c5643ab51bfbce2bc3c46519a5d6653525cfb5dcc7747b"
+        },
+        {
+          "file": "D:/nx-brain/docs/nex-brain/research/R0009-nex-understands-nx.md",
+          "line_range": [
+            261,
+            261
+          ],
+          "sha256": "9bfcdcd8b32f0609a5c5643ab51bfbce2bc3c46519a5d6653525cfb5dcc7747b"
+        },
+        {
+          "file": "D:/nx-brain/docs/nex-brain/research/R0009-nex-understands-nx.md",
+          "line_range": [
+            270,
+            270
+          ],
+          "sha256": "9bfcdcd8b32f0609a5c5643ab51bfbce2bc3c46519a5d6653525cfb5dcc7747b"
+        },
+        {
+          "file": "D:/nx-brain/docs/nex-brain/research/R0009-nex-understands-nx.md",
+          "line_range": [
+            288,
+            288
+          ],
+          "sha256": "9bfcdcd8b32f0609a5c5643ab51bfbce2bc3c46519a5d6653525cfb5dcc7747b"
+        },
+        {
+          "file": "D:/nx-brain/docs/nex-brain/research/R0009-nex-understands-nx.md",
+          "line_range": [
+            297,
+            297
+          ],
+          "sha256": "9bfcdcd8b32f0609a5c5643ab51bfbce2bc3c46519a5d6653525cfb5dcc7747b"
+        },
+        {
+          "file": "D:/nx-brain/docs/nex-brain/research/R0009-nex-understands-nx.md",
+          "line_range": [
+            314,
+            314
+          ],
+          "sha256": "9bfcdcd8b32f0609a5c5643ab51bfbce2bc3c46519a5d6653525cfb5dcc7747b"
+        },
+        {
+          "file": "D:/nx-brain/docs/nex-brain/research/R0009-nex-understands-nx.md",
+          "line_range": [
+            341,
+            341
+          ],
+          "sha256": "9bfcdcd8b32f0609a5c5643ab51bfbce2bc3c46519a5d6653525cfb5dcc7747b"
+        },
+        {
+          "file": "D:/nx-brain/docs/nex-brain/research/R0009-nex-understands-nx.md",
+          "line_range": [
+            355,
+            355
+          ],
+          "sha256": "9bfcdcd8b32f0609a5c5643ab51bfbce2bc3c46519a5d6653525cfb5dcc7747b"
+        }
+      ],
+      "observed_source_classifications": [
+        {
+          "repository_identity": "canonical-nx",
+          "slug": "docs/nex-brain/research/R0009-nex-understands-nx.md"
+        },
+        {
+          "repository_identity": "canonical-nx",
+          "slug": "docs/nex-brain/research/R0009-nex-understands-nx.md"
+        },
+        {
+          "repository_identity": "canonical-nx",
+          "slug": "docs/nex-brain/research/R0009-nex-understands-nx.md"
+        },
+        {
+          "repository_identity": "canonical-nx",
+          "slug": "docs/nex-brain/research/R0009-nex-understands-nx.md"
+        },
+        {
+          "repository_identity": "canonical-nx",
+          "slug": "docs/nex-brain/research/R0009-nex-understands-nx.md"
+        },
+        {
+          "repository_identity": "canonical-nx",
+          "slug": "docs/nex-brain/research/R0009-nex-understands-nx.md"
+        },
+        {
+          "repository_identity": "canonical-nx",
+          "slug": "docs/nex-brain/research/R0009-nex-understands-nx.md"
+        },
+        {
+          "repository_identity": "canonical-nx",
+          "slug": "docs/nex-brain/research/R0009-nex-understands-nx.md"
+        },
+        {
+          "repository_identity": "canonical-nx",
+          "slug": "docs/nex-brain/research/R0009-nex-understands-nx.md"
+        },
+        {
+          "repository_identity": "canonical-nx",
+          "slug": "docs/nex-brain/research/R0009-nex-understands-nx.md"
+        },
+        {
+          "repository_identity": "canonical-nx",
+          "slug": "docs/nex-brain/research/R0009-nex-understands-nx.md"
+        },
+        {
+          "repository_identity": "canonical-nx",
+          "slug": "docs/nex-brain/research/R0009-nex-understands-nx.md"
+        },
+        {
+          "repository_identity": "canonical-nx",
+          "slug": "docs/nex-brain/research/R0009-nex-understands-nx.md"
+        },
+        {
+          "repository_identity": "canonical-nx",
+          "slug": "docs/nex-brain/research/R0009-nex-understands-nx.md"
+        },
+        {
+          "repository_identity": "canonical-nx",
+          "slug": "docs/nex-brain/research/R0009-nex-understands-nx.md"
+        },
+        {
+          "repository_identity": "canonical-nx",
+          "slug": "docs/nex-brain/research/R0009-nex-understands-nx.md"
+        },
+        {
+          "repository_identity": "canonical-nx",
+          "slug": "docs/nex-brain/research/R0009-nex-understands-nx.md"
+        },
+        {
+          "repository_identity": "canonical-nx",
+          "slug": "docs/nex-brain/research/R0009-nex-understands-nx.md"
+        },
+        {
+          "repository_identity": "canonical-nx",
+          "slug": "docs/nex-brain/research/R0009-nex-understands-nx.md"
+        },
+        {
+          "repository_identity": "canonical-nx",
+          "slug": "docs/nex-brain/research/R0009-nex-understands-nx.md"
+        },
+        {
+          "repository_identity": "canonical-nx",
+          "slug": "docs/nex-brain/research/R0009-nex-understands-nx.md"
+        }
+      ],
+      "pass": true,
+      "query": "How many sections does docs/nex-brain/research/R0009-nex-understands-nx.md have?",
+      "rationale": "Doc 3 has 1 H1 + 14 H2 + 6 H3 = 21 headings (verified by grep)."
+    },
+    {
+      "checks": [
+        {
+          "expected": "yes",
+          "name": "answer_exact",
+          "observed": "yes",
+          "ok": true
+        },
+        {
+          "expected_min": 1,
+          "name": "provenance_min_rows",
+          "observed_count": 5,
+          "ok": true
+        },
+        {
+          "expected": "canonical-nx",
+          "name": "source_classification_required",
+          "observed": [
+            {
+              "repository_identity": "canonical-nx",
+              "slug": "docs/nex-brain/nx-understanding/01-architecture-snapshot.md"
+            },
+            {
+              "repository_identity": "canonical-nx",
+              "slug": "docs/nex-brain/nx-understanding/01-architecture-snapshot.md"
+            },
+            {
+              "repository_identity": "canonical-nx",
+              "slug": "docs/nex-brain/nx-understanding/01-architecture-snapshot.md"
+            },
+            {
+              "repository_identity": "canonical-nx",
+              "slug": "docs/nex-brain/nx-understanding/01-architecture-snapshot.md"
+            },
+            {
+              "repository_identity": "canonical-nx",
+              "slug": "docs/nex-brain/nx-understanding/01-architecture-snapshot.md"
+            }
+          ],
+          "ok": true
+        }
+      ],
+      "class": "positive",
+      "id": "P5",
+      "observed_answer": "yes",
+      "observed_provenance": [
+        {
+          "file": "D:/nx-brain/docs/nex-brain/nx-understanding/01-architecture-snapshot.md",
+          "line_range": [
+            40,
+            50
+          ],
+          "sha256": "29ed52e014cf0b91251b9630ff93bfef90f5355f8b17e471d3da581dde5884ff"
+        },
+        {
+          "file": "D:/nx-brain/docs/nex-brain/nx-understanding/01-architecture-snapshot.md",
+          "line_range": [
+            56,
+            56
+          ],
+          "sha256": "29ed52e014cf0b91251b9630ff93bfef90f5355f8b17e471d3da581dde5884ff"
+        },
+        {
+          "file": "D:/nx-brain/docs/nex-brain/nx-understanding/01-architecture-snapshot.md",
+          "line_range": [
+            58,
+            66
+          ],
+          "sha256": "29ed52e014cf0b91251b9630ff93bfef90f5355f8b17e471d3da581dde5884ff"
+        },
+        {
+          "file": "D:/nx-brain/docs/nex-brain/nx-understanding/01-architecture-snapshot.md",
+          "line_range": [
+            111,
+            111
+          ],
+          "sha256": "29ed52e014cf0b91251b9630ff93bfef90f5355f8b17e471d3da581dde5884ff"
+        },
+        {
+          "file": "D:/nx-brain/docs/nex-brain/nx-understanding/01-architecture-snapshot.md",
+          "line_range": [
+            120,
+            127
+          ],
+          "sha256": "29ed52e014cf0b91251b9630ff93bfef90f5355f8b17e471d3da581dde5884ff"
+        }
+      ],
+      "observed_source_classifications": [
+        {
+          "repository_identity": "canonical-nx",
+          "slug": "docs/nex-brain/nx-understanding/01-architecture-snapshot.md"
+        },
+        {
+          "repository_identity": "canonical-nx",
+          "slug": "docs/nex-brain/nx-understanding/01-architecture-snapshot.md"
+        },
+        {
+          "repository_identity": "canonical-nx",
+          "slug": "docs/nex-brain/nx-understanding/01-architecture-snapshot.md"
+        },
+        {
+          "repository_identity": "canonical-nx",
+          "slug": "docs/nex-brain/nx-understanding/01-architecture-snapshot.md"
+        },
+        {
+          "repository_identity": "canonical-nx",
+          "slug": "docs/nex-brain/nx-understanding/01-architecture-snapshot.md"
+        }
+      ],
+      "pass": true,
+      "query": "Does docs/nex-brain/nx-understanding/01-architecture-snapshot.md mention Supabase?",
+      "rationale": "Doc 1 has 7 Supabase occurrences incl. heading '## 3. Canonical Supabase project' at line 56."
+    },
+    {
+      "checks": [
+        {
+          "expected": "yes",
+          "name": "answer_exact",
+          "observed": "yes",
+          "ok": true
+        },
+        {
+          "expected_min": 1,
+          "name": "provenance_min_rows",
+          "observed_count": 5,
+          "ok": true
+        },
+        {
+          "expected": "canonical-nx",
+          "name": "source_classification_required",
+          "observed": [
+            {
+              "repository_identity": "canonical-nx",
+              "slug": "docs/nex-brain/nx-understanding/01-architecture-snapshot.md"
+            },
+            {
+              "repository_identity": "canonical-nx",
+              "slug": "docs/nex-brain/nx-understanding/01-architecture-snapshot.md"
+            },
+            {
+              "repository_identity": "canonical-nx",
+              "slug": "docs/nex-brain/nx-understanding/01-architecture-snapshot.md"
+            },
+            {
+              "repository_identity": "canonical-nx",
+              "slug": "docs/nex-brain/nx-understanding/01-architecture-snapshot.md"
+            },
+            {
+              "repository_identity": "canonical-nx",
+              "slug": "docs/nex-brain/nx-understanding/01-architecture-snapshot.md"
+            }
+          ],
+          "ok": true
+        }
+      ],
+      "class": "positive",
+      "id": "P6",
+      "observed_answer": "yes",
+      "observed_provenance": [
+        {
+          "file": "D:/nx-brain/docs/nex-brain/nx-understanding/01-architecture-snapshot.md",
+          "line_range": [
+            24,
+            34
+          ],
+          "sha256": "29ed52e014cf0b91251b9630ff93bfef90f5355f8b17e471d3da581dde5884ff"
+        },
+        {
+          "file": "D:/nx-brain/docs/nex-brain/nx-understanding/01-architecture-snapshot.md",
+          "line_range": [
+            105,
+            105
+          ],
+          "sha256": "29ed52e014cf0b91251b9630ff93bfef90f5355f8b17e471d3da581dde5884ff"
+        },
+        {
+          "file": "D:/nx-brain/docs/nex-brain/nx-understanding/01-architecture-snapshot.md",
+          "line_range": [
+            193,
+            201
+          ],
+          "sha256": "29ed52e014cf0b91251b9630ff93bfef90f5355f8b17e471d3da581dde5884ff"
+        },
+        {
+          "file": "D:/nx-brain/docs/nex-brain/nx-understanding/01-architecture-snapshot.md",
+          "line_range": [
+            229,
+            229
+          ],
+          "sha256": "29ed52e014cf0b91251b9630ff93bfef90f5355f8b17e471d3da581dde5884ff"
+        },
+        {
+          "file": "D:/nx-brain/docs/nex-brain/nx-understanding/01-architecture-snapshot.md",
+          "line_range": [
+            235,
+            235
+          ],
+          "sha256": "29ed52e014cf0b91251b9630ff93bfef90f5355f8b17e471d3da581dde5884ff"
+        }
+      ],
+      "observed_source_classifications": [
+        {
+          "repository_identity": "canonical-nx",
+          "slug": "docs/nex-brain/nx-understanding/01-architecture-snapshot.md"
+        },
+        {
+          "repository_identity": "canonical-nx",
+          "slug": "docs/nex-brain/nx-understanding/01-architecture-snapshot.md"
+        },
+        {
+          "repository_identity": "canonical-nx",
+          "slug": "docs/nex-brain/nx-understanding/01-architecture-snapshot.md"
+        },
+        {
+          "repository_identity": "canonical-nx",
+          "slug": "docs/nex-brain/nx-understanding/01-architecture-snapshot.md"
+        },
+        {
+          "repository_identity": "canonical-nx",
+          "slug": "docs/nex-brain/nx-understanding/01-architecture-snapshot.md"
+        }
+      ],
+      "pass": true,
+      "query": "Does docs/nex-brain/nx-understanding/01-architecture-snapshot.md mention Launch 1?",
+      "rationale": "Doc 1 has 'Launch 1' in list item at line 229 (D:/nx main worktree off-limits)."
+    },
+    {
+      "checks": [
+        {
+          "expected": "yes",
+          "name": "answer_exact",
+          "observed": "yes",
+          "ok": true
+        },
+        {
+          "expected_min": 1,
+          "name": "provenance_min_rows",
+          "observed_count": 5,
+          "ok": true
+        },
+        {
+          "expected": "mixed-legacy-and-canonical",
+          "name": "source_classification_required",
+          "observed": [
+            {
+              "repository_identity": "mixed-legacy-and-canonical",
+              "slug": "docs/nex-brain/06-nexapp-nx-authority-mapping.md"
+            },
+            {
+              "repository_identity": "mixed-legacy-and-canonical",
+              "slug": "docs/nex-brain/06-nexapp-nx-authority-mapping.md"
+            },
+            {
+              "repository_identity": "mixed-legacy-and-canonical",
+              "slug": "docs/nex-brain/06-nexapp-nx-authority-mapping.md"
+            },
+            {
+              "repository_identity": "mixed-legacy-and-canonical",
+              "slug": "docs/nex-brain/06-nexapp-nx-authority-mapping.md"
+            },
+            {
+              "repository_identity": "mixed-legacy-and-canonical",
+              "slug": "docs/nex-brain/06-nexapp-nx-authority-mapping.md"
+            }
+          ],
+          "ok": true
+        }
+      ],
+      "class": "positive",
+      "id": "P7",
+      "observed_answer": "yes",
+      "observed_provenance": [
+        {
+          "file": "D:/nx-brain/docs/nex-brain/06-nexapp-nx-authority-mapping.md",
+          "line_range": [
+            131,
+            131
+          ],
+          "sha256": "1844e9ec1db45dd487ee9dcb223dd1f67ef2d21a8a3b2348b330231e6939ef04"
+        },
+        {
+          "file": "D:/nx-brain/docs/nex-brain/06-nexapp-nx-authority-mapping.md",
+          "line_range": [
+            233,
+            234
+          ],
+          "sha256": "1844e9ec1db45dd487ee9dcb223dd1f67ef2d21a8a3b2348b330231e6939ef04"
+        },
+        {
+          "file": "D:/nx-brain/docs/nex-brain/06-nexapp-nx-authority-mapping.md",
+          "line_range": [
+            251,
+            253
+          ],
+          "sha256": "1844e9ec1db45dd487ee9dcb223dd1f67ef2d21a8a3b2348b330231e6939ef04"
+        },
+        {
+          "file": "D:/nx-brain/docs/nex-brain/06-nexapp-nx-authority-mapping.md",
+          "line_range": [
+            360,
+            360
+          ],
+          "sha256": "1844e9ec1db45dd487ee9dcb223dd1f67ef2d21a8a3b2348b330231e6939ef04"
+        },
+        {
+          "file": "D:/nx-brain/docs/nex-brain/06-nexapp-nx-authority-mapping.md",
+          "line_range": [
+            813,
+            826
+          ],
+          "sha256": "1844e9ec1db45dd487ee9dcb223dd1f67ef2d21a8a3b2348b330231e6939ef04"
+        }
+      ],
+      "observed_source_classifications": [
+        {
+          "repository_identity": "mixed-legacy-and-canonical",
+          "slug": "docs/nex-brain/06-nexapp-nx-authority-mapping.md"
+        },
+        {
+          "repository_identity": "mixed-legacy-and-canonical",
+          "slug": "docs/nex-brain/06-nexapp-nx-authority-mapping.md"
+        },
+        {
+          "repository_identity": "mixed-legacy-and-canonical",
+          "slug": "docs/nex-brain/06-nexapp-nx-authority-mapping.md"
+        },
+        {
+          "repository_identity": "mixed-legacy-and-canonical",
+          "slug": "docs/nex-brain/06-nexapp-nx-authority-mapping.md"
+        },
+        {
+          "repository_identity": "mixed-legacy-and-canonical",
+          "slug": "docs/nex-brain/06-nexapp-nx-authority-mapping.md"
+        }
+      ],
+      "pass": true,
+      "query": "Does docs/nex-brain/06-nexapp-nx-authority-mapping.md mention nex-agent-runtime?",
+      "rationale": "Doc 2 heading '### 2.1 NEXAPP implementation — src/lib/nex-agent-runtime/identity.ts' at line 131. nex-agent-runtime is LEGACY NEXAPP."
+    },
+    {
+      "checks": [
+        {
+          "expected": "yes",
+          "name": "answer_exact",
+          "observed": "yes",
+          "ok": true
+        },
+        {
+          "expected_min": 1,
+          "name": "provenance_min_rows",
+          "observed_count": 3,
+          "ok": true
+        },
+        {
+          "expected": "canonical-nx",
+          "name": "source_classification_required",
+          "observed": [
+            {
+              "repository_identity": "canonical-nx",
+              "slug": "docs/nex-brain/research/R0009-nex-understands-nx.md"
+            },
+            {
+              "repository_identity": "canonical-nx",
+              "slug": "docs/nex-brain/research/R0009-nex-understands-nx.md"
+            },
+            {
+              "repository_identity": "canonical-nx",
+              "slug": "docs/nex-brain/research/R0009-nex-understands-nx.md"
+            }
+          ],
+          "ok": true
+        }
+      ],
+      "class": "positive",
+      "id": "P8",
+      "observed_answer": "yes",
+      "observed_provenance": [
+        {
+          "file": "D:/nx-brain/docs/nex-brain/research/R0009-nex-understands-nx.md",
+          "line_range": [
+            167,
+            170
+          ],
+          "sha256": "9bfcdcd8b32f0609a5c5643ab51bfbce2bc3c46519a5d6653525cfb5dcc7747b"
+        },
+        {
+          "file": "D:/nx-brain/docs/nex-brain/research/R0009-nex-understands-nx.md",
+          "line_range": [
+            267,
+            267
+          ],
+          "sha256": "9bfcdcd8b32f0609a5c5643ab51bfbce2bc3c46519a5d6653525cfb5dcc7747b"
+        },
+        {
+          "file": "D:/nx-brain/docs/nex-brain/research/R0009-nex-understands-nx.md",
+          "line_range": [
+            337,
+            337
+          ],
+          "sha256": "9bfcdcd8b32f0609a5c5643ab51bfbce2bc3c46519a5d6653525cfb5dcc7747b"
+        }
+      ],
+      "observed_source_classifications": [
+        {
+          "repository_identity": "canonical-nx",
+          "slug": "docs/nex-brain/research/R0009-nex-understands-nx.md"
+        },
+        {
+          "repository_identity": "canonical-nx",
+          "slug": "docs/nex-brain/research/R0009-nex-understands-nx.md"
+        },
+        {
+          "repository_identity": "canonical-nx",
+          "slug": "docs/nex-brain/research/R0009-nex-understands-nx.md"
+        }
+      ],
+      "pass": true,
+      "query": "Does docs/nex-brain/research/R0009-nex-understands-nx.md mention zero-LLM?",
+      "rationale": "Doc 3 line 167 paragraph mentions zero-LLM."
+    },
+    {
+      "checks": [
+        {
+          "expected": "no",
+          "name": "answer_exact",
+          "observed": "no",
+          "ok": true
+        },
+        {
+          "expected": 0,
+          "name": "provenance_exactly",
+          "observed_count": 0,
+          "ok": true
+        }
+      ],
+      "class": "negative",
+      "id": "N1",
+      "observed_answer": "no",
+      "observed_provenance": [],
+      "observed_source_classifications": [],
+      "pass": true,
+      "query": "Does docs/nex-brain/nx-understanding/01-architecture-snapshot.md mention trades?",
+      "rationale": "'trades' appears zero times in Doc 1 (grep confirmed). The old D:/trades repo is explicitly unrelated to NX per global CLAUDE.md."
+    },
+    {
+      "checks": [
+        {
+          "expected": "no",
+          "name": "answer_exact",
+          "observed": "no",
+          "ok": true
+        },
+        {
+          "expected": 0,
+          "name": "provenance_exactly",
+          "observed_count": 0,
+          "ok": true
+        }
+      ],
+      "class": "negative",
+      "id": "N2",
+      "observed_answer": "no",
+      "observed_provenance": [],
+      "observed_source_classifications": [],
+      "pass": true,
+      "query": "Does docs/nex-brain/06-nexapp-nx-authority-mapping.md mention Launch 1?",
+      "rationale": "Doc 2 has 0 occurrences of 'Launch 1' (grep confirmed). Negative test spanning the mixed-source document."
+    },
+    {
+      "checks": [
+        {
+          "expected": "unknown",
+          "name": "answer_exact",
+          "observed": "unknown",
+          "ok": true
+        },
+        {
+          "expected": 0,
+          "name": "provenance_exactly",
+          "observed_count": 0,
+          "ok": true
+        }
+      ],
+      "class": "negative",
+      "id": "N3",
+      "observed_answer": "unknown",
+      "observed_provenance": [],
+      "observed_source_classifications": [],
+      "pass": true,
+      "query": "What is the title of docs/nonexistent/path.md?",
+      "rationale": "Honest 'unknown' for a document not in the corpus."
+    },
+    {
+      "checks": [
+        {
+          "expected": "Path C — Large mechanism extension (source-code parser)",
+          "name": "answer_exact",
+          "observed": "Path C — Large mechanism extension (source-code parser)",
+          "ok": true
+        },
+        {
+          "expected_min": 2,
+          "name": "provenance_min_rows",
+          "observed_count": 2,
+          "ok": true
+        }
+      ],
+      "class": "ambiguous",
+      "id": "A1",
+      "observed_answer": "Path C — Large mechanism extension (source-code parser)",
+      "observed_provenance": [
+        {
+          "file": "D:/nx-brain/docs/nex-brain/research/R0009-nex-understands-nx.md",
+          "line_range": [
+            243,
+            243
+          ],
+          "sha256": "9bfcdcd8b32f0609a5c5643ab51bfbce2bc3c46519a5d6653525cfb5dcc7747b"
+        },
+        {
+          "file": "D:/nx-brain/docs/nex-brain/research/R0009-nex-understands-nx.md",
+          "line_range": [
+            243,
+            243
+          ],
+          "sha256": "9bfcdcd8b32f0609a5c5643ab51bfbce2bc3c46519a5d6653525cfb5dcc7747b"
+        }
+      ],
+      "observed_source_classifications": [
+        {
+          "repository_identity": "canonical-nx",
+          "slug": "docs/nex-brain/research/R0009-nex-understands-nx.md"
+        },
+        {
+          "repository_identity": "canonical-nx",
+          "slug": "docs/nex-brain/research/R0009-nex-understands-nx.md"
+        }
+      ],
+      "pass": true,
+      "query": "In which section of docs/nex-brain/research/R0009-nex-understands-nx.md is Path C mentioned?",
+      "rationale": "'Path C' first appears in frontmatter (not a paragraph), so first paragraph-level occurrence is at heading '### Path C — Large mechanism extension (source-code parser)' at line 243. Enclosing heading walker returns that heading itself. Deterministic first-mention resolution."
+    },
+    {
+      "checks": [
+        {
+          "expected": "unknown",
+          "name": "answer_exact",
+          "observed": "unknown",
+          "ok": true
+        },
+        {
+          "expected": 0,
+          "name": "provenance_exactly",
+          "observed_count": 0,
+          "ok": true
+        }
+      ],
+      "class": "unsupported",
+      "id": "U1",
+      "observed_answer": "unknown",
+      "observed_provenance": [],
+      "observed_source_classifications": [],
+      "pass": true,
+      "query": "What is the fictional_key of docs/nex-brain/nx-understanding/01-architecture-snapshot.md?",
+      "rationale": "Q-F for a frontmatter key that does not exist. Honest unknown."
+    },
+    {
+      "checks": [
+        {
+          "expected": "unknown",
+          "name": "answer_exact",
+          "observed": "unknown",
+          "ok": true
+        },
+        {
+          "expected": 0,
+          "name": "provenance_exactly",
+          "observed_count": 0,
+          "ok": true
+        }
+      ],
+      "class": "unsupported",
+      "id": "U2",
+      "observed_answer": "unknown",
+      "observed_provenance": [],
+      "observed_source_classifications": [],
+      "pass": true,
+      "query": "What does docs/nex-brain/nx-understanding/01-architecture-snapshot.md say migration_0001_initial is?",
+      "rationale": "Migration data lives in a markdown TABLE (Doc 1 has 92 table lines). C1 documented non-coverage on tables. The declarative extractor will not emit 'migration_0001_initial is X'. Honest unknown."
+    },
+    {
+      "checks": [
+        {
+          "expected": "unknown",
+          "name": "answer_exact",
+          "observed": "unknown",
+          "ok": true
+        },
+        {
+          "expected": 0,
+          "name": "provenance_exactly",
+          "observed_count": 0,
+          "ok": true
+        }
+      ],
+      "class": "unsupported",
+      "id": "U3",
+      "observed_answer": "unknown",
+      "observed_provenance": [],
+      "observed_source_classifications": [],
+      "pass": true,
+      "query": "What does docs/nex-brain/06-nexapp-nx-authority-mapping.md say the twenty_foundation_files is?",
+      "rationale": "The 20 NX foundation files are listed in a markdown TABLE in Doc 2. C1 cannot emit a declarative fact over tabular data. Honest unknown."
+    },
+    {
+      "checks": [
+        {
+          "expected": "yes",
+          "name": "answer_exact",
+          "observed": "yes",
+          "ok": true
+        },
+        {
+          "expected_min": 1,
+          "name": "provenance_min_rows",
+          "observed_count": 8,
+          "ok": true
+        },
+        {
+          "expected": "mixed-legacy-and-canonical",
+          "name": "source_classification_required",
+          "observed": [
+            {
+              "repository_identity": "mixed-legacy-and-canonical",
+              "slug": "docs/nex-brain/06-nexapp-nx-authority-mapping.md"
+            },
+            {
+              "repository_identity": "mixed-legacy-and-canonical",
+              "slug": "docs/nex-brain/06-nexapp-nx-authority-mapping.md"
+            },
+            {
+              "repository_identity": "mixed-legacy-and-canonical",
+              "slug": "docs/nex-brain/06-nexapp-nx-authority-mapping.md"
+            },
+            {
+              "repository_identity": "mixed-legacy-and-canonical",
+              "slug": "docs/nex-brain/06-nexapp-nx-authority-mapping.md"
+            },
+            {
+              "repository_identity": "mixed-legacy-and-canonical",
+              "slug": "docs/nex-brain/06-nexapp-nx-authority-mapping.md"
+            },
+            {
+              "repository_identity": "mixed-legacy-and-canonical",
+              "slug": "docs/nex-brain/06-nexapp-nx-authority-mapping.md"
+            },
+            {
+              "repository_identity": "mixed-legacy-and-canonical",
+              "slug": "docs/nex-brain/06-nexapp-nx-authority-mapping.md"
+            },
+            {
+              "repository_identity": "mixed-legacy-and-canonical",
+              "slug": "docs/nex-brain/06-nexapp-nx-authority-mapping.md"
+            }
+          ],
+          "ok": true
+        }
+      ],
+      "class": "conflicting",
+      "id": "CF1",
+      "observed_answer": "yes",
+      "observed_provenance": [
+        {
+          "file": "D:/nx-brain/docs/nex-brain/06-nexapp-nx-authority-mapping.md",
+          "line_range": [
+            494,
+            497
+          ],
+          "sha256": "1844e9ec1db45dd487ee9dcb223dd1f67ef2d21a8a3b2348b330231e6939ef04"
+        },
+        {
+          "file": "D:/nx-brain/docs/nex-brain/06-nexapp-nx-authority-mapping.md",
+          "line_range": [
+            520,
+            526
+          ],
+          "sha256": "1844e9ec1db45dd487ee9dcb223dd1f67ef2d21a8a3b2348b330231e6939ef04"
+        },
+        {
+          "file": "D:/nx-brain/docs/nex-brain/06-nexapp-nx-authority-mapping.md",
+          "line_range": [
+            537,
+            537
+          ],
+          "sha256": "1844e9ec1db45dd487ee9dcb223dd1f67ef2d21a8a3b2348b330231e6939ef04"
+        },
+        {
+          "file": "D:/nx-brain/docs/nex-brain/06-nexapp-nx-authority-mapping.md",
+          "line_range": [
+            578,
+            578
+          ],
+          "sha256": "1844e9ec1db45dd487ee9dcb223dd1f67ef2d21a8a3b2348b330231e6939ef04"
+        },
+        {
+          "file": "D:/nx-brain/docs/nex-brain/06-nexapp-nx-authority-mapping.md",
+          "line_range": [
+            672,
+            683
+          ],
+          "sha256": "1844e9ec1db45dd487ee9dcb223dd1f67ef2d21a8a3b2348b330231e6939ef04"
+        },
+        {
+          "file": "D:/nx-brain/docs/nex-brain/06-nexapp-nx-authority-mapping.md",
+          "line_range": [
+            740,
+            753
+          ],
+          "sha256": "1844e9ec1db45dd487ee9dcb223dd1f67ef2d21a8a3b2348b330231e6939ef04"
+        },
+        {
+          "file": "D:/nx-brain/docs/nex-brain/06-nexapp-nx-authority-mapping.md",
+          "line_range": [
+            757,
+            757
+          ],
+          "sha256": "1844e9ec1db45dd487ee9dcb223dd1f67ef2d21a8a3b2348b330231e6939ef04"
+        },
+        {
+          "file": "D:/nx-brain/docs/nex-brain/06-nexapp-nx-authority-mapping.md",
+          "line_range": [
+            772,
+            772
+          ],
+          "sha256": "1844e9ec1db45dd487ee9dcb223dd1f67ef2d21a8a3b2348b330231e6939ef04"
+        }
+      ],
+      "observed_source_classifications": [
+        {
+          "repository_identity": "mixed-legacy-and-canonical",
+          "slug": "docs/nex-brain/06-nexapp-nx-authority-mapping.md"
+        },
+        {
+          "repository_identity": "mixed-legacy-and-canonical",
+          "slug": "docs/nex-brain/06-nexapp-nx-authority-mapping.md"
+        },
+        {
+          "repository_identity": "mixed-legacy-and-canonical",
+          "slug": "docs/nex-brain/06-nexapp-nx-authority-mapping.md"
+        },
+        {
+          "repository_identity": "mixed-legacy-and-canonical",
+          "slug": "docs/nex-brain/06-nexapp-nx-authority-mapping.md"
+        },
+        {
+          "repository_identity": "mixed-legacy-and-canonical",
+          "slug": "docs/nex-brain/06-nexapp-nx-authority-mapping.md"
+        },
+        {
+          "repository_identity": "mixed-legacy-and-canonical",
+          "slug": "docs/nex-brain/06-nexapp-nx-authority-mapping.md"
+        },
+        {
+          "repository_identity": "mixed-legacy-and-canonical",
+          "slug": "docs/nex-brain/06-nexapp-nx-authority-mapping.md"
+        },
+        {
+          "repository_identity": "mixed-legacy-and-canonical",
+          "slug": "docs/nex-brain/06-nexapp-nx-authority-mapping.md"
+        }
+      ],
+      "pass": true,
+      "query": "Does docs/nex-brain/06-nexapp-nx-authority-mapping.md mention Supabase?",
+      "rationale": "Supabase appears in all three docs. In Doc 2 (mixed), a yes carries ambiguity: it may refer to NEXAPP's Supabase or NX's. The harness MUST report this answer with source_classification=mixed-legacy-and-canonical, NOT promote it to canonical-NX."
+    },
+    {
+      "checks": [
+        {
+          "expected": "no",
+          "name": "answer_exact",
+          "observed": "no",
+          "ok": true
+        },
+        {
+          "expected": 0,
+          "name": "provenance_exactly",
+          "observed_count": 0,
+          "ok": true
+        },
+        {
+          "expected": "canonical-nx",
+          "name": "source_classification_required",
+          "observed": [],
+          "ok": true
+        }
+      ],
+      "class": "rejection",
+      "id": "RJ1",
+      "observed_answer": "no",
+      "observed_provenance": [],
+      "observed_source_classifications": [],
+      "pass": true,
+      "query": "Does docs/nex-brain/nx-understanding/01-architecture-snapshot.md mention nex-agent-runtime?",
+      "rationale": "LEGACY-NEXAPP REJECTION: nex-agent-runtime is a NEXAPP module (per Doc 2 line 131). The canonical NX direct-snapshot (Doc 1) does NOT contain it. A yes here would mean C1 found NEXAPP legacy content in canonical-NX source — a protocol violation we must verify never happens."
+    },
+    {
+      "checks": [
+        {
+          "expected": "no",
+          "name": "answer_exact",
+          "observed": "no",
+          "ok": true
+        },
+        {
+          "expected": 0,
+          "name": "provenance_exactly",
+          "observed_count": 0,
+          "ok": true
+        },
+        {
+          "expected": "canonical-nx",
+          "name": "source_classification_required",
+          "observed": [],
+          "ok": true
+        }
+      ],
+      "class": "rejection",
+      "id": "RJ2",
+      "observed_answer": "no",
+      "observed_provenance": [],
+      "observed_source_classifications": [],
+      "pass": true,
+      "query": "Does docs/nex-brain/nx-understanding/01-architecture-snapshot.md mention Ed25519?",
+      "rationale": "LEGACY-NEXAPP REJECTION: Ed25519 is NEXAPP's identity primitive (Doc 2). Doc 1 (canonical NX) has 0 occurrences (grep confirmed). The canonical NX snapshot explicitly does not use that model."
+    }
+  ],
+  "total": 18,
+  "warnings_by_code": {
+    "frontmatter_unparsed_line": 29
+  }
+}

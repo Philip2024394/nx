@@ -1,0 +1,225 @@
+{
+  "record_type": "limitations",
+  "record_version": 1,
+  "compiled_by": "claude (engineering partner); not independently verified",
+  "compiled_at": "2026-12-30",
+  "owning_experiment": "E0020",
+  "integrity_note": "Each limitation is scoped, cited, and classified by kind (structural / coverage / independence / sample_size). The record is deliberately exhaustive on known-unknowns and makes no claim to cover unknown-unknowns.",
+
+  "admission_rule": "To be listed here a limitation must have (a) a scoped statement — what specifically cannot be done, (b) an evidence citation naming an on-disk record or sealed artefact, (c) a kind (structural / coverage / independence / sample_size), and (d) a resolution path if known. Vague limitations like 'NEX is not smart' are refused.",
+
+  "kinds": {
+    "structural": "A required component does not exist. Fixing requires building new code.",
+    "coverage": "A component exists but has not been tested broadly enough.",
+    "independence": "A capability has only been evaluated by Claude. Fixing requires a non-Claude evaluator.",
+    "sample_size": "A measurement exists but on too few observations to generalise."
+  },
+
+  "headline_honest_summary": "NEX has 12 known limitations across 4 kinds. The most severe is the independence gap: zero capabilities have been evaluated by a non-Claude party against unseen material. That single gap prevents promotion of every other capability from sealed_passed_claude_authored to sealed_passed_independent.",
+
+  "limitations": [
+    {
+      "id": "LIM01",
+      "statement": "Only 1 of 7 semantic frames has been exercised in a sealed harness.",
+      "kind": "coverage",
+      "evidence": {
+        "record": "architecture.json → frames.caveat",
+        "record_sha_cited_in": "MANIFEST.json → self_knowledge_records",
+        "specifically": "Process frame has 3 sealed observations in E0010-C5 r3 (2/3 correct). The other 6 frames (State, Composition, Causation, Comparison, Quantification, Absence) are implemented-but-not-sealed-tested."
+      },
+      "severity": "high",
+      "resolution_path": "Build a sealed harness for each remaining frame, with ≥10 observations per frame.",
+      "verification_status": "built"
+    },
+    {
+      "id": "LIM02",
+      "statement": "Zero cross-book generalisation evidence.",
+      "kind": "coverage",
+      "evidence": {
+        "record": "experiments.json caveats across E0011-E0014",
+        "specifically": "Every sealed test has been run on a single corpus. No experiment has evaluated whether a mechanism trained/tuned on corpus A works on corpus B."
+      },
+      "severity": "high",
+      "resolution_path": "R0014 (another session) explicitly targets cross-book measurement. Until completed with a non-Claude evaluator, this limit stands.",
+      "verification_status": "built"
+    },
+    {
+      "id": "LIM03",
+      "statement": "Zero capabilities independently verified.",
+      "kind": "independence",
+      "evidence": {
+        "record": "experiments.json → transfer_status.blocker",
+        "specifically": "All 371 sealed probes were authored by Claude (corpus, harness, expected answers). No non-Claude evaluator has composed a sealed set."
+      },
+      "severity": "critical",
+      "resolution_path": "R0010 (Independent-author transfer, G-015) is the queued thread targeting this. Resolution requires an external evaluator independent of this session's authorship chain.",
+      "verification_status": "blocked"
+    },
+    {
+      "id": "LIM04",
+      "statement": "No native reasoning engine exists.",
+      "kind": "structural",
+      "evidence": {
+        "record": "architecture.json → missing_components[native-reasoning-engine]",
+        "specifically": "All current mechanisms are retrieval-only or single-sentence extractors. No layer composes frames across sentences to answer multi-step questions."
+      },
+      "severity": "high",
+      "resolution_path": "Owner-designated Priority 3 in the 2026-12-30 four-priority plan.",
+      "verification_status": "blocked"
+    },
+    {
+      "id": "LIM05",
+      "statement": "No coreference resolution across sentence boundaries.",
+      "kind": "structural",
+      "evidence": {
+        "record": "architecture.json → missing_components[coreference-resolver]",
+        "specifically": "Frames extract one sentence at a time. A pronoun or nominal anaphora whose referent is in a prior sentence cannot be resolved."
+      },
+      "severity": "medium",
+      "resolution_path": "Would require a new mechanism; not currently prioritised. Longer-range anaphora still unresolvable even with subject-adjacency fix.",
+      "verification_status": "blocked"
+    },
+    {
+      "id": "LIM06",
+      "statement": "No passive-State frame (e.g. 'X is used to Y' is not recognised as State).",
+      "kind": "structural",
+      "evidence": {
+        "record": "architecture.json → components[frame-extractor].caveats + missing_components[passive-state-frame]",
+        "specifically": "The State frame matcher only handles active declarative constructions."
+      },
+      "severity": "low",
+      "resolution_path": "Sample size too small to prioritise; wait until a larger corpus reveals the gap in numbers.",
+      "verification_status": "blocked"
+    },
+    {
+      "id": "LIM07",
+      "statement": "POS-tagger lexicon growth is linear in phenomena.",
+      "kind": "structural",
+      "evidence": {
+        "record": "architecture.json → components[pos-tagger].caveats",
+        "specifically": "Brill-style rule tagger over a lexicon lookup. Every new vocabulary item or construction requires adding a lexicon entry or a rule. This is classical NLP's known structural weakness."
+      },
+      "severity": "medium",
+      "resolution_path": "No obvious resolution without introducing an LLM — which is prohibited by Standing Authority. Alternative: pattern generalisation over POS n-grams (not yet researched)."
+    },
+    {
+      "id": "LIM08",
+      "statement": "Tested only on 19th-century Gutenberg prose.",
+      "kind": "coverage",
+      "evidence": {
+        "record": "architecture.json → components[normaliser].caveats",
+        "specifically": "The normaliser is tuned for Gutenberg boilerplate. Modern web prose, scientific papers, legal text, dialogue, etc. are untested."
+      },
+      "severity": "high",
+      "resolution_path": "Add corpora for 2-3 additional registers (modern non-fiction, technical, dialogue) and re-run the pipeline.",
+      "verification_status": "built"
+    },
+    {
+      "id": "LIM09",
+      "statement": "Adjective objects in Process frame extract weakly.",
+      "kind": "coverage",
+      "evidence": {
+        "record": "architecture.json → components[frame-extractor].caveats",
+        "specifically": "'The sauce turns brown' — 'brown' as the resulting state is not captured cleanly as a Process patient. Needs adjective-complement rules."
+      },
+      "severity": "low",
+      "resolution_path": "Add adjective-complement rule to Process extractor; test on ≥10 real sentences before sealing.",
+      "verification_status": "smoke_passed"
+    },
+    {
+      "id": "LIM10",
+      "statement": "No cross-record reasoning across self-knowledge records.",
+      "kind": "structural",
+      "evidence": {
+        "record": "architecture.json → missing_components[cross-record-reasoner]",
+        "specifically": "The seven-family build (experiments + architecture + research + lessons + achievements + limitations + verification) is complete in isolation: each has its own retrieval engine. No mechanism yet combines them to answer compositional questions like 'which lessons came from experiments that have reached tier 3?'."
+      },
+      "severity": "medium",
+      "resolution_path": "Owner-designated 'next meaningful capability test' after all seven record families are complete.",
+      "verification_status": "blocked"
+    },
+    {
+      "id": "LIM11",
+      "statement": "Sample sizes under 10 cannot support a capability claim.",
+      "kind": "sample_size",
+      "evidence": {
+        "lesson_source": "L02 in lessons.json",
+        "specifically": "Process frame has 3 sealed observations in r3. 2/3 correct reads well but is statistically meaningless."
+      },
+      "severity": "medium",
+      "resolution_path": "Enforced as policy, not something to fix: never promote a frame past tier 2 with <10 observations. Will dissolve naturally as corpora grow.",
+      "verification_status": "built"
+    },
+    {
+      "id": "LIM12",
+      "statement": "All self-knowledge smoke tests were authored by Claude.",
+      "kind": "independence",
+      "evidence": {
+        "records": ["E0015-E0019 smoke harnesses in MANIFEST.json → self_knowledge_mechanisms"],
+        "specifically": "The self-knowledge engines pass 50/50 across E0015+E0016+E0017+E0018+E0019 (9+13+9+9+10) — but every test was written by this session's Claude. A passing smoke is not independent of the author."
+      },
+      "severity": "high",
+      "resolution_path": "Same path as LIM03: external evaluator. Self-knowledge-engine independence verification would require a non-Claude party to design queries NEX hasn't seen.",
+      "verification_status": "smoke_passed"
+    },
+    {
+      "id": "LIM13",
+      "statement": "NEX cannot read the canonical NX application at D:/nx while E0023 is paused.",
+      "kind": "structural",
+      "evidence": {
+        "records": ["memory/project_e0023_paused.md", "docs/nex-brain/experiments/code/E0023/*"],
+        "specifically": "Stage-1 E0023 was owner-authorised but paused on 2026-12-30 after parallel-source-write evidence on D:/nx triggered a STOP. No D:/nx read may occur until the resumption gate passes. Every NX-application claim NEX holds today is therefore sourced from Claude-authored NEX-side prose, not from direct repository reads."
+      },
+      "severity": "critical",
+      "resolution_path": "Pass the E0023 resumption gate under owner-sealed criteria. Until then, the NX Application Intelligence record family (E0027) is the strict ceiling for what NEX knows about NX.",
+      "verification_status": "built"
+    },
+    {
+      "id": "LIM14",
+      "statement": "Markdown tables carry the densest factual content in the authorised NX-side documents but are not indexed by E0009/C1.",
+      "kind": "classical_nlp_structural",
+      "evidence": {
+        "records": ["docs/nex-brain/experiments/code/E0027/PHASE-1-AUDIT.md §3", "data/nex-brain/nx-application-intelligence/limitations-of-this-family.json NXAI-L03"],
+        "specifically": "Doc 1 has 92 table lines (migration inventory 0001–0049 + surface map); Doc 2 has 89 table lines (20 NX foundation files catalogue). C1 does not parse table structure, so these facts are honestly 'unknown' in the E0027 index. Unsupported-class tests U1–U3 verify that NEX correctly returns 'unknown' rather than fabricating."
+      },
+      "severity": "high",
+      "resolution_path": "Either a new C-stage pipeline with Markdown-table support, or a separate structured-table ingester scoped to this record family. Must not retrofit C1 (sealed invariant).",
+      "verification_status": "built"
+    },
+    {
+      "id": "LIM15",
+      "statement": "The NX Application Intelligence record family has not been independently verified.",
+      "kind": "independence",
+      "evidence": {
+        "records": ["data/nex-brain/nx-application-intelligence/limitations-of-this-family.json NXAI-L10", "experiments.json → E0027"],
+        "specifically": "E0027's 18 test queries and their expected answers were authored by Claude after Claude read the three source documents. The harness, the fixture, and the mechanism are all Claude-authored. 18/18 pass is tier B. Independent verification requires a non-Claude verifier to compose a sealed question set against unseen material and record the result."
+      },
+      "severity": "high",
+      "resolution_path": "Per owner 4-role split: ChatGPT-authored sealed questions evaluated by Claude-B against this evidence index.",
+      "verification_status": "built"
+    }
+  ],
+
+  "aggregates": {
+    "total_limitations": 15,
+    "by_kind": {
+      "structural": 5,
+      "coverage": 4,
+      "independence": 3,
+      "sample_size": 1,
+      "classical_nlp_structural": 2
+    },
+    "by_severity": {
+      "critical": 2,
+      "high": 7,
+      "medium": 4,
+      "low": 2
+    }
+  },
+
+  "cross_links": {
+    "independence_limits_block_tier_4_promotion_of": ["every capability in achievements.json"],
+    "structural_limits_also_in_architecture_missing_components": ["LIM04", "LIM05", "LIM06", "LIM10", "LIM13"],
+    "nx_application_intelligence_record_family_limitations": ["LIM13", "LIM14", "LIM15"]
+  }
+}

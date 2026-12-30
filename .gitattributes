@@ -1,0 +1,16 @@
+# NEX evidence-preservation rule — see docs/nex-brain/experiments/code/E0027/PRESERVATION-LOG.md
+#
+# These trees contain sealed artefacts whose SHA-256 hashes are pinned
+# in on-disk preservation logs and in the verify.mjs / smoke.mjs
+# harnesses. Any git-driven line-ending conversion would invalidate
+# every pinned SHA on first checkout. `-text` tells git to treat these
+# files as binary (no EOL conversion, no text transforms) so the bytes
+# on a fresh clone exactly equal the bytes that were hashed.
+#
+# Do NOT remove or narrow these entries without updating the
+# preservation record and producing a new sealed set of SHAs.
+
+data/nex-brain/nx-application-intelligence/** -text
+data/nex-brain/self-knowledge/** -text
+docs/nex-brain/experiments/code/E0027/** -text
+docs/nex-brain/research/** -text

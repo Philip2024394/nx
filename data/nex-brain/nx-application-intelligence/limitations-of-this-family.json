@@ -1,0 +1,66 @@
+{
+  "kind": "nx_application_intelligence_limitations",
+  "built_by_experiment": "E0026",
+  "limitations": [
+    {
+      "id": "NXAI-L01",
+      "severity": "critical",
+      "description": "No direct D:/nx reads exist in this family. All records derive from Claude-authored NEX-side documents. E0023 remains paused.",
+      "remediation_gate": "E0023 resumption gate"
+    },
+    {
+      "id": "NXAI-L02",
+      "severity": "critical",
+      "description": "No user-journey records exist. The journey schema is declared; rows require D:/nx handler reads.",
+      "remediation_gate": "E0023 resumption + journey-mapping experiment"
+    },
+    {
+      "id": "NXAI-L03",
+      "severity": "high",
+      "description": "E0009/C1 does not parse Markdown tables. Doc 1 (architecture snapshot) and Doc 2 (authority mapping) place their densest factual content in tables (migration inventory 0001-0049, 20 NX foundation files). Those facts are not queryable by this family.",
+      "remediation_gate": "A new C-stage pipeline with table support, or a separate structured-table ingester"
+    },
+    {
+      "id": "NXAI-L04",
+      "severity": "high",
+      "description": "No broken-feature ledger. No record enumerates regressions or incomplete implementations with evidence anchors.",
+      "remediation_gate": "Requires post-resume D:/nx read + owner-supplied spec material"
+    },
+    {
+      "id": "NXAI-L05",
+      "severity": "high",
+      "description": "No requirements-to-implementation map. The three source documents describe surfaces but do not match them to agreed product requirements.",
+      "remediation_gate": "Requires owner-supplied requirements corpus"
+    },
+    {
+      "id": "NXAI-L06",
+      "severity": "high",
+      "description": "The '732 unit tests' claim in Doc 1 is a count at snapshot time, not a pass/fail record. No evidence-grade test-run record exists.",
+      "remediation_gate": "Requires post-resume CI/run evidence"
+    },
+    {
+      "id": "NXAI-L07",
+      "severity": "high",
+      "description": "No regression detection baseline exists against which post-change state could be deterministically detected by NEX.",
+      "remediation_gate": "Requires post-resume baseline-capture experiment"
+    },
+    {
+      "id": "NXAI-L08",
+      "severity": "medium",
+      "description": "No Claude-task verification contract exists. Owner wants NEX to check whether Claude actually completed an authorised task; this contract is not yet on disk.",
+      "remediation_gate": "Owner-sealed contract spec + verification experiment"
+    },
+    {
+      "id": "NXAI-L09",
+      "severity": "medium",
+      "description": "Doc 2 (authority mapping) is a mixed-legacy-and-canonical source. A query returning a yes against Doc 2 must be reported with its source_classification; silent promotion to canonical-NX is a protocol violation.",
+      "remediation_gate": "Enforced by the harness and documented here; no further gate"
+    },
+    {
+      "id": "NXAI-L10",
+      "severity": "medium",
+      "description": "Independent verification ⛔ on every row of this family. All content tier B until a non-Claude verifier runs sealed questions against the index.",
+      "remediation_gate": "ChatGPT-authored sealed questions + Claude-B evaluation per owner 4-role split"
+    }
+  ]
+}

@@ -1,0 +1,89 @@
+{
+  "built_by_experiment": "E0026",
+  "fact_counts_by_type": {
+    "doc_declarative": 13,
+    "doc_frontmatter": 26,
+    "doc_heading": 86,
+    "doc_list_item": 280,
+    "doc_title": 3
+  },
+  "honest_framing": [
+    "This record is a machine-queryable index of existing Claude-authored and historical NX evidence.",
+    "This record is NOT evidence that NEX understands the NX application.",
+    "Every row tier B until independently verified by a non-Claude verifier.",
+    "The mixed-source document contains both legacy NEXAPP (C:/Users/Victus/nexapp) and canonical NX (D:/nx) material; a hit against it carries that classification and must not be silently promoted.",
+    "E0023 remains paused. No D:/nx access performed by E0026.",
+    "Facts in markdown tables are NOT indexed (E0009/C1 non-coverage). The densest claims in Docs 1 and 2 are tabular and therefore unknown to this index."
+  ],
+  "ingestion_statistics": [
+    {
+      "fact_count": 49,
+      "sha256": "29ed52e014cf0b91251b9630ff93bfef90f5355f8b17e471d3da581dde5884ff",
+      "slug": "docs/nex-brain/nx-understanding/01-architecture-snapshot.md",
+      "token_count": 133,
+      "warning_count": 0
+    },
+    {
+      "fact_count": 209,
+      "sha256": "1844e9ec1db45dd487ee9dcb223dd1f67ef2d21a8a3b2348b330231e6939ef04",
+      "slug": "docs/nex-brain/06-nexapp-nx-authority-mapping.md",
+      "token_count": 593,
+      "warning_count": 20
+    },
+    {
+      "fact_count": 150,
+      "sha256": "9bfcdcd8b32f0609a5c5643ab51bfbce2bc3c46519a5d6653525cfb5dcc7747b",
+      "slug": "docs/nex-brain/research/R0009-nex-understands-nx.md",
+      "token_count": 288,
+      "warning_count": 9
+    }
+  ],
+  "kind": "nx_evidence_index",
+  "pipeline_dependency_hashes": {
+    "E0009/C1/extractors/declarative.mjs": "10bf2c577a05563eab0bc56612097a05b5b5f075ca118138a60faf28647f4b8d",
+    "E0009/C1/extractors/structural.mjs": "ccd33313b9f8e41213f703461de61868ca202fad0ad4f51e93a48454181d8511",
+    "E0009/C1/mechanism.mjs": "a9fc10720bf59144bbff665e602a13ace2ec0d71032464a8bff8a85cf090dc47",
+    "E0009/C1/parsers/markdown.mjs": "e8d7598bafa55c93fefb5a31cf7f67bea636cc5e1f907aef30339732eebbf4c6",
+    "E0009/C1/query/document-query.mjs": "4b8bd8528f43ea293e7dc8019c36a29a3c6feaf4a35a7fc06a6e31e095f63205",
+    "E0009/C1/store/document-store.mjs": "96a4f819586c79373dec964fb003f44573cd90a6bb1167611410b1cdc41edda3"
+  },
+  "pipeline_under_test": "E0009/C1",
+  "sources": [
+    {
+      "author": "Claude (external R&D partner)",
+      "content_classification": "direct-source-read-of-D-colon-slash-nx",
+      "coverage_notes": "92 table lines (migration inventory + surface map) not parseable by C1",
+      "date": "2026-12-30",
+      "evidence_grade": "B",
+      "repository_identity": "canonical-nx",
+      "sha256": "29ed52e014cf0b91251b9630ff93bfef90f5355f8b17e471d3da581dde5884ff",
+      "slug": "docs/nex-brain/nx-understanding/01-architecture-snapshot.md",
+      "title": "NX Architecture Snapshot — evidence-based"
+    },
+    {
+      "author": "Claude (external R&D partner)",
+      "content_classification": "comparative-analysis-nexapp-vs-nx",
+      "coverage_notes": "89 table lines + 11 blockquotes + 8 code fences — much content non-parseable by C1; mixed-source means legacy NEXAPP content must not be promoted to canonical-NX",
+      "date": "2026-12-29",
+      "evidence_grade": "B",
+      "repository_identity": "mixed-legacy-and-canonical",
+      "sha256": "1844e9ec1db45dd487ee9dcb223dd1f67ef2d21a8a3b2348b330231e6939ef04",
+      "slug": "docs/nex-brain/06-nexapp-nx-authority-mapping.md",
+      "title": "NEXAPP → NX Authority, Identity, Capability & Audit Mapping"
+    },
+    {
+      "author": "Claude (external R&D partner, recording owner direction)",
+      "content_classification": "research-record-owner-sealed",
+      "coverage_notes": "8 table lines + 8 blockquotes — non-parseable by C1; owner seal applies to the research direction, prose content remains tier B",
+      "date": "2026-12-30",
+      "evidence_grade": "A",
+      "repository_identity": "canonical-nx",
+      "sha256": "9bfcdcd8b32f0609a5c5643ab51bfbce2bc3c46519a5d6653525cfb5dcc7747b",
+      "slug": "docs/nex-brain/research/R0009-nex-understands-nx.md",
+      "title": "R0009 — NEX Understands NX (application comprehension on D:\\nx)"
+    }
+  ],
+  "warnings_by_code": {
+    "frontmatter_unparsed_line": 29
+  }
+}

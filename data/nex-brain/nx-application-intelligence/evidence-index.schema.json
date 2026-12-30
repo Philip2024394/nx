@@ -1,0 +1,109 @@
+{
+  "$schema": "https://json-schema.org/draft-07/schema#",
+  "title": "NX Application Intelligence Evidence Index record",
+  "description": "Shape of a sealed evidence-index-*.json record produced by E0026-class experiments. Append-only; never edit a sealed record.",
+  "type": "object",
+  "required": [
+    "kind",
+    "built_by_experiment",
+    "sources",
+    "ingestion_statistics",
+    "fact_counts_by_type",
+    "warnings_by_code",
+    "honest_framing"
+  ],
+  "properties": {
+    "kind": {
+      "type": "string",
+      "const": "nx_evidence_index"
+    },
+    "built_by_experiment": {
+      "type": "string",
+      "pattern": "^E[0-9]{4}$"
+    },
+    "pipeline_under_test": {
+      "type": "string",
+      "description": "e.g. 'E0009/C1'"
+    },
+    "pipeline_dependency_hashes": {
+      "type": "object",
+      "description": "SHA-256 of each pipeline source file at seal time, keyed by relative path",
+      "additionalProperties": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+    },
+    "sources": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "slug",
+          "title",
+          "author",
+          "date",
+          "repository_identity",
+          "content_classification",
+          "sha256",
+          "evidence_grade"
+        ],
+        "properties": {
+          "slug": {
+            "type": "string",
+            "description": "Path relative to D:/nx-brain, forward slashes"
+          },
+          "title": { "type": "string" },
+          "author": { "type": "string" },
+          "date": { "type": "string" },
+          "repository_identity": {
+            "type": "string",
+            "enum": [
+              "canonical-nx",
+              "mixed-legacy-and-canonical",
+              "legacy-nexapp",
+              "nex-brain-governance"
+            ]
+          },
+          "content_classification": {
+            "type": "string",
+            "description": "Free-text short label"
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "evidence_grade": {
+            "type": "string",
+            "enum": ["A", "B", "historical", "unverified-draft"]
+          },
+          "coverage_notes": { "type": "string" }
+        }
+      }
+    },
+    "ingestion_statistics": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["slug", "sha256", "token_count", "fact_count", "warning_count"],
+        "properties": {
+          "slug": { "type": "string" },
+          "sha256": { "type": "string" },
+          "token_count": { "type": "integer" },
+          "fact_count": { "type": "integer" },
+          "warning_count": { "type": "integer" }
+        }
+      }
+    },
+    "fact_counts_by_type": {
+      "type": "object",
+      "description": "Count of each fact type across the corpus (doc_heading, doc_declarative, doc_list_item, doc_title, doc_frontmatter)",
+      "additionalProperties": { "type": "integer" }
+    },
+    "warnings_by_code": {
+      "type": "object",
+      "additionalProperties": { "type": "integer" }
+    },
+    "honest_framing": {
+      "type": "array",
+      "items": { "type": "string" },
+      "description": "Mandatory truthfulness statements embedded in every index"
+    }
+  }
+}

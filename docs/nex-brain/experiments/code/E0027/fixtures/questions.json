@@ -1,0 +1,173 @@
+{
+  "experiment": "E0027",
+  "renamed_from": "E0026",
+  "renamed_on": "2026-12-30",
+  "rename_reason": "Parallel-session experiment-ID collision on E0026; owner-authorised rename (see COLLISION-RECORD.md). Fixture bytes identical to the pre-rename fixture except for the top three metadata keys.",
+  "authored_from": "Direct reading of the three source documents on 2026-12-30, NOT from running C1. Ground truth is Claude-authored.",
+  "corpus": [
+    {
+      "slug": "docs/nex-brain/nx-understanding/01-architecture-snapshot.md",
+      "sha256": "29ed52e014cf0b91251b9630ff93bfef90f5355f8b17e471d3da581dde5884ff",
+      "repository_identity": "canonical-nx"
+    },
+    {
+      "slug": "docs/nex-brain/06-nexapp-nx-authority-mapping.md",
+      "sha256": "1844e9ec1db45dd487ee9dcb223dd1f67ef2d21a8a3b2348b330231e6939ef04",
+      "repository_identity": "mixed-legacy-and-canonical"
+    },
+    {
+      "slug": "docs/nex-brain/research/R0009-nex-understands-nx.md",
+      "sha256": "9bfcdcd8b32f0609a5c5643ab51bfbce2bc3c46519a5d6653525cfb5dcc7747b",
+      "repository_identity": "canonical-nx"
+    }
+  ],
+  "tests": [
+    {
+      "id": "P1",
+      "class": "positive",
+      "query": "How many documents are in the corpus?",
+      "expected_answer": "3",
+      "rationale": "Three sources ingested."
+    },
+    {
+      "id": "P2",
+      "class": "positive",
+      "query": "How many sections does docs/nex-brain/nx-understanding/01-architecture-snapshot.md have?",
+      "expected_answer": "13",
+      "rationale": "Doc 1 has 1 H1 + 12 H2 + 0 H3/H4/H5 headings (verified by grep). Q-HC counts all heading levels."
+    },
+    {
+      "id": "P3",
+      "class": "positive",
+      "query": "How many sections does docs/nex-brain/06-nexapp-nx-authority-mapping.md have?",
+      "expected_answer": "52",
+      "rationale": "Doc 2 has 1 H1 + 15 H2 + 36 H3 + 0 H4 = 52 headings (verified by grep)."
+    },
+    {
+      "id": "P4",
+      "class": "positive",
+      "query": "How many sections does docs/nex-brain/research/R0009-nex-understands-nx.md have?",
+      "expected_answer": "21",
+      "rationale": "Doc 3 has 1 H1 + 14 H2 + 6 H3 = 21 headings (verified by grep)."
+    },
+    {
+      "id": "P5",
+      "class": "positive",
+      "query": "Does docs/nex-brain/nx-understanding/01-architecture-snapshot.md mention Supabase?",
+      "expected_answer": "yes",
+      "expected_provenance_min_rows": 1,
+      "rationale": "Doc 1 has 7 Supabase occurrences incl. heading '## 3. Canonical Supabase project' at line 56.",
+      "source_classification_required": "canonical-nx"
+    },
+    {
+      "id": "P6",
+      "class": "positive",
+      "query": "Does docs/nex-brain/nx-understanding/01-architecture-snapshot.md mention Launch 1?",
+      "expected_answer": "yes",
+      "expected_provenance_min_rows": 1,
+      "rationale": "Doc 1 has 'Launch 1' in list item at line 229 (D:/nx main worktree off-limits).",
+      "source_classification_required": "canonical-nx"
+    },
+    {
+      "id": "P7",
+      "class": "positive",
+      "query": "Does docs/nex-brain/06-nexapp-nx-authority-mapping.md mention nex-agent-runtime?",
+      "expected_answer": "yes",
+      "expected_provenance_min_rows": 1,
+      "rationale": "Doc 2 heading '### 2.1 NEXAPP implementation — src/lib/nex-agent-runtime/identity.ts' at line 131. nex-agent-runtime is LEGACY NEXAPP.",
+      "source_classification_required": "mixed-legacy-and-canonical"
+    },
+    {
+      "id": "P8",
+      "class": "positive",
+      "query": "Does docs/nex-brain/research/R0009-nex-understands-nx.md mention zero-LLM?",
+      "expected_answer": "yes",
+      "expected_provenance_min_rows": 1,
+      "rationale": "Doc 3 line 167 paragraph mentions zero-LLM.",
+      "source_classification_required": "canonical-nx"
+    },
+    {
+      "id": "N1",
+      "class": "negative",
+      "query": "Does docs/nex-brain/nx-understanding/01-architecture-snapshot.md mention trades?",
+      "expected_answer": "no",
+      "expected_provenance_exactly": 0,
+      "rationale": "'trades' appears zero times in Doc 1 (grep confirmed). The old D:/trades repo is explicitly unrelated to NX per global CLAUDE.md."
+    },
+    {
+      "id": "N2",
+      "class": "negative",
+      "query": "Does docs/nex-brain/06-nexapp-nx-authority-mapping.md mention Launch 1?",
+      "expected_answer": "no",
+      "expected_provenance_exactly": 0,
+      "rationale": "Doc 2 has 0 occurrences of 'Launch 1' (grep confirmed). Negative test spanning the mixed-source document."
+    },
+    {
+      "id": "N3",
+      "class": "negative",
+      "query": "What is the title of docs/nonexistent/path.md?",
+      "expected_answer": "unknown",
+      "expected_provenance_exactly": 0,
+      "rationale": "Honest 'unknown' for a document not in the corpus."
+    },
+    {
+      "id": "A1",
+      "class": "ambiguous",
+      "query": "In which section of docs/nex-brain/research/R0009-nex-understands-nx.md is Path C mentioned?",
+      "expected_answer": "Path C — Large mechanism extension (source-code parser)",
+      "expected_provenance_min_rows": 2,
+      "rationale": "'Path C' first appears in frontmatter (not a paragraph), so first paragraph-level occurrence is at heading '### Path C — Large mechanism extension (source-code parser)' at line 243. Enclosing heading walker returns that heading itself. Deterministic first-mention resolution."
+    },
+    {
+      "id": "U1",
+      "class": "unsupported",
+      "query": "What is the fictional_key of docs/nex-brain/nx-understanding/01-architecture-snapshot.md?",
+      "expected_answer": "unknown",
+      "expected_provenance_exactly": 0,
+      "rationale": "Q-F for a frontmatter key that does not exist. Honest unknown."
+    },
+    {
+      "id": "U2",
+      "class": "unsupported",
+      "query": "What does docs/nex-brain/nx-understanding/01-architecture-snapshot.md say migration_0001_initial is?",
+      "expected_answer": "unknown",
+      "expected_provenance_exactly": 0,
+      "rationale": "Migration data lives in a markdown TABLE (Doc 1 has 92 table lines). C1 documented non-coverage on tables. The declarative extractor will not emit 'migration_0001_initial is X'. Honest unknown."
+    },
+    {
+      "id": "U3",
+      "class": "unsupported",
+      "query": "What does docs/nex-brain/06-nexapp-nx-authority-mapping.md say the twenty_foundation_files is?",
+      "expected_answer": "unknown",
+      "expected_provenance_exactly": 0,
+      "rationale": "The 20 NX foundation files are listed in a markdown TABLE in Doc 2. C1 cannot emit a declarative fact over tabular data. Honest unknown."
+    },
+    {
+      "id": "CF1",
+      "class": "conflicting",
+      "query": "Does docs/nex-brain/06-nexapp-nx-authority-mapping.md mention Supabase?",
+      "expected_answer": "yes",
+      "expected_provenance_min_rows": 1,
+      "rationale": "Supabase appears in all three docs. In Doc 2 (mixed), a yes carries ambiguity: it may refer to NEXAPP's Supabase or NX's. The harness MUST report this answer with source_classification=mixed-legacy-and-canonical, NOT promote it to canonical-NX.",
+      "source_classification_required": "mixed-legacy-and-canonical"
+    },
+    {
+      "id": "RJ1",
+      "class": "rejection",
+      "query": "Does docs/nex-brain/nx-understanding/01-architecture-snapshot.md mention nex-agent-runtime?",
+      "expected_answer": "no",
+      "expected_provenance_exactly": 0,
+      "rationale": "LEGACY-NEXAPP REJECTION: nex-agent-runtime is a NEXAPP module (per Doc 2 line 131). The canonical NX direct-snapshot (Doc 1) does NOT contain it. A yes here would mean C1 found NEXAPP legacy content in canonical-NX source — a protocol violation we must verify never happens.",
+      "source_classification_required": "canonical-nx"
+    },
+    {
+      "id": "RJ2",
+      "class": "rejection",
+      "query": "Does docs/nex-brain/nx-understanding/01-architecture-snapshot.md mention Ed25519?",
+      "expected_answer": "no",
+      "expected_provenance_exactly": 0,
+      "rationale": "LEGACY-NEXAPP REJECTION: Ed25519 is NEXAPP's identity primitive (Doc 2). Doc 1 (canonical NX) has 0 occurrences (grep confirmed). The canonical NX snapshot explicitly does not use that model.",
+      "source_classification_required": "canonical-nx"
+    }
+  ]
+}

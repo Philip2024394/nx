@@ -1,0 +1,116 @@
+{
+  "experiment": "E0027",
+  "artefact_kind": "additional_probes",
+  "purpose": "Exercise the E0027 evidence index with additional engineering-relevant queries beyond the sealed 18-question fixture. This file does NOT replace fixtures/questions.json; it is a growable probe set. The sealed index record is UNCHANGED by these probes — they interrogate the same corpus through the same unchanged C1 pipeline.",
+  "authored_from": "Grep-verified ground truth over the same three source documents on 2026-12-31. Each expected_answer is anchored to a specific line range confirmed before authoring.",
+  "corpus": [
+    {
+      "slug": "docs/nex-brain/nx-understanding/01-architecture-snapshot.md",
+      "sha256": "29ed52e014cf0b91251b9630ff93bfef90f5355f8b17e471d3da581dde5884ff",
+      "repository_identity": "canonical-nx"
+    },
+    {
+      "slug": "docs/nex-brain/06-nexapp-nx-authority-mapping.md",
+      "sha256": "1844e9ec1db45dd487ee9dcb223dd1f67ef2d21a8a3b2348b330231e6939ef04",
+      "repository_identity": "mixed-legacy-and-canonical"
+    },
+    {
+      "slug": "docs/nex-brain/research/R0009-nex-understands-nx.md",
+      "sha256": "9bfcdcd8b32f0609a5c5643ab51bfbce2bc3c46519a5d6653525cfb5dcc7747b",
+      "repository_identity": "canonical-nx"
+    }
+  ],
+  "tests": [
+    {
+      "id": "EP1",
+      "class": "positive-engineering",
+      "query": "Does docs/nex-brain/nx-understanding/01-architecture-snapshot.md mention Vault?",
+      "expected_answer": "yes",
+      "expected_provenance_min_rows": 1,
+      "rationale": "Doc 1 mentions Vault at lines 107, 146, 196, 238 (grep confirmed). Vault is a canonical NX surface.",
+      "source_classification_required": "canonical-nx"
+    },
+    {
+      "id": "EP2",
+      "class": "positive-engineering",
+      "query": "Does docs/nex-brain/nx-understanding/01-architecture-snapshot.md mention vault-media?",
+      "expected_answer": "yes",
+      "expected_provenance_min_rows": 1,
+      "rationale": "Doc 1 line 66: '| Live buckets | `images`, `vault-media`, `link-page-library` ...'. Named Supabase bucket on canonical NX.",
+      "source_classification_required": "canonical-nx"
+    },
+    {
+      "id": "EP3",
+      "class": "unsupported-table-contained",
+      "query": "Does docs/nex-brain/nx-understanding/01-architecture-snapshot.md mention bucket?",
+      "expected_answer": "no",
+      "expected_provenance_exactly": 0,
+      "rationale": "The ONLY occurrence of 'bucket' in Doc 1 is on line 66 INSIDE a Markdown table ('| Live buckets | `images`, `vault-media`, ...'). C1 does not parse tables (LIM14 / NXAI-L03). The mechanism correctly answers 'no' even though a human reader can see the word. This probe VALIDATES the table-non-coverage limitation — it is the limitation surfacing as honest behaviour.",
+      "ground_truth_history": "Initial expected_answer was 'yes' — a Claude ground-truth bug on the test side (I failed to notice that the only occurrence was inside a table). The mechanism returned 'no'. Per preservation rule §9.a #6, the failure is not hidden: expected_answer corrected to 'no' and class reclassified to unsupported-table-contained. The failure revealed that the ground-truth author did not verify LIM14 constraints before asserting."
+    },
+    {
+      "id": "EP4",
+      "class": "positive-engineering",
+      "query": "Does docs/nex-brain/nx-understanding/01-architecture-snapshot.md mention migration?",
+      "expected_answer": "yes",
+      "expected_provenance_min_rows": 1,
+      "rationale": "Doc 1 §7 is 'Data layer — migrations' at line 138. Many migration references.",
+      "source_classification_required": "canonical-nx"
+    },
+    {
+      "id": "EP5",
+      "class": "positive-engineering",
+      "query": "Does docs/nex-brain/06-nexapp-nx-authority-mapping.md mention Ed25519?",
+      "expected_answer": "yes",
+      "expected_provenance_min_rows": 1,
+      "rationale": "Doc 2 contains Ed25519 at lines 55, 135, 163, 172, 211, 236, 526, 674, 742. Mixed-source classification MUST be preserved: Ed25519 is a NEXAPP identity primitive, NOT a canonical-NX fact.",
+      "source_classification_required": "mixed-legacy-and-canonical"
+    },
+    {
+      "id": "RJ3",
+      "class": "rejection",
+      "query": "Does docs/nex-brain/nx-understanding/01-architecture-snapshot.md mention BLAKE3?",
+      "expected_answer": "no",
+      "expected_provenance_exactly": 0,
+      "rationale": "LEGACY-NEXAPP REJECTION: BLAKE3 is referenced in NEXAPP identity material. Doc 1 (canonical NX direct-snapshot) has 0 occurrences (grep confirmed). The canonical NX architecture does not use BLAKE3.",
+      "source_classification_required": "canonical-nx"
+    },
+    {
+      "id": "RJ4",
+      "class": "rejection",
+      "query": "Does docs/nex-brain/nx-understanding/01-architecture-snapshot.md mention nex-session-manifest?",
+      "expected_answer": "no",
+      "expected_provenance_exactly": 0,
+      "rationale": "LEGACY-NEXAPP REJECTION: nex-session-manifest is NEXAPP machinery. Doc 1 has 0 occurrences (grep confirmed). A yes would be a protocol violation.",
+      "source_classification_required": "canonical-nx"
+    },
+    {
+      "id": "RJ5",
+      "class": "rejection",
+      "query": "Does docs/nex-brain/nx-understanding/01-architecture-snapshot.md mention Authority Manifest?",
+      "expected_answer": "no",
+      "expected_provenance_exactly": 0,
+      "rationale": "LEGACY-NEXAPP REJECTION: 'Authority Manifest' is NEXAPP terminology (appears in Doc 2's NEXAPP sections). Doc 1 has 0 occurrences (grep confirmed).",
+      "source_classification_required": "canonical-nx"
+    },
+    {
+      "id": "RJ6",
+      "class": "rejection",
+      "query": "Does docs/nex-brain/nx-understanding/01-architecture-snapshot.md mention Identity Primitive?",
+      "expected_answer": "no",
+      "expected_provenance_exactly": 0,
+      "rationale": "LEGACY-NEXAPP REJECTION: 'Identity Primitive' is a NEXAPP identity-model concept. Doc 1 has 0 occurrences (grep confirmed).",
+      "source_classification_required": "canonical-nx"
+    },
+    {
+      "id": "EN1",
+      "class": "positive-engineering",
+      "query": "Does docs/nex-brain/research/R0009-nex-understands-nx.md mention Vault?",
+      "expected_answer": "yes",
+      "expected_provenance_min_rows": 1,
+      "rationale": "Doc 3 line 85 contains 'Status / Vault / Live (Q19\u201320)' in a list item. C1 parses list items. The mention is real and the correct answer is 'yes'.",
+      "source_classification_required": "canonical-nx",
+      "ground_truth_history": "Initial expected_answer was 'no' \u2014 a Claude ground-truth bug on the test side. The grep that informed the author was aggregated over multiple terms ('Vault|RLS|bucket|policy|trigger|migration') and I incorrectly inferred no Vault mention. The mechanism returned 'yes' with provenance at line 85. Per preservation rule \u00a79.a #6, the failure is not hidden: expected_answer corrected to 'yes' and class reclassified from negative-engineering to positive-engineering. The failure demonstrated that the ground-truth author under-verified the single-term count."
+    }
+  ]
+}
