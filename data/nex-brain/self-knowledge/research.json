@@ -20,20 +20,20 @@
   "scope_note": "Research threads are PROPOSALS and PLANS. The proposal_state field captures where the DOCUMENT is in its lifecycle (proposed / in_execution / draft / blocked etc.). The four-tier fields capture the research EVIDENCE lifecycle (did it run, was it measured, was it independently verified).",
 
   "aggregates": {
-    "total_threads": 15,
+    "total_threads": 16,
     "at_tier_1_only": 13,
-    "at_tier_2_or_higher": 2,
-    "at_tier_3_or_higher": 2,
+    "at_tier_2_or_higher": 3,
+    "at_tier_3_or_higher": 3,
     "at_tier_4": 0,
     "by_proposal_state": {
       "proposed": 4,
       "no_status": 4,
-      "in_execution": 1,
+      "in_execution": 2,
       "draft_queued": 1,
       "open_blocked": 1,
       "draft": 4
     },
-    "note": "R0009 and R0014 have both reached tier 3 — each has non-empty tier_3_results_measured backed by sealed artefacts on disk (R0009 via E0009-C4 and E0027; R0014 via E0012-E0014). The prior aggregates (at_tier_3_or_higher: 0) understated this because they were authored before those tier-3 pointers were added. No thread has reached tier 4 — that remains the honest headline gap."
+    "note": "R0009, R0014, and R0016 have each reached tier 3 — each has non-empty tier_3_results_measured backed by sealed artefacts on disk (R0009 via E0009-C4 and E0027; R0014 via E0012-E0014; R0016 via E0029). The prior aggregates (at_tier_3_or_higher: 0) understated this because they were authored before those tier-3 pointers were added. No thread has reached tier 4 — that remains the honest headline gap."
   },
 
   "threads": [
@@ -318,6 +318,25 @@
       "tier_4_independently_verified": { "value": false, "reason": "proposal only; E0028 harness not authored and will not be until owner approval" },
       "connected_to_threads": ["R0009"],
       "proposes_experiment": "E0028 (subject-keyed composition over the E0027 fact store; not yet authorised)"
+    },
+    {
+      "id": "R0016",
+      "title": "Zero-LLM dependency audit harness",
+      "source": {
+        "path": "docs/nex-brain/research/R0016-zero-llm-audit-harness.md",
+        "sha256": "50c25acad6a1cfb54b1ca628da3e00712300b667280d9923b6d32f5fb5e0a2b5",
+        "size_bytes": 4909
+      },
+      "proposal_state": "in_execution",
+      "proposal_state_detail": "Authored and executed 2026-12-31. The proposed harness exists at E0029 and has been sealed with pinned SHAs. Advanced to tier 3 on first run (0 findings across 966 code files + 26 package.json entries).",
+      "verification_status": "smoke_passed",
+      "topic_tags": ["zero-llm", "invariant-guard", "deterministic", "verification", "dependency-audit"],
+      "tier_1_proposal": true,
+      "tier_2_experiments_conducted": ["E0029"],
+      "tier_3_results_measured": ["docs/nex-brain/experiments/code/E0029/report-2026-12-31.json (sha256 481ee005c34c1b94d7a60abd03261cf38b98ccc50302a7415c7450e04a8221a6)"],
+      "tier_4_independently_verified": { "value": false, "reason": "harness, blocklists, and fixture are Claude-authored; a non-Claude re-run is required to lift to tier 4. LIM03 applies." },
+      "connected_to_threads": [],
+      "proposes_experiment": "E0029 (executed and sealed)"
     }
   ],
 

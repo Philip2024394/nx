@@ -321,6 +321,36 @@
         "Markdown tables are not indexed (E0009/C1 non-coverage); the densest factual content in Docs 1 and 2 is tabular and therefore unknown to this index.",
         "E0023 remains paused; no D:/nx access occurred."
       ]
+    },
+    {
+      "id": "E0029",
+      "title": "Zero-LLM Dependency Audit Harness",
+      "purpose": "Programmatically guard NEX's foundational zero-LLM invariant by scanning every code file for banned module imports, env-var reads, and provider endpoint strings. Converts a folklore claim into a mechanically verifiable one.",
+      "book": "self (the NEX code surface itself)",
+      "verification_status": "sealed_passed_claude_authored",
+      "sealed_source": {
+        "file": "docs/nex-brain/experiments/code/E0029/report-2026-12-31.json",
+        "sha256": "481ee005c34c1b94d7a60abd03261cf38b98ccc50302a7415c7450e04a8221a6",
+        "size_bytes": null
+      },
+      "harness_source": {
+        "file": "docs/nex-brain/experiments/code/E0029/smoke.mjs",
+        "sha256": "2b4c44e5306a1065330d70c36b0c02bcedca20feebc833eac74d13c8992814d9"
+      },
+      "numbers": {
+        "code_files_scanned": 966,
+        "package_json_entries_scanned": 26,
+        "checks": { "total": 4, "passed": 4, "failed": 0 },
+        "findings": { "C1_package_json": 0, "C2_imports": 0, "C3_env_keys": 0, "C4_endpoints": 0 }
+      },
+      "status": "live",
+      "caveats": [
+        "Harness, blocklists, and fixture are Claude-authored; LIM03 (independence) applies — a non-Claude re-run is required to lift to tier 4.",
+        "Static scan only: does not catch LLM dependencies introduced via dynamic imports whose module path is constructed at runtime.",
+        "Known endpoints only: does not catch LLM calls via fetch() to opaque URLs stored in env vars not on the blocklist.",
+        "Self-excludes smoke.mjs from scans — the auditor must reference blocked strings to do its job. Any other file mentioning a blocked module or endpoint is still flagged.",
+        "Chose E0029 because E0028 is collision-blocked (parallel-session work exists at docs/nex-brain/experiments/code/E0028/); naming discipline preserved."
+      ]
     }
   ],
   "aggregates": {
@@ -332,7 +362,7 @@
       "E0011": 40, "E0012": 40, "E0013": 40, "E0014": 40,
       "E0027": 18
     },
-    "note_on_aggregate": "The 'total_sealed_probes' figure counts each Claude-authored sealed question. The 'false_positives=0' property across all 371 is the single most defensible claim NEX can make about herself today. It is NOT evidence of comprehension; it is evidence of honest-unknown integrity under the question set she was tested on."
+    "note_on_aggregate": "The 'total_sealed_probes' figure counts each Claude-authored sealed question. The 'false_positives=0' property across all 371 is the single most defensible claim NEX can make about herself today. It is NOT evidence of comprehension; it is evidence of honest-unknown integrity under the question set she was tested on. E0029 is deliberately excluded from this aggregate: its 4 checks probe the CODE SURFACE for invariant violations, not NEX's query-answering behaviour; counting it here would conflate two different measurement families."
   },
   "transfer_status": {
     "sealed_passed_independent_count": 0,

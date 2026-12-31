@@ -1,0 +1,134 @@
+{
+  "record_type": "zero_llm_audit_report",
+  "record_version": 1,
+  "experiment_id": "E0029",
+  "harness": "docs/nex-brain/experiments/code/E0029/smoke.mjs",
+  "blocklists": {
+    "modules": [
+      "@anthropic-ai/bedrock-sdk",
+      "@anthropic-ai/sdk",
+      "@anthropic-ai/vertex-sdk",
+      "@cohere-ai/sdk",
+      "@google-ai/generativelanguage",
+      "@google/generative-ai",
+      "@huggingface/inference",
+      "@huggingface/transformers",
+      "@langchain/anthropic",
+      "@langchain/core",
+      "@langchain/google-genai",
+      "@langchain/openai",
+      "@mistralai/mistralai",
+      "@openai/api",
+      "anthropic",
+      "cohere-ai",
+      "groq-sdk",
+      "langchain",
+      "llamaindex",
+      "mistralai",
+      "ollama",
+      "openai",
+      "replicate",
+      "together-ai"
+    ],
+    "env_keys": [
+      "ANTHROPIC_API_KEY",
+      "CLAUDE_API_KEY",
+      "COHERE_API_KEY",
+      "GEMINI_API_KEY",
+      "GOOGLE_GENAI_API_KEY",
+      "GROQ_API_KEY",
+      "HF_TOKEN",
+      "HUGGINGFACE_API_KEY",
+      "MISTRAL_API_KEY",
+      "OPENAI_API_KEY",
+      "REPLICATE_API_TOKEN",
+      "TOGETHER_API_KEY"
+    ],
+    "endpoints": [
+      "api-inference.huggingface.co",
+      "api.anthropic.com",
+      "api.cohere.ai",
+      "api.groq.com",
+      "api.mistral.ai",
+      "api.openai.com",
+      "api.replicate.com",
+      "api.together.xyz",
+      "generativelanguage.googleapis.com"
+    ]
+  },
+  "scan_roots": [
+    "src",
+    "scripts",
+    "docs/nex-brain/experiments/code",
+    "data/nex-brain/self-knowledge"
+  ],
+  "skip_directory_names": [
+    ".git",
+    ".next",
+    ".turbo",
+    ".vercel",
+    ".wrangler",
+    "build",
+    "coverage",
+    "dist",
+    "node_modules"
+  ],
+  "code_extensions": [
+    ".cjs",
+    ".js",
+    ".jsx",
+    ".mjs",
+    ".ts",
+    ".tsx"
+  ],
+  "scanned_roots": [
+    {
+      "root": "src",
+      "code_files": 795
+    },
+    {
+      "root": "scripts",
+      "code_files": 35
+    },
+    {
+      "root": "docs/nex-brain/experiments/code",
+      "code_files": 135
+    },
+    {
+      "root": "data/nex-brain/self-knowledge",
+      "code_files": 1
+    }
+  ],
+  "total_code_files_scanned": 966,
+  "checks": [
+    {
+      "id": "C1",
+      "name": "package.json dependency scan",
+      "ok": true,
+      "scanned": 26,
+      "findings": []
+    },
+    {
+      "id": "C2",
+      "name": "Import-graph scan",
+      "ok": true,
+      "scanned": 966,
+      "findings": []
+    },
+    {
+      "id": "C3",
+      "name": "LLM API-key env-var read scan",
+      "ok": true,
+      "scanned": 966,
+      "findings": []
+    },
+    {
+      "id": "C4",
+      "name": "LLM endpoint string-literal scan",
+      "ok": true,
+      "scanned": 966,
+      "findings": []
+    }
+  ],
+  "overall_pass": true
+}
