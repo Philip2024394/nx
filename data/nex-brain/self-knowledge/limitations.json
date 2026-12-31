@@ -15,7 +15,7 @@
     "sample_size": "A measurement exists but on too few observations to generalise."
   },
 
-  "headline_honest_summary": "NEX has 12 known limitations across 4 kinds. The most severe is the independence gap: zero capabilities have been evaluated by a non-Claude party against unseen material. That single gap prevents promotion of every other capability from sealed_passed_claude_authored to sealed_passed_independent.",
+  "headline_honest_summary": "NEX has 15 known limitations across 5 kinds. The most severe is the independence gap: zero capabilities have been evaluated by a non-Claude party against unseen material. That single gap prevents promotion of every other capability from sealed_passed_claude_authored to sealed_passed_independent.",
 
   "limitations": [
     {
@@ -203,11 +203,11 @@
   "aggregates": {
     "total_limitations": 15,
     "by_kind": {
-      "structural": 5,
+      "structural": 6,
       "coverage": 4,
       "independence": 3,
       "sample_size": 1,
-      "classical_nlp_structural": 2
+      "classical_nlp_structural": 1
     },
     "by_severity": {
       "critical": 2,

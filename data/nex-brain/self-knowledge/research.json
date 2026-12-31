@@ -21,9 +21,9 @@
 
   "aggregates": {
     "total_threads": 15,
-    "at_tier_1_only": 14,
-    "at_tier_2_or_higher": 1,
-    "at_tier_3_or_higher": 0,
+    "at_tier_1_only": 13,
+    "at_tier_2_or_higher": 2,
+    "at_tier_3_or_higher": 2,
     "at_tier_4": 0,
     "by_proposal_state": {
       "proposed": 4,
@@ -33,7 +33,7 @@
       "open_blocked": 1,
       "draft": 4
     },
-    "note": "Only R0009 has advanced past tier 1 (its execution has begun). No research thread has yet reached tier 3 (a sealed measurement attributable to that specific thread's hypothesis). No thread has reached tier 4. This gap is the honest headline of the research record."
+    "note": "R0009 and R0014 have both reached tier 3 — each has non-empty tier_3_results_measured backed by sealed artefacts on disk (R0009 via E0009-C4 and E0027; R0014 via E0012-E0014). The prior aggregates (at_tier_3_or_higher: 0) understated this because they were authored before those tier-3 pointers were added. No thread has reached tier 4 — that remains the honest headline gap."
   },
 
   "threads": [
