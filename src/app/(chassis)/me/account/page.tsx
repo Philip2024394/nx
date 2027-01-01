@@ -30,6 +30,7 @@ export default async function AccountDetailsPage() {
     <PageShell
       title="Account details"
       subtitle="Your public profile — display name, country, phone, about, socials."
+      wallpaperSrc="/nex-wallpaper-phone.png?v=2"
     >
       <BackToSettings />
       <AccountDetailsClient user={me} />

@@ -14,6 +14,8 @@ import {
   validateLinkUrl,
   validateLocation,
   validateLocationLabel,
+  validateProductShowcase,
+  validateSocialFooter,
 } from './validation.ts';
 import type { LinkPageLocation, WeeklyHours } from './types.ts';
 
@@ -369,4 +371,105 @@ test('validateFeaturedLinkId rejects an id longer than the 80-char cap', () => {
   const r = validateFeaturedLinkId(tooLong);
   assert.equal(r.ok, false);
   if (!r.ok) assert.equal(r.reason, 'featured_link_id_invalid');
+});
+
+/* ---------------------------------------------------------------------- *
+ *  Product Showcase + Social Footer validators (owner directive 2026-12-30)
+ * ---------------------------------------------------------------------- */
+
+test('validateProductShowcase accepts null / undefined (field absent)', () => {
+  assert.deepEqual(validateProductShowcase(null), { ok: true, value: null });
+  assert.deepEqual(validateProductShowcase(undefined), { ok: true, value: null });
+});
+
+test('validateProductShowcase accepts a well-formed showcase + dedups ids', () => {
+  const r = validateProductShowcase({
+    enabled: true,
+    style: 'carousel',
+    productIds: ['prod_a', 'prod_b', 'prod_a', 'prod_c'],
+  });
+  assert.equal(r.ok, true);
+  if (r.ok && r.value) {
+    assert.deepEqual(r.value.productIds, ['prod_a', 'prod_b', 'prod_c']);
+    assert.equal(r.value.style, 'carousel');
+    assert.equal(r.value.enabled, true);
+  }
+});
+
+test('validateProductShowcase caps at 24 ids', () => {
+  const ids = Array.from({ length: 30 }, (_, i) => `p_${i}`);
+  const r = validateProductShowcase({ enabled: true, style: 'grid', productIds: ids });
+  assert.equal(r.ok, true);
+  if (r.ok && r.value) assert.equal(r.value.productIds.length, 24);
+});
+
+test('validateProductShowcase rejects unknown style', () => {
+  const r = validateProductShowcase({ enabled: true, style: 'list', productIds: [] });
+  assert.equal(r.ok, false);
+  if (!r.ok) assert.equal(r.reason, 'product_showcase_style_invalid');
+});
+
+test('validateProductShowcase rejects ids with forbidden characters', () => {
+  const r = validateProductShowcase({ enabled: true, style: 'grid', productIds: ['a b'] });
+  assert.equal(r.ok, false);
+  if (!r.ok) assert.equal(r.reason, 'product_showcase_id_invalid');
+});
+
+test('validateSocialFooter accepts null/undefined (field absent)', () => {
+  assert.deepEqual(validateSocialFooter(null), { ok: true, value: null });
+  assert.deepEqual(validateSocialFooter(undefined), { ok: true, value: null });
+});
+
+test('validateSocialFooter accepts a valid payload and preserves order', () => {
+  const r = validateSocialFooter({
+    enabled: true,
+    heading: 'Elsewhere',
+    items: [
+      { id: 's1', platform: 'instagram', url: 'https://instagram.com/me', enabled: true, order: 1 },
+      { id: 's2', platform: 'website', url: 'https://me.example', enabled: true, order: 0 },
+    ],
+  });
+  assert.equal(r.ok, true);
+  if (r.ok && r.value) {
+    assert.equal(r.value.items[0]!.platform, 'website');
+    assert.equal(r.value.items[1]!.platform, 'instagram');
+  }
+});
+
+test('validateSocialFooter normalises a raw WhatsApp phone to https://wa.me/<digits>', () => {
+  const r = validateSocialFooter({
+    enabled: true,
+    heading: null,
+    items: [
+      { id: 'w', platform: 'whatsapp', url: '+62 812-3456-7890', enabled: true, order: 0 },
+    ],
+  });
+  assert.equal(r.ok, true);
+  if (r.ok && r.value) {
+    assert.equal(r.value.items[0]!.url, 'https://wa.me/6281234567890');
+  }
+});
+
+test('validateSocialFooter rejects an http:// URL for a non-localhost host', () => {
+  const r = validateSocialFooter({
+    enabled: true,
+    heading: null,
+    items: [
+      { id: 'x', platform: 'instagram', url: 'http://instagram.com/me', enabled: true, order: 0 },
+    ],
+  });
+  assert.equal(r.ok, false);
+  if (!r.ok) assert.equal(r.reason, 'social_url_scheme_not_allowed');
+});
+
+test('validateSocialFooter rejects an unknown platform', () => {
+  const r = validateSocialFooter({
+    enabled: true,
+    heading: null,
+    items: [
+      { id: 'q', platform: 'myspace', url: 'https://myspace.com/me', enabled: true, order: 0 },
+    ],
+  });
+  assert.equal(r.ok, false);
+  if (!r.ok) assert.equal(r.reason, 'social_platform_unknown');
 });

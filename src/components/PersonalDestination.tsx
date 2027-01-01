@@ -549,7 +549,7 @@ export default function PersonalDestination({
             top: 0, right: 0, bottom: 0, left: 0,
             pointerEvents: 'none',
             zIndex: 5,
-            backgroundImage: "image-set(url('/nex-wallpaper-phone.webp') type('image/webp'), url('/nex-wallpaper-phone.png') type('image/png'))",
+            backgroundImage: "url('/nex-wallpaper-phone.png?v=2')",
             backgroundSize: 'cover',
             backgroundPosition: 'center',
             backgroundRepeat: 'no-repeat',
@@ -592,9 +592,9 @@ export default function PersonalDestination({
                 type="button"
                 onClick={() => setStatusViewerOpen(true)}
                 aria-label={`View ${owner.displayName}'s status`}
-                className="relative rounded-xl p-[2px] bg-gradient-to-tr from-brand-500 via-brand-600 to-pink-500 hover:brightness-110 active:scale-[0.97] transition"
+                className="relative rounded-full p-[2px] bg-gradient-to-tr from-brand-500 via-brand-600 to-pink-500 hover:brightness-110 active:scale-[0.97] transition"
               >
-                <span className="block rounded-lg p-[2px] bg-white" aria-hidden="true">
+                <span className="block rounded-full p-[2px] bg-white" aria-hidden="true">
                   <Avatar name={owner.displayName} src={owner.profileImage} size={40} decorative />
                 </span>
               </button>
@@ -613,7 +613,7 @@ export default function PersonalDestination({
             // true so the setting still fully hides presence.
             <span
               className={
-                'relative inline-block rounded-xl ' +
+                'relative inline-block rounded-full ' +
                 (!owner.hideOnline && ownerPresence === 'online'
                   ? 'p-[2px] bg-emerald-500 rim-pulse'
                   : '')
@@ -669,17 +669,24 @@ export default function PersonalDestination({
               </span>
             )}
           </button>
-          <button
-            onClick={() => setMenuPage(menuPage === 'menu' ? null : 'menu')}
-            aria-label={menuPage === 'menu' ? 'Close NEX Directory' : 'Open NEX Directory'}
-            className="w-11 h-11 grid place-items-center rounded-full bg-black text-white hover:bg-ink-800"
+          {/* Global NEX Directory hamburger — owner directive 2026-12-29
+              aligns this with the PageShell hamburger: same round
+              shape, bg-black/55 fill, orange rim + glow, three-stroke
+              bars. It no longer toggles the in-chassis overlay; it
+              navigates to the dedicated /nex-directory surface so the
+              entry point is consistent on every page in the app. */}
+          <Link
+            href="/nex-directory"
+            aria-label="Open NEX Directory"
+            data-testid="chat-header-menu"
+            className="shrink-0 w-11 h-11 grid place-items-center rounded-full bg-black/55 ring-1 ring-brand-500/50 text-white hover:bg-black/75 hover:ring-brand-500 shadow-[0_3px_10px_rgba(255,114,0,0.25)] focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/80"
           >
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <circle cx="12" cy="12" r="10" />
-              <path d="M2 12h20" />
-              <path d="M12 2a15 15 0 0 1 0 20M12 2a15 15 0 0 0 0 20" />
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M4 7h16" />
+              <path d="M4 12h16" />
+              <path d="M4 17h16" />
             </svg>
-          </button>
+          </Link>
         </div>
 
         {/* PRIMARY NAV ICONS (above the chat container). An earlier
@@ -1166,7 +1173,7 @@ function StatusViewer({
           top: 0, right: 0, bottom: 0, left: 0,
           pointerEvents: 'none',
           zIndex: 0,
-          backgroundImage: "image-set(url('/nex-wallpaper-phone.webp') type('image/webp'), url('/nex-wallpaper-phone.png') type('image/png'))",
+          backgroundImage: "url('/nex-wallpaper-phone.png?v=2')",
           backgroundSize: 'cover',
           backgroundPosition: 'center',
           backgroundRepeat: 'no-repeat',
@@ -2225,11 +2232,11 @@ export function BubbleShell({
     >
       {/* Avatar column — fixed width so the content column aligns across
           messages even when the avatar is only rendered on the first row
-          of a group. Square avatar with a small corner radius per owner
-          directive. */}
+          of a group. Round avatar per owner directive 2026-12-29
+          (supersedes the earlier SQUARE rule). */}
       <div className="shrink-0 w-9">
         {isFirstOfGroup && (
-          <Avatar name={name} src={senderImage ?? undefined} size={36} rounded="lg" />
+          <Avatar name={name} src={senderImage ?? undefined} size={36} />
         )}
       </div>
       <div className="min-w-0 flex-1 flex flex-col">
@@ -3826,13 +3833,13 @@ function ProfileView({
            */}
           <span
             className={
-              'relative inline-block rounded-xl2 ' +
+              'relative inline-block rounded-full ' +
               (!owner.hideOnline && ownerPresence === 'online'
                 ? 'p-[3px] bg-emerald-500 rim-pulse'
                 : '')
             }
           >
-            <Avatar name={owner.displayName} src={owner.profileImage} size={112} rounded="xl2" />
+            <Avatar name={owner.displayName} src={owner.profileImage} size={112} />
           </span>
           <div>
             {nameEdit.editing ? (
@@ -4555,21 +4562,15 @@ function MenuPage({
         <div className="relative z-10 flex items-center gap-2 px-3 py-2">
           <button
             onClick={onClose}
-            aria-label={which === 'menu' ? 'Close menu' : 'Back'}
+            aria-label="Back"
             className="p-2 rounded-md text-ink-700 hover:bg-ink-50"
           >
-            {which === 'menu' ? (
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M18 6L6 18M6 6l12 12" />
-              </svg>
-            ) : (
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M19 12H5M12 19l-7-7 7-7" />
-              </svg>
-            )}
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M19 12H5M12 19l-7-7 7-7" />
+            </svg>
           </button>
           <div className="flex-1 text-center text-sm font-semibold text-ink-900 truncate">
-            {which === 'menu' ? '' : title}
+            {title}
           </div>
           <span className="w-9" aria-hidden="true" />
         </div>

@@ -140,11 +140,38 @@ export default function Sample2OwnerDashboardPage() {
               label="Contacts"
               value={snapshot ? String(snapshot.total) : '—'}
             />
-            <Stat
-              label="Unread"
-              value={snapshot ? String(snapshot.totalUnreadCount) : '—'}
-              highlight={!!(snapshot && snapshot.totalUnreadCount > 0)}
-            />
+            {/* Unread is tappable when > 0 — opens the focused unread
+                list where the owner picks a contact and lands directly
+                in that chat. Falls back to a static tile at zero so
+                it doesn't look like a dead link. */}
+            {snapshot && snapshot.totalUnreadCount > 0 ? (
+              <Link
+                href="/link-page/sample-2/owner/unread"
+                prefetch={false}
+                aria-label={`Open ${snapshot.totalUnreadCount} unread conversations`}
+                className="block rounded-xl bg-orange-500/15 p-2 ring-1 ring-inset ring-orange-400/50 transition-colors hover:bg-orange-500/25 hover:ring-orange-400/70"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="text-[9.5px] font-semibold uppercase tracking-wider text-white/65">
+                    Unread
+                  </div>
+                  <span className="h-3 w-3 shrink-0 text-orange-200">
+                    <Sample2Icon k="chevronRight" />
+                  </span>
+                </div>
+                <div className="text-[18px] font-semibold leading-none text-orange-200">
+                  {snapshot.totalUnreadCount}
+                </div>
+                <div className="mt-1 text-[9.5px] text-orange-200/80">
+                  Tap to see who's waiting
+                </div>
+              </Link>
+            ) : (
+              <Stat
+                label="Unread"
+                value={snapshot ? String(snapshot.totalUnreadCount) : '—'}
+              />
+            )}
           </div>
         </section>
 

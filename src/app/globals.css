@@ -79,7 +79,7 @@ body {
    * the landing wallpaper stays decoupled from `/nex-wallpaper-phone.webp`,
    * which is referenced by the Live-feed demo seed as a post poster. */
   background:
-    url('/nex-wallpaper-phone.png') center / cover fixed no-repeat,
+    url('/nex-wallpaper-phone.png?v=2') center / cover fixed no-repeat,
     #F7F8FA;
   background-position: center;
   background-size: cover;
@@ -104,18 +104,107 @@ body {
  * card.
  */
 @media (min-width: 768px) {
+  /*
+   * Owner directive 2026-12-31: the desktop wallpaper slowly drifts to
+   * the left so it feels like a camera panning across the skyline to
+   * the right. `alternate` reverses direction at each end so there's
+   * no hard snap-back (the image is not seamlessly loopable). 90s per
+   * sweep keeps the motion ambient — noticeable but never distracting.
+   */
+  @keyframes nex-wallpaper-pan {
+    0%   { background-position: 0% center; }
+    100% { background-position: 100% center; }
+  }
   body {
     /* PNG-only (no image-set WebP override) so the landing wallpaper stays
      * decoupled from `/nex-wallpaper.webp`, which the Live-feed demo seed
      * references as a post media source. */
-    background:
-      url('/nex-wallpaper.png') center / cover fixed no-repeat,
-      #F7F8FA;
-    background-position: center;
+    background-image: url('/nex-wallpaper.png?v=2');
     background-size: cover;
     background-attachment: fixed;
     background-repeat: no-repeat;
     background-color: #F7F8FA;
+    animation: nex-wallpaper-pan 90s linear infinite alternate;
+  }
+  /* Respect the OS reduced-motion preference — hold the wallpaper
+   * still for anyone who has opted out of ambient animation. */
+  @media (prefers-reduced-motion: reduce) {
+    body {
+      animation: none;
+      background-position: center;
+    }
+  }
+
+  /*
+   * ─── Sky layers (living urban atmosphere) ────────────────────────
+   * Owner directive 2026-12-31: the NEX city background should feel
+   * like a living 3D urban environment, with subtle moving clouds
+   * drifting above the skyline. Two cloud sheets layered at different
+   * speeds + opacities give parallax — the illusion that the sky is
+   * closer than the buildings.
+   *
+   * IMPORTANT (identity rule): the sky atmosphere is part of the NEX
+   * identity. It must stay independent of the per-user theme colour
+   * slider. No CSS custom property referenced here — literal values
+   * only — so recolouring the interface never tints the sky.
+   *
+   * The source cloud PNGs carry black backgrounds where there is no
+   * cloud. `mix-blend-mode: screen` treats those blacks as fully
+   * transparent and lifts the actual cloud pixels onto the city's
+   * sunset sky zone, leaving building silhouettes untouched.
+   *
+   * Both layers sit at `position: fixed` with no z-index, so they land
+   * above the body's own city wallpaper but below every page element
+   * in source order — i.e. the phone-frame interface renders cleanly
+   * on top and is never blended into.
+   */
+  @keyframes nex-clouds-drift-front {
+    0%   { transform: translate3d(-6%, 0, 0); }
+    100% { transform: translate3d(6%, 0, 0); }
+  }
+  @keyframes nex-clouds-drift-back {
+    0%   { transform: translate3d(4%, 0, 0); }
+    100% { transform: translate3d(-4%, 0, 0); }
+  }
+  body::before,
+  body::after {
+    content: '';
+    position: fixed;
+    top: 0;
+    left: -12%;
+    width: 124%;
+    /* Owner directive 2026-12-31 (revision): the clouds were bleeding
+     * into translucent content panels and reading as if they covered
+     * the UI. Pull them back to only the top ~34vh of the viewport —
+     * roughly the sky band above the skyline — and fade them to
+     * transparent in their own bottom third via a mask-image gradient
+     * so the join never cuts across a card edge. Opacity is also
+     * reduced to barely-there so the motion registers as ambience
+     * rather than content. */
+    height: 34vh;
+    -webkit-mask-image: linear-gradient(to bottom, rgba(0,0,0,1) 0%, rgba(0,0,0,0.85) 55%, rgba(0,0,0,0) 100%);
+    mask-image: linear-gradient(to bottom, rgba(0,0,0,1) 0%, rgba(0,0,0,0.85) 55%, rgba(0,0,0,0) 100%);
+    pointer-events: none;
+    background-repeat: no-repeat;
+    background-size: cover;
+    background-position: center top;
+    mix-blend-mode: screen;
+    will-change: transform;
+  }
+  /* Back layer — twilight tones, slowest, lowest opacity (distance). */
+  body::before {
+    background-image: url('/nex-clouds-twilight.png');
+    opacity: 0.18;
+    animation: nex-clouds-drift-back 240s ease-in-out infinite alternate;
+  }
+  /* Front layer — warm sunset tones, faster, slightly more present. */
+  body::after {
+    background-image: url('/nex-clouds-realistic.png');
+    opacity: 0.22;
+    animation: nex-clouds-drift-front 180s ease-in-out infinite alternate;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    body::before, body::after { animation: none; }
   }
 }
 
@@ -196,6 +285,20 @@ body {
   scrollbar-width: none;
 }
 .chat-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+/* Reusable scrollbar-hiding utility — owner directive 2026-12-31:
+ * "we never show scrolling bars on side". Any scroll container inside
+ * the NX app that would otherwise paint a scrollbar on desktop/tablet
+ * should carry this class alongside its overflow rule. Scroll behaviour
+ * (touch/wheel/trackpad) is preserved; only the visual chrome is hidden.
+ */
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.no-scrollbar::-webkit-scrollbar {
   display: none;
 }
 

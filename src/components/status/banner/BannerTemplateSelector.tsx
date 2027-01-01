@@ -141,7 +141,7 @@ export default function BannerTemplateSelector({
     <div
       className="h-full w-full flex flex-col overflow-hidden"
       style={{
-        backgroundImage: "image-set(url('/nex-wallpaper-phone.webp') type('image/webp'), url('/nex-wallpaper-phone.png') type('image/png'))",
+        backgroundImage: "url('/nex-wallpaper-phone.png?v=2')",
         backgroundSize: 'cover',
         backgroundPosition: 'center',
       }}

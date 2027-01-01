@@ -34,12 +34,93 @@ export interface Sample2Visitor {
 
 export type Sample2ChatCta = 'install';
 
+export type Sample2ChatMessageKind =
+  | 'text'
+  | 'product_card_v1'
+  | 'payment_card_v1'
+  | 'system';
+
+/**
+ * Denormalised reply preview — frozen at send time so the quote strip
+ * survives if the target message is later soft-deleted-for-everyone.
+ * Mirrors the production `Message.replyToPreview` shape (with `at`
+ * kept as epoch ms to match the rest of sample-2's storage layer).
+ */
+export interface Sample2ChatReplyPreview {
+  messageId: string;
+  senderUserId: string;
+  bodyPreview: string;
+  at: number;
+}
+
+/**
+ * Allowed reaction emoji for the sample-2 chat — mirrors the production
+ * server-side allow-list so sample-2 visually behaves identically. Any
+ * emoji outside this set is rejected by `toggleReaction`.
+ */
+export const SAMPLE2_REACTION_ALLOWLIST = [
+  '👍',
+  '❤️',
+  '😂',
+  '😮',
+  '😢',
+  '🙏',
+] as const;
+
+export type Sample2ReactionEmoji = (typeof SAMPLE2_REACTION_ALLOWLIST)[number];
+
+/**
+ * Production-parity message shape. The original minimal fields
+ * (`id/author/text/at/cta`) remain so existing consumers keep working
+ * unchanged. The additional optional fields mirror the real NX Message
+ * record so the shared `<ChatBubble>` can render sample-2 messages with
+ * full behaviour (reactions, replies, soft-delete, product cards, HQ
+ * support badge, grouping-aware avatars, role-aware alignment).
+ */
 export interface Sample2ChatMessage {
   id: string;
   author: Sample2MessageAuthor;
   text: string;
   at: number;
   cta?: Sample2ChatCta;
+  /**
+   * Stable per-participant id. Required for ChatBubble to decide which
+   * side the bubble aligns to (`senderUserId === viewerUserId`). If
+   * absent, consumers must infer from `author` + contactId using
+   * `resolveSenderUserId`.
+   */
+  senderUserId?: string;
+  /**
+   * Reactions bucket: `{ '👍': [userIdA, userIdB], '❤️': [userIdC] }`.
+   * Same shape as production. Toggle semantics via `toggleReaction`.
+   */
+  reactions?: Record<string, string[]>;
+  /** Denormalised reply preview — see {@link Sample2ChatReplyPreview}. */
+  replyToPreview?: Sample2ChatReplyPreview;
+  /**
+   * Soft-delete-for-everyone timestamp. When set, the body is replaced
+   * with a tombstone on render for ALL participants.
+   */
+  deletedForEveryoneAt?: number;
+  /**
+   * User ids that have hidden this message locally (device-local
+   * "delete for me" — never surfaced to other participants).
+   */
+  hiddenForUsers?: string[];
+  /** Read timestamp — flips the "Sent" → "Read" delivery label. */
+  readAt?: number;
+  /** Message kind discriminator. Absent is treated as `'text'`. */
+  kind?: Sample2ChatMessageKind;
+  /**
+   * When true, renders the "NEX Support" badge next to the sender name
+   * (sample-2 demo of the HQ-send-as affordance; never impersonates).
+   */
+  sentByHq?: boolean;
+  /**
+   * Idempotency token. When present, `appendMessage` dedups retries by
+   * returning the previously-stored message instead of appending twice.
+   */
+  clientMessageId?: string;
 }
 
 function isBrowser(): boolean {
@@ -178,6 +259,11 @@ function isMessage(m: unknown): m is Sample2ChatMessage {
   const authorOk =
     r.author === 'customer' || r.author === 'seller' || r.author === 'system';
   const ctaOk = r.cta === undefined || r.cta === 'install';
+  // Only the original minimal fields are required. The production-
+  // parity additions (`senderUserId`, `reactions`, `replyToPreview`,
+  // `deletedForEveryoneAt`, `hiddenForUsers`, `readAt`, `kind`,
+  // `sentByHq`, `clientMessageId`) are all optional so legacy rows
+  // written before Phase 1 still validate.
   return (
     typeof r.id === 'string' &&
     typeof r.text === 'string' &&
@@ -211,7 +297,7 @@ export function loadAllThreads(): Record<string, Sample2ChatMessage[]> {
 export function appendMessage(
   contactId: string,
   m: Sample2ChatMessage,
-): void {
+): Sample2ChatMessage {
   const all = readJson<Record<string, Sample2ChatMessage[]>>(
     SAMPLE2_CHAT_KEYS.threads,
     {},
@@ -219,9 +305,18 @@ export function appendMessage(
   const existing = Array.isArray(all[contactId])
     ? (all[contactId] as Sample2ChatMessage[])
     : [];
+  // Idempotency: if the incoming message carries a clientMessageId that
+  // matches a prior row in this thread, return the existing row
+  // unchanged instead of appending a duplicate. Mirrors the production
+  // server's dedup behaviour on `/api/messages`.
+  if (m.clientMessageId) {
+    const prior = existing.find((x) => x.clientMessageId === m.clientMessageId);
+    if (prior) return prior;
+  }
   all[contactId] = [...existing, m];
   writeJson(SAMPLE2_CHAT_KEYS.threads, all);
   touchContact(contactId);
+  return m;
 }
 
 export function clearThread(contactId: string): void {
@@ -346,4 +441,283 @@ export function buildIntroMessageText(
   }
 
   return parts.join('\n');
+}
+
+/* ─── Production-parity mutations ──────────────────────────────── *
+ *
+ * These functions mirror the server-side semantics of the real NX
+ * chat routes (`/api/messages/[id]/react`, `/api/messages/[id]/reply`,
+ * `DELETE /api/messages/[id]`, local delete-for-me) but operate purely
+ * on the sample-2 localStorage model. Every mutation operates on a
+ * single message within a contact's thread; nothing touches the real
+ * backend, and nothing leaves the current browser.
+ */
+
+/** Stable id used by sample-2 to identify the owner demo participant. */
+export const SAMPLE2_OWNER_USER_ID = 'sample2-owner';
+
+/**
+ * Resolve the senderUserId for a message. New messages written by the
+ * Phase-1 sample-2 code set this explicitly; legacy rows do not, so we
+ * derive it from `author` + `contactId` (the visitor's id).
+ */
+export function resolveSenderUserId(
+  m: Sample2ChatMessage,
+  contactId: string,
+): string {
+  if (m.senderUserId) return m.senderUserId;
+  if (m.author === 'seller' || m.author === 'system') {
+    return SAMPLE2_OWNER_USER_ID;
+  }
+  return contactId;
+}
+
+function updateMessageInThread(
+  contactId: string,
+  messageId: string,
+  mutate: (m: Sample2ChatMessage) => Sample2ChatMessage,
+): Sample2ChatMessage | null {
+  const all = readJson<Record<string, Sample2ChatMessage[]>>(
+    SAMPLE2_CHAT_KEYS.threads,
+    {},
+  );
+  const list = Array.isArray(all[contactId])
+    ? (all[contactId] as Sample2ChatMessage[])
+    : [];
+  const idx = list.findIndex((x) => x.id === messageId);
+  if (idx === -1) return null;
+  const prior = list[idx];
+  if (!prior) return null;
+  const updated = mutate(prior);
+  const next = list.slice();
+  next[idx] = updated;
+  all[contactId] = next;
+  writeJson(SAMPLE2_CHAT_KEYS.threads, all);
+  return updated;
+}
+
+/**
+ * Toggle a reaction. Rejects any emoji outside the production allow-
+ * list. If the viewer already reacted with this emoji it is removed;
+ * otherwise it is added. Empty buckets are pruned so
+ * `Object.keys(reactions).length === 0` cleanly collapses the chip
+ * row (matches ReactionRow's render contract).
+ */
+export function toggleReaction(
+  contactId: string,
+  messageId: string,
+  viewerUserId: string,
+  emoji: string,
+): Sample2ChatMessage | null {
+  const allowed = (SAMPLE2_REACTION_ALLOWLIST as readonly string[]).includes(emoji);
+  if (!allowed) return null;
+  return updateMessageInThread(contactId, messageId, (prior) => {
+    const current = { ...(prior.reactions ?? {}) } as Record<string, string[]>;
+    const ids = (current[emoji] ?? []).slice();
+    const i = ids.indexOf(viewerUserId);
+    if (i === -1) ids.push(viewerUserId);
+    else ids.splice(i, 1);
+    if (ids.length === 0) delete current[emoji];
+    else current[emoji] = ids;
+    return { ...prior, reactions: current };
+  });
+}
+
+/**
+ * Append a reply message. Snapshots the target's author and body (first
+ * 140 chars) into `replyToPreview` so the quote strip survives if the
+ * target is later soft-deleted-for-everyone.
+ */
+export function replyToMessage(
+  contactId: string,
+  parentMessageId: string,
+  newMessage: Sample2ChatMessage,
+): Sample2ChatMessage | null {
+  const thread = loadThread(contactId);
+  const parent = thread.find((x) => x.id === parentMessageId);
+  if (!parent) return null;
+  const preview: Sample2ChatReplyPreview = {
+    messageId: parent.id,
+    senderUserId: resolveSenderUserId(parent, contactId),
+    bodyPreview: parent.text.slice(0, 140),
+    at: parent.at,
+  };
+  const enriched: Sample2ChatMessage = {
+    ...newMessage,
+    replyToPreview: preview,
+  };
+  return appendMessage(contactId, enriched);
+}
+
+/**
+ * Soft-delete-for-everyone. Only the message's sender may invoke this
+ * (same guard as the production `DELETE /api/messages/[id]` route).
+ * Sets `deletedForEveryoneAt` on the row; body is left intact for
+ * audit but is replaced by a tombstone at render time.
+ */
+export function softDeleteForEveryone(
+  contactId: string,
+  messageId: string,
+  viewerUserId: string,
+): Sample2ChatMessage | null {
+  return updateMessageInThread(contactId, messageId, (prior) => {
+    if (prior.deletedForEveryoneAt) return prior;
+    const sender = resolveSenderUserId(prior, contactId);
+    if (sender !== viewerUserId) return prior;
+    return { ...prior, deletedForEveryoneAt: Date.now() };
+  });
+}
+
+/**
+ * Device-local hide. Adds `viewerUserId` to `hiddenForUsers`; at render
+ * time the message is filtered out of the feed for that viewer only.
+ * Never leaves the browser.
+ */
+export function hideForMe(
+  contactId: string,
+  messageId: string,
+  viewerUserId: string,
+): Sample2ChatMessage | null {
+  return updateMessageInThread(contactId, messageId, (prior) => {
+    const current = Array.isArray(prior.hiddenForUsers)
+      ? prior.hiddenForUsers.slice()
+      : [];
+    if (current.includes(viewerUserId)) return prior;
+    current.push(viewerUserId);
+    return { ...prior, hiddenForUsers: current };
+  });
+}
+
+/**
+ * Mark every message in a thread authored by someone other than the
+ * viewer as read. Flips the sender's delivery label from "Sent" to
+ * "Read" on the opposite side. Mirrors the production
+ * `POST /api/conversations/[id]/read` endpoint.
+ */
+export function markThreadRead(
+  contactId: string,
+  viewerUserId: string,
+): void {
+  const all = readJson<Record<string, Sample2ChatMessage[]>>(
+    SAMPLE2_CHAT_KEYS.threads,
+    {},
+  );
+  const list = Array.isArray(all[contactId])
+    ? (all[contactId] as Sample2ChatMessage[])
+    : [];
+  let changed = false;
+  const now = Date.now();
+  const next = list.map((m) => {
+    const sender = resolveSenderUserId(m, contactId);
+    if (sender === viewerUserId) return m;
+    if (m.readAt) return m;
+    changed = true;
+    return { ...m, readAt: now };
+  });
+  if (!changed) return;
+  all[contactId] = next;
+  writeJson(SAMPLE2_CHAT_KEYS.threads, all);
+}
+
+/**
+ * Filter a thread to the messages visible to a given viewer. Removes
+ * messages that the viewer has locally hidden via `hideForMe`.
+ */
+export function visibleThreadFor(
+  thread: readonly Sample2ChatMessage[],
+  viewerUserId: string,
+): Sample2ChatMessage[] {
+  return thread.filter(
+    (m) => !(Array.isArray(m.hiddenForUsers) && m.hiddenForUsers.includes(viewerUserId)),
+  );
+}
+
+/**
+ * Compute `isFirstOfGroup` / `isLastOfGroup` for consecutive messages
+ * authored by the same sender. The grouping heuristic matches the
+ * production rendering contract used by `ChatBubble`: avatars and
+ * sender names render only on the first bubble of each contiguous
+ * sender group; the "Sent"/"Read" delivery label renders only on the
+ * last of a mine-side group.
+ */
+export function computeGroupingFlags(
+  thread: readonly Sample2ChatMessage[],
+  contactId: string,
+): { isFirstOfGroup: boolean; isLastOfGroup: boolean }[] {
+  return thread.map((m, i) => {
+    const sender = resolveSenderUserId(m, contactId);
+    const prev = thread[i - 1];
+    const next = thread[i + 1];
+    const prevSender = prev ? resolveSenderUserId(prev, contactId) : null;
+    const nextSender = next ? resolveSenderUserId(next, contactId) : null;
+    return {
+      isFirstOfGroup: prevSender !== sender,
+      isLastOfGroup: nextSender !== sender,
+    };
+  });
+}
+
+/**
+ * Adapt a `Sample2ChatMessage` to the production `Message` shape so it
+ * can be rendered by the shared `<ChatBubble>` without the component
+ * knowing anything about sample-2. The adapter preserves every field
+ * that ChatBubble (and its children ReactionRow / ReplyPreview /
+ * MessageActions / ProductCardMessage) actually reads. Fields the
+ * sample-2 demo does not model (payment card payload, cardExpiresAt,
+ * paymentAccountId, replyToStatusId) are left undefined; ChatBubble
+ * does not read them.
+ */
+export interface Sample2ProductionMessageShape {
+  id: string;
+  conversationId: string;
+  senderUserId: string;
+  body: string;
+  createdAt: string;
+  readAt?: string | null;
+  kind?: 'text' | 'hire_enquiry_opener' | 'work_order_opener' | 'payment_card_v1';
+  clientMessageId?: string | null;
+  replyToPreview?: {
+    senderUserId: string;
+    bodyPreview: string;
+    createdAt: string;
+  } | null;
+  reactions?: Record<string, string[]>;
+  deletedForEveryoneAt?: string | null;
+  sentByHq?: boolean;
+}
+
+export function toProductionMessage(
+  m: Sample2ChatMessage,
+  contactId: string,
+): Sample2ProductionMessageShape {
+  const senderUserId = resolveSenderUserId(m, contactId);
+  // Only the four production kinds are exposed on the output shape;
+  // sample-2's `'product_card_v1' | 'system'` are intentionally not
+  // propagated because the production ChatBubble treats the product
+  // card by sniffing the body prefix (`[PRODUCT_CARD]{…}`) rather
+  // than by `kind`, and a `'system'` kind has no counterpart there.
+  const kind: Sample2ProductionMessageShape['kind'] =
+    m.kind === 'payment_card_v1' ? 'payment_card_v1' : undefined;
+  return {
+    id: m.id,
+    conversationId: contactId,
+    senderUserId,
+    body: m.text,
+    createdAt: new Date(m.at).toISOString(),
+    readAt: m.readAt ? new Date(m.readAt).toISOString() : null,
+    kind,
+    clientMessageId: m.clientMessageId ?? null,
+    replyToPreview: m.replyToPreview
+      ? {
+          senderUserId: m.replyToPreview.senderUserId,
+          bodyPreview: m.replyToPreview.bodyPreview,
+          createdAt: new Date(m.replyToPreview.at).toISOString(),
+        }
+      : null,
+    reactions: m.reactions,
+    deletedForEveryoneAt: m.deletedForEveryoneAt
+      ? new Date(m.deletedForEveryoneAt).toISOString()
+      : null,
+    sentByHq: m.sentByHq,
+  };
 }

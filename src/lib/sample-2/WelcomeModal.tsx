@@ -16,6 +16,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { Sample2BackgroundLayer } from './BackgroundLayer';
 import { Sample2Icon } from './Icons';
 
 export interface Sample2WelcomeProduct {
@@ -182,18 +183,34 @@ export function Sample2WelcomeModal({
 
   return (
     <div
-      className="fixed inset-0 z-[60] flex flex-col bg-[#12131a]"
+      className="fixed inset-0 z-[60] overflow-hidden sm:absolute"
       role="dialog"
       aria-modal="true"
       aria-labelledby="sample-2-welcome-title"
     >
       {/* Phone-width wrapper: on desktop the chassis renders inside an
           iPhone frame, so we constrain to max-w-sm and centre. On
-          mobile this collapses to full width. Fills full viewport
-          height — no outer card, no scrim padding. Sealed 2026-12-31. */}
+          mobile this collapses to full width. Fills full parent
+          height — no outer card, no scrim padding.
+          Sealed 2026-12-31: on desktop (sm+) the modal uses `absolute`
+          so it anchors to the chassis's phone-inner wrapper, not the
+          browser viewport — previously `fixed inset-0` escaped the
+          phone bezel and painted over the desktop skyline. On mobile
+          the chassis has no chrome and `fixed` still fills the screen,
+          which is correct.
+          Theme unified 2026-12-31: the flat `bg-[#12131a]` wrapper was
+          replaced with Sample2BackgroundLayer so this modal shares the
+          Stormy Scaffolding backdrop used by sibling sample-2 pages
+          (cart, chat, products). Scrim set to "strong" to keep form
+          contrast readable over the sky image. */}
+      <Sample2BackgroundLayer scrim="strong">
       <div className="relative mx-auto flex h-full w-full max-w-sm flex-col">
-        {/* ─── Header (static) ───────────────────────────────────── */}
-        <div className="relative shrink-0 bg-gradient-to-br from-orange-500/25 via-black/40 to-black/80 px-5 pb-4 pt-5 sm:pt-7">
+        {/* ─── Header (static) ───────────────────────────────────── *
+            Transparent header — owner directive 2026-12-31: the orange/
+            black gradient shade was overpowering the Stormy Scaffolding
+            backdrop. The header now sits directly on the shared
+            Sample2BackgroundLayer scrim. */}
+        <div className="relative shrink-0 px-5 pb-4 pt-5 sm:pt-7">
           {/* Top-right action cluster: cart pill + close */}
           <div className="absolute right-3 top-3 flex items-center gap-2">
             <button
@@ -244,7 +261,15 @@ export function Sample2WelcomeModal({
           </div>
           <h2
             id="sample-2-welcome-title"
-            className="mt-2 text-[17px] font-semibold leading-tight text-white"
+            className={
+              'mt-2 text-[17px] font-semibold leading-tight ' +
+              // "X - Rated Boss" renders in the sample-2 brand orange.
+              // Cart-mode title ("Finish your sample order") stays white
+              // so the CTA framing still reads as neutral copy.
+              (mode === 'chat'
+                ? 'bg-gradient-to-r from-[#ffb45a] via-[#ff7a1a] to-[#ff5a00] bg-clip-text italic text-transparent'
+                : 'text-white')
+            }
           >
             {title}
           </h2>
@@ -253,8 +278,13 @@ export function Sample2WelcomeModal({
           </p>
         </div>
 
-        {/* ─── Scrollable body (scrollbar hidden) ────────────────── */}
-        <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-5 pb-5 pt-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        {/* ─── Scrollable body (scrollbar hidden) ────────────────── *
+            `justify-center` pulls the form toward the vertical centre of
+            the dialog when content is shorter than the available
+            height — owner directive 2026-12-31: "move down the fields
+            center position". Long content still scrolls because the
+            inner column grows naturally. */}
+        <div className="flex min-h-0 flex-1 flex-col justify-center gap-3 overflow-y-auto px-5 pb-5 pt-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           <Field
             label="Your name"
             value={name}
@@ -337,6 +367,7 @@ export function Sample2WelcomeModal({
           />
         )}
       </div>
+      </Sample2BackgroundLayer>
     </div>
   );
 }

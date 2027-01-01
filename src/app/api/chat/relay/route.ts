@@ -1,13 +1,14 @@
 /**
- * Free-tier private-chat relay endpoint.
+ * Private-chat relay endpoint (delivery acceleration only).
  *
- * Owner-sealed two-tier architecture (2026-12-28):
- *   • Paid users   → messages persist via src/lib/chat/transactional.ts.
- *                    They must NOT use this route (POST returns 409).
- *   • Free users   → messages are relayed through a short-TTL encrypted
- *                    buffer. The server never decrypts the ciphertext.
- *                    Canonical history lives on the sender/recipient
- *                    device.
+ * M-1 (owner-sealed 2026-12-29): the previous 2026-12-28 two-tier
+ * architecture (free → relay, paid → 409) has been removed. Friends
+ * Chat architecture doctrine: "Subscription tier NEVER blocks personal
+ * friend-to-friend communication." Both tiers may now publish here;
+ * the relay is a live-delivery accelerator, NOT the source of truth.
+ * Canonical durable history is persisted via /api/messages → Supabase
+ * (Rule #1: database is authoritative). The server never decrypts the
+ * ciphertext that flows through this route.
  *
  * Transport:
  *   GET  /api/chat/relay            → SSE subscription for the caller
@@ -23,7 +24,6 @@
 import { NextResponse } from 'next/server';
 import { getVisitorOrNull } from '@/lib/session/session';
 import { getChatRelay, type RelayEnvelope } from '@/lib/chat/relay';
-import { persistenceTarget, resolveTier } from '@/lib/tier/gate';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -39,12 +39,9 @@ export async function GET(req: Request): Promise<Response> {
     return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
   }
 
-  const tier = (await resolveTier(visitor.id)).tier;
-  // Paid users read from Supabase, not from the ephemeral relay — we
-  // let them subscribe anyway (idempotent, empty stream) so a
-  // mid-upgrade client doesn't race, but we do not require it.
-  // No gating on GET; publish gate below is the authority.
-
+  // M-1 (owner-sealed 2026-12-29): no tier gating on GET. Durable
+  // history is read by the inbox from Supabase; this SSE stream is
+  // live-delivery acceleration only (Rule #2).
   const relay = await getChatRelay();
   const abort = new AbortController();
   const onAbort = () => abort.abort();
@@ -54,7 +51,7 @@ export async function GET(req: Request): Promise<Response> {
     async start(controller) {
       const enc = new TextEncoder();
       // Open-frame comment so clients see headers immediately.
-      controller.enqueue(enc.encode(`: open tier=${tier}\n\n`));
+      controller.enqueue(enc.encode(`: open\n\n`));
       const keepalive = setInterval(() => {
         try {
           controller.enqueue(enc.encode(`: keepalive\n\n`));
@@ -111,24 +108,18 @@ interface PublishBody {
 /**
  * Publish an encrypted envelope to the relay. Enforces:
  *   • Caller is authenticated.
- *   • Caller tier is free (paid uses transactional path — 409).
  *   • Payload shape is a RelayEnvelope.
  *   • senderUserId is server-stamped, never client-supplied.
+ *
+ * M-1 (owner-sealed 2026-12-29): no tier gating on publish. Both tiers
+ * may publish to the relay for live delivery; durable persistence
+ * happens via /api/messages (Rule #1). Relay is delivery acceleration,
+ * NOT the source of truth (Rule #2).
  */
 export async function POST(req: Request): Promise<Response> {
   const visitor = await getVisitorOrNull();
   if (!visitor) {
     return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
-  }
-
-  const tier = (await resolveTier(visitor.id)).tier;
-  const route = persistenceTarget('private-chat', tier);
-  if (route !== 'device-relay') {
-    // Paid user → must use /api/messages (Supabase transactional path).
-    return NextResponse.json(
-      { error: 'use_transactional_path', path: '/api/messages' },
-      { status: 409 },
-    );
   }
 
   let body: PublishBody;

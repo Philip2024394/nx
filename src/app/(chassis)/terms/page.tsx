@@ -7,7 +7,13 @@
  * 2026-12-19 refinement: menu destinations must not escape the NEX
  * container). Deep-linked /terms continues to work unchanged for
  * bookmarks, search engines and users arriving from outside the app.
+ *
+ * Chrome owner directive 2026-12-30: route through LegalPageShell so
+ * the surface wears the same identity header + wallpaper the Settings
+ * hub uses. The page becomes dynamic because it now reads the visitor
+ * cookie for the identity row.
  */
+import LegalPageShell from '@/components/legal/LegalPageShell';
 import TermsContent from '@/components/legal/TermsContent';
 
 export const metadata = {
@@ -15,17 +21,16 @@ export const metadata = {
   description: 'Terms governing use of the NEX platform.',
 };
 
-export const dynamic = 'force-static';
+export const dynamic = 'force-dynamic';
 
-// Layout policy (owner directive, sealed): on desktop this page
-// renders inside the iPhone chassis via <PhoneFrame/>; on mobile the
-// chassis is dropped.
 export default function TermsPage() {
   return (
-    <main className="min-h-screen bg-ink-50/50 sm:bg-ink-100/40">
-      <div className="px-5 py-10">
-        <TermsContent />
-      </div>
-    </main>
+    <LegalPageShell
+      title="Terms of service"
+      subtitle="Read our terms and conditions."
+      data-testid="terms-page"
+    >
+      <TermsContent />
+    </LegalPageShell>
   );
 }

@@ -65,6 +65,7 @@ export type DirectoryCategoryId =
   | 'status'
   | 'live'
   | 'link-page'
+  | 'nex-city'
   | 'vault'
   | 'profile'
   | 'translate'
@@ -149,6 +150,16 @@ export const DIRECTORY_CATEGORIES: readonly DirectoryCategory[] = [
       // routes that would 404 or duplicate the editor's tabs.
       { id: 'link-open',     label: 'Open Link Page editor',  description: 'Create or edit your public /link/<you>.',    target: { kind: 'route', href: '/me/link-page' } },
       { id: 'link-packages', label: 'Link Page packages',     description: 'Compare Creator, Business and Pro.',         target: { kind: 'overlay', which: 'link-page-packages' } },
+    ],
+  },
+  {
+    id: 'nex-city',
+    label: 'NEX City',
+    description: 'The visual front door to NEX shopping.',
+    subsections: [
+      { id: 'city-index',    label: 'Open NEX City',    description: 'Streets, districts, malls and neighbourhoods.', target: { kind: 'route', href: '/nex-city' } },
+      { id: 'city-explore',  label: 'Explore City',     description: 'Illustrative immersive mode.',                    target: { kind: 'route', href: '/nex-city/explore' } },
+      { id: 'city-map',      label: 'Real Map',         description: 'Verified business locations (coming soon).',     target: { kind: 'route', href: '/nex-city/map' } },
     ],
   },
   {

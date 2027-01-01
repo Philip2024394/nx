@@ -43,9 +43,9 @@ export function DeepLinkClient({ initial, isClaimed, viewerUserId }: Props) {
   // remain full-viewport overlays on both breakpoints — that matches
   // their usage in the main feed.
   return (
-    <div className="bg-black text-white sm:bg-ink-100/40 sm:min-h-screen">
-      <div className="fixed inset-0 bg-black sm:static sm:bg-transparent">
-        <div className="relative bg-black text-white h-[100dvh] sm:h-[760px] [--live-post-h:100dvh] sm:[--live-post-h:760px] overflow-hidden">
+    <div className="bg-black text-white sm:bg-transparent sm:h-full">
+      <div className="fixed inset-0 bg-black sm:static sm:bg-transparent sm:h-full">
+        <div className="relative bg-black text-white h-[100dvh] sm:h-full [--live-post-h:100dvh] sm:[--live-post-h:100%] overflow-hidden">
           <PostCard
             item={item}
             active={true}

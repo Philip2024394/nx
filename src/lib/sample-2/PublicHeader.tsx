@@ -20,7 +20,6 @@ import {
   subscribeOwnerAuth,
   type OwnerAuthState,
 } from './ownerAuthState';
-import { Sample2BurgerDrawer } from './BurgerDrawer';
 import { Sample2ShareSheet, type Sample2ShareTarget } from './ShareSheet';
 
 export function Sample2PublicHeader({
@@ -34,7 +33,6 @@ export function Sample2PublicHeader({
 } = {}) {
   const [auth, setAuth] = useState<OwnerAuthState>({ signedIn: false });
   const [hydrated, setHydrated] = useState(false);
-  const [drawerOpen, setDrawerOpen] = useState(false);
 
   useEffect(() => {
     setAuth(loadOwnerAuth());
@@ -57,16 +55,16 @@ export function Sample2PublicHeader({
       <div className="absolute right-[10px] top-[19px] z-40 flex items-center gap-2">
         {share && <Sample2ShareSheet target={share} size="md" />}
         {showBurger ? (
-          <button
-            type="button"
-            onClick={() => setDrawerOpen(true)}
-            aria-label="Open menu"
+          <Link
+            href="/link-page/sample-2/menu"
+            prefetch={false}
+            aria-label="Open NX directory menu"
             className="flex h-10 w-10 items-center justify-center rounded-full bg-black/60 text-white/85 ring-1 ring-inset ring-white/15 hover:bg-black/75"
           >
             <span className="h-5 w-5">
               <Sample2Icon k="menu" />
             </span>
-          </button>
+          </Link>
         ) : (
           <Link
             href="/link-page/sample-2/signin"
@@ -91,11 +89,6 @@ export function Sample2PublicHeader({
           <p className="mt-1 text-[11px] text-white/75">The Boss Dont Wear Ordinary</p>
         </div>
       </header>
-      <Sample2BurgerDrawer
-        open={drawerOpen}
-        onClose={() => setDrawerOpen(false)}
-        ownerEmail={auth.signedIn ? auth.email : null}
-      />
     </>
   );
 }

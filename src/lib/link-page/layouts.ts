@@ -78,6 +78,13 @@ export const LINK_LAYOUTS: readonly LinkLayoutDefinition[] = [
     tierRequired: 'pro',
     thumbShape: 'two-col',
   },
+  {
+    id: 'living-glass',
+    label: 'Living Glass',
+    description: 'Premium visual touch panels on layered translucent glass.',
+    tierRequired: 'free',
+    thumbShape: 'two-col',
+  },
 ];
 
 /** The default layout for a page that has never been configured. */

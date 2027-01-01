@@ -22,7 +22,7 @@ import type {
   Message,
   NexUser,
   Product,
-} from '../../types';
+} from '../../types.ts';
 import {
   __unsafe_loadStore,
   __unsafe_persistSoon,
@@ -37,16 +37,18 @@ import {
   listProductsByShop,
   updateProduct,
   updateUser,
-} from '../../data/store';
+} from '../../data/store.ts';
 import {
+  addComment as addLiveComment,
   createPost as createLivePost,
   getPost as getLivePost,
+  hasBlock as liveHasBlock,
   listPostsByCreator as listLivePostsByCreator,
   publishPost as publishLivePost,
   removePost as removeLivePost,
-} from '../../live/store';
-import type { FeedPost, FeedAudience, FeedPostKind } from '../../live/types';
-import { rid } from '../../ids';
+} from '../../live/store.ts';
+import type { FeedComment, FeedPost, FeedAudience, FeedPostKind } from '../../live/types.ts';
+import { internalId, rid } from '../../ids.ts';
 
 // ───────────────────────────────────────────────────────────────────────────
 // Users — ownership helpers
@@ -371,6 +373,51 @@ export async function softDeleteHqLivePost(
 
 export async function listHqCreatorPosts(creatorUserId: string): Promise<FeedPost[]> {
   return listLivePostsByCreator(creatorUserId, { onlyPublished: false });
+}
+
+/**
+ * HQ helper — attribute a Live comment to a specific HQ-managed user.
+ *
+ * Mirrors `createHqLivePost` (explicit `authorUserId`, validates HQ-managed
+ * status, writes via the same in-process Live store primitive the public
+ * POST /api/live/posts/[id]/comments route uses). Required because the
+ * public comment API derives author from session only — there's no
+ * session-forging path acceptable for seed scripts.
+ *
+ * Refuses:
+ *   - non-HQ-managed authors (defence in depth — the calling route still
+ *     checks permissions)
+ *   - suspended HQ accounts
+ *   - blocked-by-creator pairs (parity with the public POST route)
+ *   - posts that are not lifecycle=published (parity with `addComment`)
+ *
+ * The caller is expected to pass an `actorNexId` so the managed account's
+ * `hqLastActorNexId` stamp records which HQ operator drove the write.
+ */
+export async function createHqComment(
+  postId: string,
+  authorUserId: string,
+  body: string,
+  actorNexId: string,
+  createdAt?: string,
+): Promise<FeedComment | null> {
+  const author = await getHqManagedUser(authorUserId);
+  if (!author) return null;
+  if (author.hqSuspendedAt) return null;
+  const post = await getLivePost(postId);
+  if (!post || post.lifecycle !== 'published') return null;
+  // Honour the same block check the public POST route applies.
+  if (await liveHasBlock(post.creatorUserId, authorUserId)) return null;
+  const row = await addLiveComment({
+    id: internalId(),
+    postId,
+    authorUserId,
+    body,
+    createdAt: createdAt ?? new Date().toISOString(),
+  });
+  if (!row) return null;
+  await updateUser(authorUserId, { hqLastActorNexId: actorNexId });
+  return row;
 }
 
 /** Accounts bundle used by the HQ detail page. */

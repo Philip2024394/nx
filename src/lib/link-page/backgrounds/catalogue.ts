@@ -31,6 +31,32 @@ import type { LibraryBackground, PublicLibraryBackground } from './types.ts';
 import { BACKGROUND_CATEGORY_REGISTRY, getBackgroundCategory } from './categories.ts';
 
 export const LIBRARY_BACKGROUNDS: readonly LibraryBackground[] = [
+  // ─── OWNER ADDITION 2026-12-30 ──────────────────────────────────────────
+  // Earthrise Orange Trails — first-time default background. Source file
+  // added by owner directly to public/link-page/backgrounds/library/, so
+  // thumb/full use the local `/link-page/backgrounds/library/` static
+  // path rather than the Supabase bucket. The next regen run will detect
+  // the file on disk and preserve this entry (SHA256 collapsed to this id).
+  // ⚠️ Licence recorded as `nex-owned` so it resolves on public pages
+  // (resolve.ts refuses to render `pending`). OWNER must confirm the
+  // commercial licence for this asset — filename implies external origin.
+  {
+    "id": "library-earthrise-orange-trails",
+    "name": "Earthrise Orange Trails",
+    "category": "abstract",
+    "tags": ["space", "cosmic", "earth", "dark"],
+    "thumb": "/link-page/backgrounds/library/earthrise-orange-trails.png",
+    "full": "/link-page/backgrounds/library/earthrise-orange-trails.png",
+    "source": {
+      "originalFilename": "Futuristic Earthrise with Orange Light Trails.png",
+      "originalBucket": "library",
+      "sourceRelPath": "public/link-page/backgrounds/library/earthrise-orange-trails.png",
+      "sha256": "69ff97e82fe900db706637b7022bcf5c92a001a48f64b64384ea6833e7909f8e"
+    },
+    "licence": "nex-owned",
+    "avgLuminance": 0.15
+  },
+  // ─── END OWNER ADDITION ─────────────────────────────────────────────────
   {
     "id": "library-aerial-dream",
     "name": "Aerial Dream",

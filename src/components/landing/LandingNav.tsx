@@ -50,7 +50,7 @@ export default function LandingNav() {
         </Link>
 
         <div className="hidden md:flex items-center gap-1 text-[13px] font-medium text-ink-600">
-          <Link href="/alex" className="px-3 py-2 rounded-lg hover:text-ink-900 hover:bg-ink-50 transition">
+          <Link href="/nex-city" className="px-3 py-2 rounded-lg hover:text-ink-900 hover:bg-ink-50 transition">
             Explore
           </Link>
           <Link href="/live" className="px-3 py-2 rounded-lg hover:text-ink-900 hover:bg-ink-50 transition">
@@ -103,8 +103,8 @@ export default function LandingNav() {
       {mobileOpen && (
         <div className="md:hidden bg-white/95 backdrop-blur-xl border-t border-ink-100">
           <div className="px-5 py-3 flex flex-col gap-1 text-sm font-medium text-ink-700">
-            <Link href="/alex" onClick={() => setMobileOpen(false)} className="px-3 py-3 rounded-lg hover:bg-ink-50">
-              Explore a NEX
+            <Link href="/nex-city" onClick={() => setMobileOpen(false)} className="px-3 py-3 rounded-lg hover:bg-ink-50">
+              Explore NEX City
             </Link>
             <Link href="/live" onClick={() => setMobileOpen(false)} className="px-3 py-3 rounded-lg hover:bg-ink-50">
               Live

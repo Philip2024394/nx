@@ -130,7 +130,7 @@ export default function PhoneMock({
           continue to attach to this element. */}
       <div
         className="relative overflow-hidden rounded-xl sm:rounded-[2rem] aspect-[9/19.5] flex flex-col bg-cover bg-center bg-no-repeat"
-        style={{ backgroundImage: "image-set(url('/nex-wallpaper-phone.webp') type('image/webp'), url('/nex-wallpaper-phone.png') type('image/png'))" }}
+        style={{ backgroundImage: "url('/nex-wallpaper-phone.png?v=2')" }}
       >
         {/* iPhone dynamic island (device chrome, not NEX chrome).
             Sits on top of the destination so it reads like a device

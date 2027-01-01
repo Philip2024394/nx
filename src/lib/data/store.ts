@@ -35,6 +35,8 @@ import type {
   StatusView,
   ContributionPolicy,
   AbuseReport,
+  PaymentAccount,
+  PaymentCardPayload,
 } from '../types.ts';
 import { claimedPublicId, guestPublicId, internalId, rid } from '../ids.ts';
 import {
@@ -70,6 +72,12 @@ interface Store {
    *  moderation surface (gated on Supabase migration approval) will
    *  promote this to a queryable table. */
   abuseReports: Record<string, AbuseReport>;
+  /** Payment Cards — seller-saved bank accounts keyed by account.id.
+   *  Owner directive 2026-12-30; migration 0051_payment_cards.sql.
+   *  Snapshot discipline (sealed): editing a row MUST NOT mutate any
+   *  `paymentCardPayload` already written into a messages row; see
+   *  `src/lib/payment-accounts/snapshot.ts` and its unit tests. */
+  paymentAccounts: Record<string, PaymentAccount>;
 }
 
 function basketKey(ownerUserId: string, visitorUserId: string): string {
@@ -126,6 +134,7 @@ function emptyStore(): Store {
     statusViews: {},
     statusMentions: {},
     abuseReports: {},
+    paymentAccounts: {},
   };
 }
 
@@ -159,6 +168,7 @@ async function load(): Promise<Store> {
         statusViews: parsed.statusViews ?? {},
         statusMentions: parsed.statusMentions ?? {},
         abuseReports: parsed.abuseReports ?? {},
+        paymentAccounts: parsed.paymentAccounts ?? {},
       };
       migrateLegacyContactPointers(store);
       dropRemovedDemoUsers(store);
@@ -1976,6 +1986,21 @@ export async function listPublishedPromotionalProducts(): Promise<Product[]> {
   );
 }
 
+/**
+ * Cross-shop published-product read for destination discovery
+ * (Shop Retail / Wholesale / Source). Mirrors the shape of
+ * {@link listPublishedPromotionalProducts} — `published && !softDeleted`
+ * only. Eligibility filtering (retail / wholesale / dropship / private
+ * label) is the caller's responsibility so one primitive serves every
+ * destination without duplicating the filter surface.
+ */
+export async function listAllPublishedProducts(): Promise<Product[]> {
+  const s = await load();
+  return Object.values(s.products)
+    .filter((p) => p.published && !p.softDeletedAt)
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+}
+
 export async function getSubscription(userId: string): Promise<ShopSubscription | null> {
   const s = await load();
   return s.subscriptions[userId] ?? null;
@@ -2496,4 +2521,266 @@ export async function listStatusViewers(statusId: string): Promise<Array<{ view:
   }
   out.sort((a, b) => b.view.lastViewedAt.localeCompare(a.view.lastViewedAt));
   return out;
+}
+
+// =============================================================================
+// Notifications Centre producers (owner directive 2027-01-01)
+// =============================================================================
+// Three read-only helpers that back the Shop Messages, Feed Updates and
+// Creators categories in the Notifications Centre. Kept as tiny, pure
+// store reads so /api/notifications/summary and /api/notifications/centre
+// share the exact same filters — no drift.
+
+/** Incoming quote requests that the owner has not yet acknowledged.
+ *  Reliable unread semantic: status transitions 'submitted' → 'viewed'
+ *  the moment the owner opens the Shop notification, so the count is
+ *  bounded and will not inflate on polls. */
+export async function listIncomingQuotesForOwner(
+  ownerUserId: string,
+): Promise<QuoteRequest[]> {
+  const s = await load();
+  const out: QuoteRequest[] = [];
+  for (const q of Object.values(s.quotes)) {
+    if (q.ownerUserId !== ownerUserId) continue;
+    if (q.status !== 'submitted') continue;
+    out.push(q);
+  }
+  out.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  return out;
+}
+
+/** Recent mentions of a user in NEX Status captions. Bounded by a
+ *  `since` cutoff so the count naturally decays as events age out —
+ *  this is how we avoid the "counts that grow forever" trap without a
+ *  schema-level readAt flag. The Centre caller supplies a 7-day
+ *  cutoff; a client-side watermark in localStorage handles per-device
+ *  "seen" semantics. */
+export async function listRecentMentionsForUser(
+  userId: string,
+  sinceIso: string,
+): Promise<StatusMention[]> {
+  const s = await load();
+  const out: StatusMention[] = [];
+  for (const m of Object.values(s.statusMentions)) {
+    if (m.mentionedUserId !== userId) continue;
+    if (m.createdAt < sinceIso) continue;
+    out.push(m);
+  }
+  out.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  return out;
+}
+
+// =============================================================================
+// Payment Accounts (owner directive 2026-12-30; migration 0051)
+// =============================================================================
+// Reuses the canonical store — NO parallel persistence tier. Snapshot
+// discipline is enforced by `sendPaymentCardMessage()` below: the
+// message's `paymentCardPayload` is written from a frozen copy of the
+// account record at that call, and `updatePaymentAccount()` /
+// `softDeletePaymentAccount()` never touch already-written messages.
+
+/** Card expiry policy — owner-sealed 2026-12-30. Server-enforced. */
+export const PAYMENT_CARD_EXPIRY_MS = 72 * 60 * 60 * 1000;
+
+/** List a seller's saved payment accounts, newest first.
+ *  Soft-deleted rows are excluded by default. */
+export async function listPaymentAccountsByOwner(
+  ownerUserId: string,
+  opts: { includeDeleted?: boolean } = {},
+): Promise<PaymentAccount[]> {
+  const s = await load();
+  return Object.values(s.paymentAccounts)
+    .filter(
+      (a) =>
+        a.ownerUserId === ownerUserId &&
+        (opts.includeDeleted || !a.softDeletedAt),
+    )
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+}
+
+export async function getPaymentAccount(id: string): Promise<PaymentAccount | null> {
+  const s = await load();
+  return s.paymentAccounts[id] ?? null;
+}
+
+/** Create a payment account. If `isDefaultForCurrency` is true, any
+ *  other default for the same (owner, currency) is demoted first —
+ *  mirrors the partial unique index in 0051. */
+export async function createPaymentAccount(
+  input: Omit<PaymentAccount, 'id' | 'createdAt' | 'updatedAt' | 'softDeletedAt'>,
+): Promise<PaymentAccount> {
+  const s = await load();
+  const now = new Date().toISOString();
+  if (input.isDefaultForCurrency) {
+    demoteOtherDefaults(s, input.ownerUserId, input.currency, null);
+  }
+  const row: PaymentAccount = {
+    ...input,
+    id: rid(),
+    createdAt: now,
+    updatedAt: now,
+    softDeletedAt: null,
+  };
+  s.paymentAccounts[row.id] = row;
+  void persistSoon();
+  return row;
+}
+
+/** Patch a payment account. SNAPSHOT DISCIPLINE: does not touch any
+ *  previously-sent chat card. */
+export async function updatePaymentAccount(
+  id: string,
+  patch: Partial<Omit<PaymentAccount, 'id' | 'ownerUserId' | 'createdAt'>>,
+): Promise<PaymentAccount | null> {
+  const s = await load();
+  const existing = s.paymentAccounts[id];
+  if (!existing) return null;
+  if (
+    patch.isDefaultForCurrency === true &&
+    (!existing.isDefaultForCurrency ||
+      (patch.currency && patch.currency !== existing.currency))
+  ) {
+    demoteOtherDefaults(
+      s,
+      existing.ownerUserId,
+      patch.currency ?? existing.currency,
+      id,
+    );
+  }
+  const next: PaymentAccount = {
+    ...existing,
+    ...patch,
+    id: existing.id,
+    ownerUserId: existing.ownerUserId,
+    createdAt: existing.createdAt,
+    updatedAt: new Date().toISOString(),
+  };
+  s.paymentAccounts[id] = next;
+  void persistSoon();
+  return next;
+}
+
+/** Soft-delete. The row stays on disk so historical joins resolve; it
+ *  disappears from `listPaymentAccountsByOwner`. */
+export async function softDeletePaymentAccount(id: string): Promise<boolean> {
+  const s = await load();
+  const existing = s.paymentAccounts[id];
+  if (!existing || existing.softDeletedAt) return false;
+  s.paymentAccounts[id] = {
+    ...existing,
+    isDefaultForCurrency: false,
+    softDeletedAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+  };
+  void persistSoon();
+  return true;
+}
+
+function demoteOtherDefaults(
+  s: Store,
+  ownerUserId: string,
+  currency: string,
+  keepId: string | null,
+): void {
+  const now = new Date().toISOString();
+  for (const a of Object.values(s.paymentAccounts)) {
+    if (
+      a.ownerUserId === ownerUserId &&
+      a.currency === currency &&
+      a.isDefaultForCurrency &&
+      a.id !== keepId &&
+      !a.softDeletedAt
+    ) {
+      s.paymentAccounts[a.id] = {
+        ...a,
+        isDefaultForCurrency: false,
+        updatedAt: now,
+      };
+    }
+  }
+}
+
+/** Take a frozen snapshot of a PaymentAccount for embedding in a Message.
+ *  Pure — no store access. Exported for the unit tests that guard
+ *  snapshot discipline. */
+export function buildPaymentCardPayload(
+  account: PaymentAccount,
+  snapshotAt: string = new Date().toISOString(),
+): PaymentCardPayload {
+  return {
+    sourcePaymentAccountId: account.id,
+    label: account.label,
+    currency: account.currency,
+    countryIso: account.countryIso,
+    holderName: account.holderName,
+    bankName: account.bankName,
+    accountDetails: { ...account.accountDetails },
+    qrAssetId: account.qrAssetId ?? null,
+    snapshotAt,
+  };
+}
+
+/** Atomically snapshot a payment account into a new chat message with
+ *  `kind='payment_card_v1'`, stamping `cardExpiresAt = now + 72h`.
+ *  Does NOT mark any order paid — payment processing is out of scope
+ *  per the sealed directive § 4. */
+export async function sendPaymentCardMessage(input: {
+  conversationId: string;
+  senderUserId: string;
+  paymentAccountId: string;
+  body?: string;
+  clientMessageId?: string;
+}): Promise<Message | null> {
+  const s = await load();
+  const account = s.paymentAccounts[input.paymentAccountId];
+  if (!account || account.softDeletedAt) return null;
+  if (account.ownerUserId !== input.senderUserId) return null;
+  const convo = s.conversations[input.conversationId];
+  if (!convo) return null;
+  if (
+    convo.ownerUserId !== input.senderUserId &&
+    convo.visitorUserId !== input.senderUserId
+  ) {
+    return null;
+  }
+  const now = new Date();
+  const createdAt = now.toISOString();
+  const expiresAt = new Date(now.getTime() + PAYMENT_CARD_EXPIRY_MS).toISOString();
+  const payload = buildPaymentCardPayload(account, createdAt);
+  const message: Message = {
+    id: internalId(),
+    conversationId: input.conversationId,
+    senderUserId: input.senderUserId,
+    body: input.body ?? '',
+    createdAt,
+    readAt: null,
+    clientMessageId: input.clientMessageId ?? null,
+    kind: 'payment_card_v1',
+    paymentCardPayload: payload,
+    cardExpiresAt: expiresAt,
+    paymentAccountId: account.id,
+  };
+  s.messages[message.id] = message;
+  s.conversations[input.conversationId] = {
+    ...convo,
+    lastMessageAt: createdAt,
+    updatedAt: createdAt,
+    firstMessagePreview:
+      convo.firstMessagePreview || `Payment card · ${account.currency}`,
+  };
+  void persistSoon();
+  return message;
+}
+
+/** Reader helper: returns the payload only if not expired. Callers
+ *  that need the "card sent" envelope regardless of expiry should read
+ *  the message row directly and check `cardExpiresAt` themselves. */
+export function readPaymentCardPayload(
+  message: Message,
+  nowIso: string = new Date().toISOString(),
+): PaymentCardPayload | null {
+  if (message.kind !== 'payment_card_v1') return null;
+  if (!message.paymentCardPayload || !message.cardExpiresAt) return null;
+  if (message.cardExpiresAt <= nowIso) return null;
+  return message.paymentCardPayload;
 }

@@ -370,6 +370,169 @@ export function resolveButtonEffect(
 }
 
 /* ---------------------------------------------------------------- *
+ *  Brightness shade — lighter / darker adjustment on the chrome.
+ *
+ *  Owner directive 2026-12-30: the button-colour picker gains a
+ *  lighter/darker scale bar so an owner can nudge a sealed palette
+ *  colour without expanding the catalogue to every HSL variant. The
+ *  value is a signed integer in [-50, +50] stored on
+ *  `LinkPage.buttonColorShade`. Rendering applies it as a CSS
+ *  `filter: brightness()` — the chrome class set is never mutated, so
+ *  the sealed Tailwind-token surface stays intact.
+ *
+ *  Why a filter instead of a new palette: it preserves gradient /
+ *  ring / shadow interactions on the existing chrome without
+ *  introducing per-colour variants, and it inherits onto nested
+ *  elements (icons, text) so the whole button lightens / darkens
+ *  together. The filter is clamped at 50–150% so the extremes stay
+ *  legible on any theme.
+ * ---------------------------------------------------------------- */
+
+export const BUTTON_SHADE_MIN = -50;
+export const BUTTON_SHADE_MAX = 50;
+export const DEFAULT_BUTTON_SHADE = 0;
+
+/** Normalise an owner-stored shade into the clamp range. Non-numbers
+ *  and null collapse to 0 so the renderer never emits a broken filter. */
+export function normaliseButtonShade(stored: number | null | undefined): number {
+  if (stored == null || !Number.isFinite(stored)) return 0;
+  const n = Math.round(stored);
+  if (n < BUTTON_SHADE_MIN) return BUTTON_SHADE_MIN;
+  if (n > BUTTON_SHADE_MAX) return BUTTON_SHADE_MAX;
+  return n;
+}
+
+/** CSS `filter` string for an owner shade value. Shade 0 returns ''
+ *  so the renderer can skip the style attribute entirely. */
+export function buttonShadeFilter(shade: number): string {
+  if (shade === 0) return '';
+  // Map -50..+50 → 0.5..1.5 brightness.
+  const brightness = (100 + shade) / 100;
+  return `brightness(${brightness.toFixed(2)})`;
+}
+
+/* ---------------------------------------------------------------- *
+ *  Animation catalogue
+ *
+ *  Owner directive 2026-12-30: "dropdown for button animations — like
+ *  floating buttons, dancing buttons, and any other animation effects
+ *  we can add for the buttons." Subtle motions ('float', 'pulse',
+ *  'bounce') are free on every tier; attention-grabbing motions
+ *  ('dance', 'wiggle', 'shake') are Creator+ so a free page cannot
+ *  overwhelm visitors with movement. 'none' is the free default.
+ *
+ *  The renderer applies a single utility class per animation plus a
+ *  stylesheet (defined once in LivePreview / LinkPageView) that
+ *  declares the matching keyframes. Classes are stable sealed tokens so
+ *  the Tailwind JIT emits them.
+ * ---------------------------------------------------------------- */
+
+export type LinkPageButtonAnimation =
+  | 'none'
+  | 'float'
+  | 'pulse'
+  | 'bounce'
+  | 'dance'
+  | 'wiggle'
+  | 'shake';
+
+export interface LinkPageButtonAnimationDefinition {
+  id: LinkPageButtonAnimation;
+  label: string;
+  description: string;
+  tierRequired: LinkPageTier;
+  /** Utility class name applied to each button. The keyframes behind
+   *  these class names live inline on the preview surface so Tailwind
+   *  purge never drops them. */
+  className: string;
+}
+
+export const LINK_PAGE_BUTTON_ANIMATIONS: readonly LinkPageButtonAnimationDefinition[] = [
+  {
+    id: 'none',
+    label: 'None',
+    description: 'No motion — the default.',
+    tierRequired: 'free',
+    className: '',
+  },
+  {
+    id: 'float',
+    label: 'Floating',
+    description: 'A gentle vertical drift, like the buttons are breathing.',
+    tierRequired: 'free',
+    className: 'nex-anim-float',
+  },
+  {
+    id: 'pulse',
+    label: 'Pulse',
+    description: 'A slow soft heartbeat scale.',
+    tierRequired: 'free',
+    className: 'nex-anim-pulse',
+  },
+  {
+    id: 'bounce',
+    label: 'Bounce',
+    description: 'A short hop every few seconds.',
+    tierRequired: 'free',
+    className: 'nex-anim-bounce',
+  },
+  {
+    id: 'dance',
+    label: 'Dance',
+    description: 'Playful horizontal sway.',
+    tierRequired: 'creator',
+    className: 'nex-anim-dance',
+  },
+  {
+    id: 'wiggle',
+    label: 'Wiggle',
+    description: 'Small continuous rotation jiggle.',
+    tierRequired: 'creator',
+    className: 'nex-anim-wiggle',
+  },
+  {
+    id: 'shake',
+    label: 'Shake',
+    description: 'Sharp side-to-side shimmy — attention-grabbing.',
+    tierRequired: 'creator',
+    className: 'nex-anim-shake',
+  },
+];
+
+export const DEFAULT_BUTTON_ANIMATION: LinkPageButtonAnimation = 'none';
+
+const ANIMATIONS_BY_ID: Record<LinkPageButtonAnimation, LinkPageButtonAnimationDefinition> =
+  Object.fromEntries(LINK_PAGE_BUTTON_ANIMATIONS.map((a) => [a.id, a])) as Record<
+    LinkPageButtonAnimation,
+    LinkPageButtonAnimationDefinition
+  >;
+
+export function getButtonAnimationDefinition(
+  id: LinkPageButtonAnimation | null | undefined,
+): LinkPageButtonAnimationDefinition {
+  if (!id) return ANIMATIONS_BY_ID[DEFAULT_BUTTON_ANIMATION];
+  return ANIMATIONS_BY_ID[id] ?? ANIMATIONS_BY_ID[DEFAULT_BUTTON_ANIMATION];
+}
+
+/** True when a given owner tier may apply this animation. */
+export function isButtonAnimationAllowed(
+  id: LinkPageButtonAnimation,
+  ownerTier: LinkPageTier,
+): boolean {
+  return tierRank(ownerTier) >= tierRank(getButtonAnimationDefinition(id).tierRequired);
+}
+
+/** Collapse to 'none' for lapsed owners. Mirror of `resolveButtonEffect`. */
+export function resolveButtonAnimation(
+  stored: LinkPageButtonAnimation | null | undefined,
+  ownerTier: LinkPageTier,
+): LinkPageButtonAnimation {
+  const id = stored ?? DEFAULT_BUTTON_ANIMATION;
+  if (!isButtonAnimationAllowed(id, ownerTier)) return DEFAULT_BUTTON_ANIMATION;
+  return id;
+}
+
+/* ---------------------------------------------------------------- *
  *  Compose helper — single source of truth for the renderer.
  * ---------------------------------------------------------------- */
 

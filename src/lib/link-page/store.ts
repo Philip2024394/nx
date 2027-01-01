@@ -37,11 +37,13 @@ import type {
   LinkPageEventKind,
   LinkPageGalleryItem,
   LinkPageLocation,
+  LinkPageProductShowcase,
+  LinkPageSocialFooter,
   LinkPageStats,
   LinkPageTestimonial,
 } from './types.ts';
 import type { LinkPageBackground } from './backgrounds/types.ts';
-import type { LinkLayout, LinkPageFontFamily, LinkPageFontScale, LinkPageButtonColor, LinkPageButtonEffect } from './types.ts';
+import type { LinkLayout, LinkPageFontFamily, LinkPageFontScale, LinkPageButtonColor, LinkPageButtonEffect, LinkPageButtonAnimation, LinkPageLogoKind, LinkPageHero } from './types.ts';
 import { DEFAULT_BACKGROUND } from './backgrounds/types.ts';
 import { DEFAULT_LINK_PAGE_THEME_ID, toStoredTheme } from './themes.ts';
 import { resolvePersistenceMode } from './persistence-mode.ts';
@@ -352,6 +354,27 @@ export interface UpdateLinkPagePatch {
    */
   buttonEffect?: LinkPageButtonEffect | null;
   /**
+   * Owner-chosen button brightness shade — signed integer in [−50, +50].
+   * `null` clears to 0 (no adjustment). Free on every tier.
+   */
+  buttonColorShade?: number | null;
+  /**
+   * Owner-chosen button animation. `null` clears to 'none'. Entitlement
+   * is a route-level concern — the fancy animations ('dance', 'wiggle',
+   * 'shake') require Creator+ tier.
+   */
+  buttonAnimation?: LinkPageButtonAnimation | null;
+  /**
+   * Owner-chosen logo media kind ('image' | 'video'). `null` clears to
+   * 'image' (default). See `LinkPage.logoKind`. Owner directive 2026-12-30.
+   */
+  logoKind?: LinkPageLogoKind | null;
+  /**
+   * Owner-chosen top-of-page hero section. `null` clears (no hero band).
+   * Owner directive 2026-12-30.
+   */
+  hero?: LinkPageHero | null;
+  /**
    * Owner-chosen featured link reference. `null` clears (no featured
    * surface rendered). Ownership — the referenced id must belong to
    * this owner's own `links` — is a route-level concern; the store
@@ -370,6 +393,19 @@ export interface UpdateLinkPagePatch {
   gallery?: readonly LinkPageGalleryItem[] | null;
   enquiryForm?: LinkPageEnquiryForm | null;
   ecosystemBadges?: readonly LinkPageEcosystemBadgeId[] | null;
+  /**
+   * Product Showcase (owner directive 2026-12-30). References-by-id into
+   * the owner's own NEX Shop. Pass `null` to clear. Not entitlement-
+   * gated at the store; the public renderer collapses limits at render
+   * time if the owner's tier changes.
+   */
+  productShowcase?: LinkPageProductShowcase | null;
+  /**
+   * Social Media Footer (owner directive 2026-12-30). Pass `null` to
+   * clear. Items are owner-authored URLs rendered as recognised brand
+   * icon chips below the product showcase.
+   */
+  socialFooter?: LinkPageSocialFooter | null;
 }
 
 /** Patch header/profile fields. Returns the updated page. */
@@ -393,6 +429,10 @@ export function updateLinkPage(
   if (patch.primaryLocation !== undefined) page.primaryLocation = patch.primaryLocation;
   if (patch.buttonColor !== undefined) page.buttonColor = patch.buttonColor;
   if (patch.buttonEffect !== undefined) page.buttonEffect = patch.buttonEffect;
+  if (patch.buttonColorShade !== undefined) page.buttonColorShade = patch.buttonColorShade;
+  if (patch.buttonAnimation !== undefined) page.buttonAnimation = patch.buttonAnimation;
+  if (patch.logoKind !== undefined) page.logoKind = patch.logoKind;
+  if (patch.hero !== undefined) page.hero = patch.hero;
   if (patch.featuredLinkId !== undefined) page.featuredLinkId = patch.featuredLinkId;
   if (patch.contactActions !== undefined) page.contactActions = patch.contactActions;
   if (patch.bookingAvailability !== undefined) page.bookingAvailability = patch.bookingAvailability;
@@ -400,6 +440,8 @@ export function updateLinkPage(
   if (patch.gallery !== undefined) page.gallery = patch.gallery;
   if (patch.enquiryForm !== undefined) page.enquiryForm = patch.enquiryForm;
   if (patch.ecosystemBadges !== undefined) page.ecosystemBadges = patch.ecosystemBadges;
+  if (patch.productShowcase !== undefined) page.productShowcase = patch.productShowcase;
+  if (patch.socialFooter !== undefined) page.socialFooter = patch.socialFooter;
   page.updatedAt = new Date().toISOString();
   persistSoon();
   return page;

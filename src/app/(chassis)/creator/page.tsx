@@ -43,20 +43,23 @@ export default function CreatorDestinationPage() {
     // the frame's inner 760px). On mobile the chassis is dropped and
     // the page remains a fixed-inset full-viewport overlay — a phone
     // visitor already IS inside a phone.
-    <main className="bg-black text-white sm:bg-ink-50/50 sm:text-ink-900 sm:min-h-screen">
+    <main className="bg-black text-white sm:bg-transparent sm:h-full">
       {/* Back button now lives at the top of the right-side trust rail
           inside each DemoFeedPost (owner directive 2026-12-26). The
           page itself no longer carries a floating back control. */}
 
       {/* Mobile: fixed full-screen overlay. Desktop: flows into the
-          PhoneFrame below. */}
-      <div className="fixed inset-0 bg-black sm:static sm:bg-transparent">
+          chassis PhoneFrame panel (locked 9:19.5 aspect, ~910px tall at
+          420px wide — per `ChassisLayout`). Container height tracks the
+          panel via `sm:h-full` so the snap feed never leaves a dead
+          band at the bottom of the phone. */}
+      <div className="fixed inset-0 bg-black sm:static sm:bg-transparent sm:h-full">
         {/* Snap-scroll feed — one post per frame on desktop, one
             post per viewport on mobile. `--feed-post-h` sizes each
             DemoFeedPost to match this container's own height so the
             snap targets line up with the visible area. */}
         <div
-          className="h-[100dvh] sm:h-[760px] w-full snap-y snap-mandatory overflow-y-scroll overscroll-y-contain [--feed-post-h:100dvh] sm:[--feed-post-h:760px] [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"
+          className="h-[100dvh] sm:h-full w-full snap-y snap-mandatory overflow-y-scroll overscroll-y-contain [--feed-post-h:100dvh] sm:[--feed-post-h:100%] [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"
           aria-roledescription="carousel"
           aria-label="NEX Creator feed"
         >

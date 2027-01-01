@@ -37,6 +37,10 @@ import {
   validateBookingAvailability,
   validateButtonColor,
   validateButtonEffect,
+  validateButtonColorShade,
+  validateButtonAnimation,
+  validateLogoKind,
+  validateHero,
   validateContactActions,
   validateDescription,
   validateDisplayName,
@@ -50,10 +54,12 @@ import {
   validateLinkLayout,
   validateLocation,
   validateLocationLabel,
+  validateProductShowcase,
+  validateSocialFooter,
   validateTestimonialsPatch,
 } from '@/lib/link-page/validation';
 import { isLinkLayoutAllowed } from '@/lib/link-page/layouts';
-import { isButtonEffectAllowed } from '@/lib/link-page/button-palette';
+import { isButtonEffectAllowed, isButtonAnimationAllowed } from '@/lib/link-page/button-palette';
 import { isLocationAllowed } from '@/lib/link-page/location';
 import { isBackgroundLibraryEnabled } from '@/lib/link-page/backgrounds/flag';
 import { markReplaced } from '@/lib/link-page/backgrounds/uploads/lifecycle';
@@ -207,6 +213,43 @@ export async function PATCH(req: Request) {
     }
     patch.buttonEffect = r.value;
   }
+  if ('buttonColorShade' in body) {
+    // Brightness shade — free on every tier per owner directive
+    // 2026-12-30 ("all colours are free"). Only shape + range are
+    // validated here.
+    const r = validateButtonColorShade(body.buttonColorShade);
+    if (!r.ok) return NextResponse.json({ error: r.reason }, { status: 400 });
+    patch.buttonColorShade = r.value;
+  }
+  if ('buttonAnimation' in body) {
+    const r = validateButtonAnimation(body.buttonAnimation);
+    if (!r.ok) return NextResponse.json({ error: r.reason }, { status: 400 });
+    // Entitlement gate: 'dance' / 'wiggle' / 'shake' require Creator+.
+    // 'none' and the subtle free animations are always accepted.
+    if (r.value !== null && r.value !== 'none') {
+      const tier = linkPageTierForOwner(me.id);
+      if (!isButtonAnimationAllowed(r.value, tier)) {
+        return NextResponse.json(
+          { error: 'button_animation_locked', animation: r.value, tier },
+          { status: 403 },
+        );
+      }
+    }
+    patch.buttonAnimation = r.value;
+  }
+  if ('logoKind' in body) {
+    const r = validateLogoKind(body.logoKind);
+    if (!r.ok) return NextResponse.json({ error: r.reason }, { status: 400 });
+    patch.logoKind = r.value;
+  }
+  if ('hero' in body) {
+    const r = validateHero(body.hero);
+    if (!r.ok) return NextResponse.json({ error: r.reason }, { status: 400 });
+    // Hero media is free on every tier for now (owner directive
+    // 2026-12-30 did not mark it paid). If the pricing decision later
+    // promotes hero-video to Pro+, gate here with isHeroAllowed().
+    patch.hero = r.value;
+  }
   if ('primaryLocation' in body) {
     const r = validateLocation(body.primaryLocation);
     if (!r.ok) return NextResponse.json({ error: r.reason }, { status: 400 });
@@ -271,6 +314,20 @@ export async function PATCH(req: Request) {
     const r = validateEcosystemBadges(body.ecosystemBadges);
     if (!r.ok) return NextResponse.json({ error: r.reason }, { status: 400 });
     patch.ecosystemBadges = r.value;
+  }
+  if ('productShowcase' in body) {
+    const r = validateProductShowcase(body.productShowcase);
+    if (!r.ok) return NextResponse.json({ error: r.reason }, { status: 400 });
+    // No entitlement gate at write time — the public renderer collapses
+    // the showcase to a free-tier limit at render time if the owner's
+    // tier changes. All product refs come from the owner's own Shop,
+    // which has its own ownership checks.
+    patch.productShowcase = r.value;
+  }
+  if ('socialFooter' in body) {
+    const r = validateSocialFooter(body.socialFooter);
+    if (!r.ok) return NextResponse.json({ error: r.reason }, { status: 400 });
+    patch.socialFooter = r.value;
   }
   if ('themeId' in body) {
     if (typeof body.themeId !== 'string') {

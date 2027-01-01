@@ -166,10 +166,12 @@ export function Sample2InstallButton({
     placement === 'floating'
       ? 'absolute bottom-3 right-3 z-30'
       : placement === 'desktop-brand'
-      ? // Fixed to viewport, above the chassis brand signature which
-        // sits at bottom-6 right-8. Hidden on mobile where the user is
-        // already inside the phone frame and the surround is not shown.
-        'fixed bottom-[120px] right-8 z-50 hidden sm:inline-flex'
+      ? // Fixed to viewport, bottom-left corner of the desktop surround
+        // — mirrors the chassis brand signature which sits at bottom-6
+        // right-8 on the opposite corner. Hidden on mobile where the
+        // user is already inside the phone frame and the surround is
+        // not shown.
+        'fixed bottom-8 left-8 z-50 hidden sm:inline-flex'
       : 'inline-flex';
 
   const content = (
@@ -178,7 +180,7 @@ export function Sample2InstallButton({
         type="button"
         onClick={() => void handleInstall()}
         aria-label={`${brandLabel} — ${subtitle}`}
-        className={`${positionClasses} ${wiggling ? 'sample2-install-wiggle' : ''} group flex items-center gap-2.5 rounded-full px-3 py-1.5 text-left shadow-[0_8px_22px_rgba(255,120,30,0.45)] ring-1 ring-inset ring-orange-300/40 transition-transform active:scale-[0.97]`}
+        className={`${positionClasses} ${wiggling ? 'sample2-install-wiggle' : ''} group flex items-center gap-2.5 rounded-full px-3 py-1.5 text-left shadow-[0_8px_22px_rgba(255,120,30,0.45)] ring-1 ring-inset ring-orange-300/40 transition-transform focus:outline-none focus-visible:ring-2 focus-visible:ring-[#ff7a1a] active:scale-[0.97]`}
         style={{
           backgroundImage: 'linear-gradient(90deg, #ff8a2a 0%, #ff5a00 100%)',
         }}
@@ -214,7 +216,7 @@ export function Sample2InstallButton({
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-sm rounded-t-3xl bg-[#14161c] p-5 ring-1 ring-inset ring-white/15 shadow-[0_-12px_40px_rgba(0,0,0,0.6)] sm:rounded-3xl"
+            className="w-full max-w-sm rounded-t-3xl bg-[#1a1512] p-5 ring-1 ring-inset ring-orange-300/20 shadow-[0_-12px_40px_rgba(0,0,0,0.6)] sm:rounded-3xl"
           >
             <div className="mb-3 flex items-center justify-between">
               <div className="text-[11px] font-semibold uppercase tracking-wider text-orange-300/90">
@@ -224,7 +226,7 @@ export function Sample2InstallButton({
                 type="button"
                 onClick={() => setShowIOSHelp(false)}
                 aria-label="Close"
-                className="flex h-8 w-8 items-center justify-center rounded-full bg-white/10 text-white/75 ring-1 ring-inset ring-white/15"
+                className="flex h-8 w-8 items-center justify-center rounded-full bg-white/10 text-white/75 ring-1 ring-inset ring-white/15 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#ff7a1a]"
               >
                 <svg viewBox="0 0 24 24" className="h-4 w-4 fill-none stroke-current" strokeWidth={2.5} strokeLinecap="round" aria-hidden="true">
                   <path d="M6 6l12 12M18 6L6 18" />
@@ -270,7 +272,7 @@ export function Sample2InstallButton({
             <button
               type="button"
               onClick={() => setShowIOSHelp(false)}
-              className="mt-5 inline-flex w-full items-center justify-center rounded-full px-4 py-2.5 text-[12.5px] font-semibold text-white ring-1 ring-inset ring-orange-300/40 shadow-[0_8px_22px_rgba(255,120,30,0.45)]"
+              className="mt-5 inline-flex w-full items-center justify-center rounded-full px-4 py-2.5 text-[12.5px] font-semibold text-white ring-1 ring-inset ring-orange-300/40 shadow-[0_8px_22px_rgba(255,120,30,0.45)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#ff7a1a]"
               style={{
                 backgroundImage: 'linear-gradient(90deg, #ff8a2a 0%, #ff5a00 100%)',
               }}

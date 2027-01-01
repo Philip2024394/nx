@@ -31,7 +31,7 @@
  *   1. NEX Live         → /live              (featured)
  *   2. NEX Link Page    → /me/link-page      (featured — guest-safe)
  *   3. Start chatting   → /alex?sample=1
- *   4. Explore shops    → /offers
+ *   4. Explore shops    → /nex-city (NEX City home — sealed 2027-01-01)
  *   5. Create your NEX  → /claim
  *   6. Build your business → /packages
  *   7. New to NEX?      → /how-nex-works
@@ -83,9 +83,12 @@ const DESTINATIONS: Destination[] = [
     ),
   },
   {
-    href: '/offers',
+    // Sealed 2027-01-01: NEX City home is the canonical discovery surface
+    // for shops. From the hero the visitor reaches the seven Shopping
+    // Districts, the aerial map, and the real-location map.
+    href: '/nex-city',
     title: 'Explore shops',
-    description: 'Browse products and discover businesses.',
+    description: 'Enter NEX City — seven Shopping Districts, real businesses.',
     icon: (
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
         <path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z" />
@@ -135,7 +138,7 @@ export default function NexWelcome() {
   return (
     <div
       className="min-h-[760px] flex flex-col bg-cover bg-center bg-no-repeat"
-      style={{ backgroundImage: "image-set(url('/nex-wallpaper-phone.webp') type('image/webp'), url('/nex-wallpaper-phone.png') type('image/png'))" }}
+      style={{ backgroundImage: "url('/nex-wallpaper-phone.png?v=2')" }}
       data-nex-welcome="root"
     >
       {/* NEX identity bar — owner directive 2026-12-29: drop the N logo

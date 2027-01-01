@@ -105,7 +105,7 @@ export function FooterPlacementRail({ pageKey, pageCreatorUserId }: Props) {
       <div
         data-testid="footer-rail"
         data-state="loading"
-        className="pointer-events-none absolute bottom-0 left-0 right-0 z-10 h-[88px] bg-gradient-to-t from-black/70 to-transparent"
+        className="pointer-events-none absolute bottom-0 left-0 right-0 z-10 h-[88px]"
         aria-hidden="true"
       />
     );
@@ -118,7 +118,10 @@ export function FooterPlacementRail({ pageKey, pageCreatorUserId }: Props) {
       data-testid="footer-rail"
       data-state={onlyDiscovery ? 'discovery' : 'cards'}
       data-slot-count={slots.length}
-      className="absolute bottom-0 left-0 right-0 z-10 bg-gradient-to-t from-black/90 via-black/60 to-transparent px-2 pb-2 pt-4"
+      // Owner directive 2027-01-01 — the footer rail no longer paints a
+      // container panel or orange rim. Cards sit flush over the feed so
+      // the rail reads as floating placements, not a chrome strip.
+      className="absolute bottom-0 left-0 right-0 z-10 px-2 pb-2 pt-3"
       aria-label="NEX Live footer — eligible Shop products and sponsors"
     >
       <div

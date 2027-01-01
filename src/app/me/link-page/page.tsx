@@ -23,6 +23,7 @@ import { ensureLoaded, getOrCreateLinkPage } from '@/lib/link-page/store';
 import { linkPageTierForOwner } from '@/lib/link-page/entitlement';
 import { loadLinkPageTierForOwner } from '@/lib/link-page/entitlement.server';
 import LinkPageEditor from '@/components/link-page/LinkPageEditor';
+import { listProductsByShop } from '@/lib/data/store';
 import {
   isBackgroundLibraryEnabled,
   isBackgroundOwnerPreviewEnabled,
@@ -52,6 +53,30 @@ export default async function LinkPageEditorPage() {
   const previewEnabled = bgEnabled && isBackgroundOwnerPreviewEnabled();
   const editorCatalogue = previewEnabled ? ownerPreviewCatalogue() : publicCatalogue();
 
+  // Owner directive 2026-12-30 — supply viewer identity so the editor
+  // header can render the same avatar + displayName + optional location
+  // row used on /me and /claim. Derivation mirrors those surfaces so
+  // all three agree when the visitor edits the location setting.
+  const viewerLocation = me.location && me.location.enabled
+    ? [me.location.city, me.location.region].filter(Boolean).join(', ') || null
+    : null;
+
+  // Owner directive 2026-12-30 — supply the owner's own Shop inventory
+  // for the Product Showcase picker in AdvancedPanel. Pre-filtered to
+  // published + not sold-out so the editor never offers products the
+  // public page would hide. Thin projection: only the fields the picker
+  // + preview snapshot need. Shop remains the single source of truth.
+  const ownerProducts = await listProductsByShop(me.id, { onlyPublished: true });
+  const shopProducts = ownerProducts
+    .filter((p) => p.stockStatus !== 'sold_out')
+    .map((p) => ({
+      id: p.id,
+      name: p.name,
+      priceMinor: p.priceMinor,
+      currency: p.currency,
+      image: p.images[0] ?? null,
+    }));
+
   return (
     <main>
       <h1 className="sr-only">Edit your NEX Link Page</h1>
@@ -62,6 +87,10 @@ export default async function LinkPageEditorPage() {
         isGuest={isGuest}
         backgroundCatalogue={editorCatalogue}
         backgroundPreviewActive={previewEnabled}
+        viewerProfileImage={me.profileImage}
+        viewerDisplayName={me.displayName}
+        viewerLocation={viewerLocation}
+        shopProducts={shopProducts}
       />
     </main>
   );

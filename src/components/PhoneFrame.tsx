@@ -38,6 +38,10 @@ export default function PhoneFrame({
   ariaLabel: _ariaLabel,
   transparentInner = false,
   forceChrome = false,
+  hideChrome = false,
+  hideLeftButtons = false,
+  lockDesktopAspect = false,
+  desktopWidthClass,
 }: {
   children: ReactNode;
   ariaLabel?: string;
@@ -56,7 +60,53 @@ export default function PhoneFrame({
    * 2026-12-26 — "add iphone frame for perfect presentation".
    */
   forceChrome?: boolean;
+  /**
+   * When true, the iPhone chrome (bezel, side buttons, dynamic island,
+   * shadow, rounded corners) is suppressed entirely — the content renders
+   * full-bleed inside the chassis route group. Used by sample-2 surfaces
+   * where the owner wants the demo to look like a real responsive site
+   * rather than a device mock. Overrides `forceChrome` when both are set.
+   */
+  hideChrome?: boolean;
+  /**
+   * When true, the left-side iPhone volume/mute buttons are suppressed.
+   * Used by sample-2 desktop presentation where the owner wanted the
+   * thin left-edge bars (which visually read as a "line") removed so
+   * they stop crowding header content inside the phone. Owner directive
+   * 2026-12-30.
+   */
+  hideLeftButtons?: boolean;
+  /**
+   * When true, on desktop (sm+) the inner panel is locked to the real
+   * iPhone 14/15 Pro aspect ratio (9:19.5) with `overflow-hidden`
+   * instead of the default `sm:min-h-[760px]` growth behaviour. Mobile
+   * (<sm) is unchanged — the bezel is still dropped and the page flows
+   * naturally. Used by sample-2 surfaces so the phone always presents
+   * with authentic proportions and children scroll INSIDE the frame
+   * rather than pushing the bezel taller. Owner directive 2026-12-31 —
+   * "locked size and correct width to the height so user can feel the
+   * layout". Children are expected to provide their own internal scroll
+   * container (e.g. `sm:absolute sm:inset-0 sm:overflow-y-auto`) since
+   * the locked panel is `relative` and clips overflow.
+   */
+  lockDesktopAspect?: boolean;
+  /**
+   * Overrides the desktop width Tailwind class (default `sm:w-[380px]`).
+   * Combined with `lockDesktopAspect`, lets a caller bump the phone to a
+   * slightly larger visual size while keeping the 9:19.5 ratio so the
+   * inner panel has more vertical room for page content. Owner directive
+   * 2026-12-31 — "increase little height and width so all phone screen
+   * fitting no scrolling". Ignored in `forceChrome` mode (which always
+   * uses `w-[380px] max-w-full`).
+   */
+  desktopWidthClass?: string;
 }) {
+  if (hideChrome) {
+    // Edge-to-edge: no bezel, no side buttons, no dynamic island, no
+    // rounded clip, no frosted panel. Children own the entire area.
+    return <div className="relative mx-auto w-full">{children}</div>;
+  }
+
   const chromeVis = forceChrome ? '' : 'hidden sm:block';
   const chassis = forceChrome
     ? 'rounded-[2.4rem] bg-ink-900 p-[7px] shadow-[0_30px_80px_-20px_rgba(10,11,16,0.45),0_12px_32px_-12px_rgba(255,114,0,0.15)] my-6'
@@ -72,14 +122,23 @@ export default function PhoneFrame({
   // a top safe-area of 36px to clear the island.
   const innerRound = forceChrome
     ? 'relative rounded-[2rem] overflow-hidden aspect-[9/19.5]'
-    : 'sm:rounded-[2rem] sm:overflow-hidden sm:min-h-[760px]';
+    : lockDesktopAspect
+      ? 'sm:relative sm:rounded-[2rem] sm:overflow-hidden sm:aspect-[9/19.5]'
+      : 'sm:rounded-[2rem] sm:overflow-hidden sm:min-h-[760px]';
   const innerBg = transparentInner ? '' : 'bg-white/60 backdrop-blur-sm';
-  const width = forceChrome ? 'w-[380px] max-w-full' : 'w-full sm:w-[380px]';
+  const width = forceChrome ? 'w-[380px] max-w-full' : `w-full ${desktopWidthClass ?? 'sm:w-[380px]'}`;
   return (
     <div className={`relative mx-auto ${width} ${chassis}`}>
-      {/* iPhone side buttons — device chrome, not NEX chrome. */}
-      <div className={`${chromeVis} absolute left-[-3px] top-24 w-[3px] h-10 rounded-l bg-ink-800`} aria-hidden="true" />
-      <div className={`${chromeVis} absolute left-[-3px] top-40 w-[3px] h-16 rounded-l bg-ink-800`} aria-hidden="true" />
+      {/* iPhone side buttons — device chrome, not NEX chrome. Left-side
+          buttons can be suppressed per `hideLeftButtons` for surfaces
+          where the thin bars visually read as an unwanted "edge line"
+          next to inner content (sample-2 desktop). */}
+      {!hideLeftButtons && (
+        <>
+          <div className={`${chromeVis} absolute left-[-3px] top-24 w-[3px] h-10 rounded-l bg-ink-800`} aria-hidden="true" />
+          <div className={`${chromeVis} absolute left-[-3px] top-40 w-[3px] h-16 rounded-l bg-ink-800`} aria-hidden="true" />
+        </>
+      )}
       <div className={`${chromeVis} absolute right-[-3px] top-32 w-[3px] h-14 rounded-r bg-ink-800`} aria-hidden="true" />
 
       <div className={`${innerRound} ${innerBg}`}>

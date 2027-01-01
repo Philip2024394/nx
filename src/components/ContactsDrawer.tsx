@@ -957,12 +957,13 @@ function Avatar({ name, image, unreadCount, isOnline }: { name: string; image: s
   // Caps at 99+ so the pill never widens unreasonably.
   const showPill = typeof unreadCount === 'number' && unreadCount > 0;
   const pillLabel = showPill ? (unreadCount! > 99 ? '99+' : String(unreadCount)) : '';
-  // Shape + presence — owner directive 2026-12-19: profile images are
-  // always SQUARE (slight corner rounding so they don't read as hard-
-  // edged tiles), and online contacts get a green rim glow. Offline
-  // rows have no rim at all so the contrast between presence states
-  // stays legible without a legend.
-  const shape = 'rounded-md';
+  // Shape + presence — owner directive 2026-12-29 (supersedes the
+  // 2026-12-19 SQUARE rule): profile images are always ROUND so the
+  // contacts list matches the rest of the app's circular-avatar
+  // vocabulary. Online contacts get a green rim glow; offline rows
+  // have no rim at all so the contrast between presence states stays
+  // legible without a legend.
+  const shape = 'rounded-full';
   const onlineRim = isOnline
     ? 'ring-2 ring-emerald-500 shadow-[0_0_0_2px_rgba(16,185,129,0.25),0_0_10px_1px_rgba(16,185,129,0.45)]'
     : '';

@@ -28,11 +28,15 @@
  *     key `nex:translator-active`) — its card is always shown; the page
  *     does NOT gate it on any entitlement.
  *
- * Layout policy (owner directive 2026-12-19): on desktop the page is
- * framed inside an iPhone chassis with a tinted-black header card
- * above it (signals "mobile destination previewed on a laptop"). On
- * mobile the chassis is dropped and the page renders full-width — a
- * phone user already IS inside a phone.
+ * Layout policy (owner directive 2026-12-29, Option A + flow pass):
+ *   - The iPhone chassis is owned by the shared (chassis) route-group
+ *     layout. This page no longer wraps in its own <main> — the chassis
+ *     layout already provides it.
+ *   - The desktop-only tinted-black header card above the frame has
+ *     been retired per the owner directive "remove background container
+ *     so packages are sitting on the background image". The page body
+ *     itself carries the NEX wallpaper + identity-bar header so the
+ *     package tiles sit directly on the wallpaper.
  *
  * Component split (owner-authorised 2026-12-19 container extension):
  * the body of this page is extracted to `src/components/PackagesBody.tsx`
@@ -60,36 +64,36 @@ export default async function PackagesPage() {
   const packages = listDoorKnockerPackages();
 
   return (
-    <main className="min-h-screen bg-ink-50/50 sm:bg-ink-100/40">
-      {/* sr-only h1 for mobile — the visible h1 below sits inside
-          `hidden sm:block` and so is unavailable on mobile viewports.
-          This gives page-has-heading-one a target on every width. */}
-      <h1 className="sr-only sm:hidden">Choose your package</h1>
-      {/*
-       * Desktop-only header card above the iPhone frame. Owner
-       * directive 2026-12-19: desktop should carry a header text +
-       * tinted-black container around it, so the page reads as a
-       * framed preview rather than a floating phone-mock. Hidden on
-       * mobile (< sm) because the page title still lives inside the
-       * frame content for the mobile layout.
-       */}
-      <div className="hidden sm:block pt-10">
-        <div className="mx-auto w-[380px]">
-          <div className="rounded-2xl border border-ink-900/15 bg-ink-900/[0.04] px-5 py-4">
-            <div className="text-[11px] uppercase tracking-[0.18em] font-bold text-ink-800/80">
-              NEX · Packages
-            </div>
-            <h1 className="mt-1 text-2xl font-black tracking-tight text-ink-900">
-              Choose your package
-            </h1>
-            <p className="mt-1.5 text-[13px] leading-relaxed text-ink-800">
-              Previewed in the mobile frame below. Activation and
-              add-on prices shown are development placeholders — no
-              live charges are taken.
-            </p>
+    <div
+      className="min-h-[760px] flex flex-col bg-cover bg-center bg-no-repeat"
+      style={{ backgroundImage: "url('/nex-wallpaper-phone.png?v=2')" }}
+      data-nex-packages="root"
+    >
+      {/* Identity bar — same rhythm as NexWelcome / Chat settings:
+          title + tagline on the left, current-tier pill on the right. */}
+      <header
+        className="flex items-center justify-between px-5 pt-6 pb-4"
+        data-nex-packages="identity"
+      >
+        <div className="leading-tight">
+          <h1 className="text-ink-900 font-black text-base tracking-tight m-0">
+            Packages
+          </h1>
+          <div className="text-[11px] text-ink-500">
+            Your NEX plan and available add-ons.
           </div>
         </div>
-      </div>
+        <span
+          className="inline-flex items-center gap-1 text-[11px] font-semibold text-gray-800 bg-gradient-to-b from-gray-100 via-gray-300 to-gray-400 border border-gray-400 rounded-full px-2.5 py-1 shadow-[inset_0_1px_0_rgba(255,255,255,0.6),0_1px_2px_rgba(0,0,0,0.15)]"
+          aria-label="Your current NEX package"
+        >
+          <svg aria-hidden="true" viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+            <circle cx="12" cy="12" r="9" />
+            <path d="M8.5 12.5 11 15l5-6" />
+          </svg>
+          Free NEX
+        </span>
+      </header>
 
       <PackagesBody
         me={me}
@@ -97,7 +101,8 @@ export default async function PackagesPage() {
         entitlement={entitlement}
         market={market}
         packages={packages}
+        hideTitle
       />
-    </main>
+    </div>
   );
 }

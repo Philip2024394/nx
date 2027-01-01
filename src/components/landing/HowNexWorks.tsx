@@ -89,8 +89,10 @@ const STEPS: JourneyStep[] = [
   {
     title: 'Shop and discover',
     description:
-      'Explore shops, products and services from NEX members.',
-    href: '/offers',
+      'Enter NEX City — products and services from NEX members, organised into seven Shopping Districts.',
+    // Sealed 2027-01-01: NEX City home replaces /offers as the canonical
+    // discovery surface.
+    href: '/nex-city',
     icon: (
       <svg
         viewBox="0 0 24 24"
@@ -209,7 +211,7 @@ export default function HowNexWorks() {
   return (
     <div
       className="min-h-[760px] flex flex-col bg-cover bg-center bg-no-repeat"
-      style={{ backgroundImage: "image-set(url('/nex-wallpaper-phone.webp') type('image/webp'), url('/nex-wallpaper-phone.png') type('image/png'))" }}
+      style={{ backgroundImage: "url('/nex-wallpaper-phone.png?v=2')" }}
       data-nex-how="root"
     >
       {/* Identity bar + back pill. The identity half matches the

@@ -17,6 +17,11 @@
  * Palette, icons, tile layout, hover transitions preserved.
  */
 import { useEffect, useRef, useState } from 'react';
+import CallStageClient from './call-centre/CallStageClient';
+import StatsPills from './call-centre/StatsPills';
+import LowBatteryBanner from './call-centre/LowBatteryBanner';
+import { useCallDiagnostics } from './call-centre/useBatteryEstimate';
+import type { AddToCallContact } from './call-centre/AddToCallModal';
 
 type View = 'menu' | 'voice' | 'video' | 'camera';
 
@@ -27,9 +32,23 @@ interface Props {
   onCapture?: (dataUrl: string) => void;
   /** Peer display name for header context. */
   peerName?: string;
+  /** Self name shown on the primary tile of the call stage. */
+  selfName?: string;
+  /** Self profile image, if available. */
+  selfImageUrl?: string | null;
+  /** Contact pool for the Add-to-call modal. */
+  contacts?: readonly AddToCallContact[];
 }
 
-export default function CallCentre({ open, onClose, onCapture, peerName }: Props) {
+export default function CallCentre({
+  open,
+  onClose,
+  onCapture,
+  peerName,
+  selfName = 'You',
+  selfImageUrl = null,
+  contacts = [],
+}: Props) {
   const [view, setView] = useState<View>('menu');
 
   // Reset to menu whenever the panel is reopened.
@@ -37,42 +56,59 @@ export default function CallCentre({ open, onClose, onCapture, peerName }: Props
 
   if (!open) return null;
 
+  // Video uses the FULL CallStageClient (7-button control bar,
+  // Add-to-call modal, Chat / Participants / More sheets, Flip camera).
+  // Voice keeps the original preview — orange halo + live mic-level
+  // meter — because the owner found that pass "perfect" and asked to
+  // restore it after the Call Centre rework.
+  if (view === 'video') {
+    return (
+      <CallStageClient
+        mediaType="video"
+        selfName={selfName}
+        selfImageUrl={selfImageUrl}
+        contacts={contacts}
+        onExit={onClose}
+        onBack={() => setView('menu')}
+      />
+    );
+  }
+
   return (
     <div
       role="dialog"
       aria-modal="true"
       aria-label="Call Centre"
-      className="absolute inset-0 z-30 flex flex-col bg-white text-ink-700"
-      style={{ fontFamily: 'Inter, ui-sans-serif, system-ui, sans-serif' }}
+      // Owner directive 2026-12-29 — strip the top bar (arrow + X
+      // removed). Dialog adopts the same tinted-black + orange ambient
+      // treatment used by the Call Centre tiles and the Live sliders so
+      // the whole surface reads as one theme. Each sub-view includes
+      // its own themed Back / Close affordance.
+      //
+      // Owner directive 2026-12-31: push content below the iPhone
+      // dynamic island / notch and physical safe-area inset. On
+      // desktop (PhoneFrame) the island sits at `top-2 h-[22px]` on
+      // z-30, so ~36px of padding clears it with a small breathing
+      // gap; on a real iOS device `env(safe-area-inset-top)` kicks in
+      // on top of that. Mirrors the `headerPadTop` pattern that
+      // other (chassis) children use.
+      //
+      // Owner directive 2026-12-31 (follow-up): let the home
+      // waterfront wallpaper peek through so the Call Centre feels
+      // layered over the home surface, not a disconnected modal.
+      // Base gradient is translucent (black/70 → black/90 → black/95)
+      // — dark enough that the voice-level meter glow and the video
+      // self-view still read with high contrast, light enough that
+      // the skyline silhouette behind remains visible.
+      className="absolute inset-0 z-30 flex flex-col bg-gradient-to-b from-black/70 via-black/90 to-black/95 text-white backdrop-blur-sm"
+      style={{
+        fontFamily: 'Inter, ui-sans-serif, system-ui, sans-serif',
+        paddingTop: 'max(36px, env(safe-area-inset-top))',
+      }}
     >
-      {/* Top bar — Back + title (white with soft ink border, matching app) */}
-      <div className="flex items-center gap-2 px-3 py-2 border-b border-ink-100">
-        <button
-          onClick={view === 'menu' ? onClose : () => setView('menu')}
-          aria-label={view === 'menu' ? 'Close Call Centre' : 'Back'}
-          className="p-2 rounded-md text-ink-700 hover:bg-ink-50"
-        >
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M19 12H5M12 19l-7-7 7-7" />
-          </svg>
-        </button>
-        <div className="flex-1 text-center text-sm font-semibold text-ink-700">
-          {view === 'menu' && 'Call Centre'}
-          {view === 'voice' && 'Voice call'}
-          {view === 'video' && 'Video call'}
-          {view === 'camera' && 'Camera'}
-        </div>
-        <button onClick={onClose} aria-label="Close" className="p-2 rounded-md text-ink-700 hover:bg-ink-50">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M18 6L6 18M6 6l12 12" />
-          </svg>
-        </button>
-      </div>
-
-      {view === 'menu' && <MenuView onPick={setView} peerName={peerName} />}
-      {view === 'voice' && <VoiceCallView />}
-      {view === 'video' && <VideoCallView />}
-      {view === 'camera' && <CameraView onCapture={(d) => { onCapture?.(d); onClose(); }} />}
+      {view === 'menu' && <MenuView onPick={setView} peerName={peerName} onClose={onClose} />}
+      {view === 'voice' && <VoiceCallView onBack={() => setView('menu')} />}
+      {view === 'camera' && <CameraView onBack={() => setView('menu')} onCapture={(d) => { onCapture?.(d); onClose(); }} />}
     </div>
   );
 }
@@ -80,28 +116,16 @@ export default function CallCentre({ open, onClose, onCapture, peerName }: Props
 // ---------------------------------------------------------------------------
 // Menu — the 3-tile decision page, faithful to source _client.tsx
 // ---------------------------------------------------------------------------
-function MenuView({ onPick, peerName }: { onPick: (v: View) => void; peerName?: string }) {
+function MenuView({ onPick, peerName, onClose }: { onPick: (v: View) => void; peerName?: string; onClose: () => void }) {
+  // Owner directive 2026-12-29 — adopt the NEX Directory tile language
+  // and drop the soft brand-tint container so the tiles sit directly
+  // on the page background (same pass we did on Settings / Packages).
   return (
     <div className="flex-1 min-h-0 overflow-hidden px-3 py-2 flex flex-col">
-      <style>{`
-        [data-cc-tile] { transition: transform 180ms ease, box-shadow 180ms ease, border-color 180ms ease, background 180ms ease; }
-        [data-cc-tile]:hover { transform: translateY(-2px); border-color: rgba(255,114,0,0.6); background: #FFF5EC; box-shadow: 0 10px 28px rgba(255,114,0,0.18), 0 2px 6px rgba(0,0,0,0.06); }
-        [data-cc-tile]:active { transform: translateY(0); box-shadow: 0 4px 14px rgba(255,114,0,0.22), 0 1px 3px rgba(0,0,0,0.08); }
-        [data-cc-tile]:focus-visible { outline: 2px solid #FF7200; outline-offset: 3px; }
-        [data-cc-tile-icon] { transition: transform 180ms ease; }
-        [data-cc-tile]:hover [data-cc-tile-icon] { transform: scale(1.08); }
-        @media (prefers-reduced-motion: reduce) {
-          [data-cc-tile], [data-cc-tile-icon] { transition: none !important; }
-          [data-cc-tile]:hover { transform: none; }
-        }
-      `}</style>
-
-      {/* Hero — compacted to fit the chat container without scrolling.
-          Icon 46→36, margins tightened, h2 17→15. Original sizing lived
-          on full-viewport call-centre page where height wasn't a
-          constraint; inside the chat container we have ~440 px to work
-          with, so every row has to earn its space. */}
-      <div style={{ textAlign: 'center', margin: '0 0 6px' }}>
+      {/* Hero — unchanged scale (icon 36, h2 15) so the panel still
+          fits the chat container without scrolling. Colours moved to
+          white / ink-300 for the dark surface. */}
+      <div style={{ textAlign: 'center', margin: '0 0 8px' }}>
         <div
           aria-hidden
           style={{
@@ -113,25 +137,39 @@ function MenuView({ onPick, peerName }: { onPick: (v: View) => void; peerName?: 
         >
           <PhoneIcon />
         </div>
-        <h2 style={{ margin: 0, fontSize: 15, fontWeight: 800, letterSpacing: '-0.01em', color: '#1F2430' }}>Call Centre</h2>
+        <h2 className="m-0 text-[15px] font-extrabold tracking-tight text-white">Call Centre</h2>
         {peerName && (
-          <p style={{ margin: '1px auto 0', maxWidth: 380, fontSize: 11, color: '#6B7280', lineHeight: 1.3 }}>
+          <p className="mx-auto mt-0.5 max-w-[380px] text-[11px] leading-snug text-ink-300">
             Connect with {peerName}
           </p>
         )}
       </div>
 
-      {/* Tiles sit on the same soft brand tint used by the Auto-translate
-          "Benefits" panel, giving the Call Centre the same visual frame. */}
-      <div
-        role="list"
-        aria-label="Call Centre choices"
-        className="rounded-xl bg-brand-500/5 border border-brand-500/20 p-1.5"
-        style={{ display: 'flex', flexDirection: 'column', gap: 6 }}
-      >
+      {/* Honest stats row — talk time (clock arithmetic, idle on menu)
+          + battery (real on Chromium, literal `Unavailable` on iOS
+          Safari / Firefox). Sealed under PIC Launch-2 honesty
+          constraints 2026-12-31: never interpolate, never estimate. */}
+      <div className="mb-2">
+        <StatsPills callStartedAt={null} compact />
+      </div>
+
+      {/* Tiles stacked directly on the page — background container
+          removed per owner directive 2026-12-29. */}
+      <div role="list" aria-label="Call Centre choices" className="flex flex-col gap-2">
         <Tile icon={<PhoneIcon />} label="Voice call" subtitle="Preview your microphone" onClick={() => onPick('voice')} />
         <Tile icon={<VideoIcon />} label="Video call" subtitle="Preview your camera" onClick={() => onPick('video')} />
         <Tile icon={<CameraIcon />} label="Camera" subtitle="Take a photo and send it in chat" onClick={() => onPick('camera')} />
+      </div>
+
+      {/* Themed close replaces the former top-bar X */}
+      <div className="mt-2 flex justify-center">
+        <button
+          type="button"
+          onClick={onClose}
+          className="rounded-full bg-black/50 ring-1 ring-brand-500/40 text-white px-5 py-1.5 text-xs font-semibold hover:bg-black/70 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/60"
+        >
+          Close
+        </button>
       </div>
 
       {/* Single-line footer so the panel never needs to scroll */}
@@ -143,36 +181,46 @@ function MenuView({ onPick, peerName }: { onPick: (v: View) => void; peerName?: 
 }
 
 function Tile({ icon, label, subtitle, onClick }: { icon: React.ReactNode; label: string; subtitle: string; onClick: () => void }) {
+  // NEX Directory tile language — same chrome used on Settings HubLink
+  // and the Packages tiles: tinted-black panel with an orange rim and
+  // an orange ambient glow that intensifies on hover.
   return (
     <button
       type="button"
       onClick={onClick}
-      data-cc-tile
       role="listitem"
       aria-label={`${label} · ${subtitle}`}
-      style={{
-        display: 'flex', alignItems: 'center', gap: 10, padding: '8px 12px',
-        borderRadius: 14, background: '#FFFFFF', border: '1.5px solid #E5E7EB',
-        color: '#1F2430', textAlign: 'left', minHeight: 48, boxShadow: '0 2px 8px rgba(0,0,0,0.04)',
-      }}
+      className={
+        'group w-full flex items-center gap-3 rounded-2xl border-2 border-brand-500/80 ' +
+        'bg-gradient-to-b from-ink-700 via-ink-800 to-black text-white ' +
+        'px-3.5 py-3 text-left min-h-[56px] transition active:translate-y-px ' +
+        'shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_3px_10px_rgba(255,114,0,0.2)] ' +
+        'hover:border-brand-500 hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_5px_14px_rgba(255,114,0,0.35)] ' +
+        'focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40'
+      }
     >
       <span
-        data-cc-tile-icon
         aria-hidden
-        style={{
-          display: 'grid', placeItems: 'center', width: 34, height: 34,
-          borderRadius: '50%', flexShrink: 0,
-          background: '#FF7200', color: '#FFF',
-          boxShadow: '0 4px 12px rgba(255,114,0,0.35)',
-        }}
+        className="w-10 h-10 shrink-0 grid place-items-center rounded-xl bg-black/50 ring-1 ring-brand-500/40 text-brand-500 drop-shadow-[0_1px_2px_rgba(255,114,0,0.4)] transition-transform group-hover:scale-105"
       >
         {icon}
       </span>
-      <span style={{ display: 'flex', flexDirection: 'column', gap: 1, flex: 1, minWidth: 0 }}>
-        <span style={{ fontSize: 13, fontWeight: 800, letterSpacing: '-0.01em', color: '#1F2430', lineHeight: 1.15 }}>{label}</span>
-        <span style={{ fontSize: 11, color: '#6B7280', lineHeight: 1.3 }}>{subtitle}</span>
+      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span className="text-sm font-bold tracking-tight text-white leading-tight">{label}</span>
+        <span className="text-[11px] text-ink-300 leading-snug">{subtitle}</span>
       </span>
-      <span aria-hidden style={{ color: '#FF7200', fontSize: 18, fontWeight: 700, flexShrink: 0 }}>→</span>
+      <svg
+        aria-hidden
+        viewBox="0 0 24 24"
+        className="h-5 w-5 shrink-0 text-brand-400 transition-transform group-hover:translate-x-0.5"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2.4"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      >
+        <path d="M9 6l6 6-6 6" />
+      </svg>
     </button>
   );
 }
@@ -181,12 +229,20 @@ function Tile({ icon, label, subtitle, onClick }: { icon: React.ReactNode; label
 // Voice call preview — real getUserMedia(audio), live level meter.
 // Honest: no remote peer in this build.
 // ---------------------------------------------------------------------------
-function VoiceCallView() {
+function VoiceCallView({ onBack }: { onBack: () => void }) {
   const [state, setState] = useState<'idle' | 'requesting' | 'live' | 'denied' | 'error'>('idle');
   const [level, setLevel] = useState(0);
+  // `startedAt` is captured at the exact moment the mic stream is live.
+  // Talk-time pill ticks from this timestamp; cleared on stop/unmount.
+  const [startedAt, setStartedAt] = useState<number | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const ctxRef = useRef<AudioContext | null>(null);
   const rafRef = useRef<number | null>(null);
+
+  // Passive battery-aware diagnostics, scoped to this VOICE call. The
+  // hook resets its drain samples when mode / active / charging flip,
+  // so voice drain history never contaminates a later video estimate.
+  const diag = useCallDiagnostics({ active: state === 'live', mode: 'voice' });
 
   async function start() {
     setState('requesting');
@@ -207,6 +263,7 @@ function VoiceCallView() {
         rafRef.current = requestAnimationFrame(tick);
       };
       tick();
+      setStartedAt(Date.now());
       setState('live');
     } catch (err) {
       const name = (err as { name?: string }).name;
@@ -222,24 +279,51 @@ function VoiceCallView() {
     ctxRef.current?.close().catch(() => {});
     ctxRef.current = null;
     setLevel(0);
+    setStartedAt(null);
     setState('idle');
   }
 
   useEffect(() => () => stop(), []);
 
   return (
-    <div className="flex-1 flex flex-col items-center justify-center px-6 gap-5">
-      <div style={{ width: 110, height: 110, borderRadius: '50%', background: 'linear-gradient(140deg, #FF7200, #66300A)', display: 'grid', placeItems: 'center', boxShadow: `0 0 ${20 + level * 60}px rgba(255,114,0,${0.3 + level * 0.5})` }}>
+    <div className="flex-1 flex flex-col px-4 py-3 gap-4 min-h-0">
+      {/* Honest stats row — ticks live from mic-go-live timestamp.
+          Battery + measured call-time estimate are sourced from the
+          VOICE-scoped diagnostics hook. The 3rd pill is omitted when
+          no call is live (estimate.status === 'idle'). */}
+      <StatsPills
+        callStartedAt={startedAt}
+        compact
+        battery={diag.battery}
+        estimate={diag.estimate}
+      />
+
+      {/* Low-battery banner — only fires at ≤20% and not charging.
+          Passive: no effect on the mic stream or call lifecycle. */}
+      <LowBatteryBanner battery={diag.battery} estimate={diag.estimate} callMode="voice" />
+
+      <div className="flex-1 flex flex-col items-center justify-center gap-5 min-h-0">
+        <h3 className="text-sm font-bold tracking-tight text-white">Voice call</h3>
+
+      <div
+        className="grid place-items-center rounded-full"
+        style={{
+          width: 110,
+          height: 110,
+          background: 'linear-gradient(140deg, #FF7200, #66300A)',
+          boxShadow: `0 0 ${20 + level * 60}px rgba(255,114,0,${0.3 + level * 0.5})`,
+        }}
+      >
         <svg width="54" height="54" viewBox="0 0 24 24" fill="#FFF">
           <path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2a5 5 0 0 1-10 0H5z" />
         </svg>
       </div>
 
-      <div style={{ width: '100%', maxWidth: 240, height: 6, borderRadius: 3, background: 'rgba(255,255,255,0.1)', overflow: 'hidden' }}>
-        <div style={{ width: `${level * 100}%`, height: '100%', background: '#FF7200', transition: 'width 60ms linear' }} />
+      <div className="w-full max-w-[240px] h-1.5 rounded-full bg-white/10 overflow-hidden ring-1 ring-brand-500/20">
+        <div className="h-full bg-brand-500" style={{ width: `${level * 100}%`, transition: 'width 60ms linear' }} />
       </div>
 
-      <div style={{ fontSize: 13, color: '#6B7280', textAlign: 'center', minHeight: 20 }}>
+      <div className="min-h-[20px] text-center text-[13px] text-ink-300">
         {state === 'idle' && 'Tap Start to preview your microphone.'}
         {state === 'requesting' && 'Requesting microphone permission…'}
         {state === 'live' && 'Microphone live — this is a local preview only.'}
@@ -248,15 +332,35 @@ function VoiceCallView() {
       </div>
 
       <div className="flex gap-3">
+        <button
+          type="button"
+          onClick={onBack}
+          className="px-5 py-2 rounded-full text-sm font-semibold bg-black/50 ring-1 ring-brand-500/40 text-white hover:bg-black/70 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/60"
+        >
+          Back
+        </button>
         {state !== 'live' ? (
-          <button onClick={start} className="px-5 py-2 rounded-full font-semibold" style={{ background: '#FF7200', color: '#FFF' }}>Start</button>
+          <button
+            type="button"
+            onClick={start}
+            className="px-5 py-2 rounded-full text-sm font-semibold bg-brand-500 hover:bg-brand-600 text-white shadow-[0_2px_8px_rgba(255,114,0,0.45)] focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/60"
+          >
+            Start
+          </button>
         ) : (
-          <button onClick={stop} className="px-5 py-2 rounded-full font-semibold" style={{ background: '#C0392B', color: '#FFF' }}>End preview</button>
+          <button
+            type="button"
+            onClick={stop}
+            className="px-5 py-2 rounded-full text-sm font-semibold bg-red-600 hover:bg-red-500 text-white shadow-[0_2px_8px_rgba(192,57,43,0.45)] focus:outline-none focus-visible:ring-2 focus-visible:ring-red-500/60"
+          >
+            End preview
+          </button>
         )}
       </div>
 
-      <div style={{ fontSize: 10, color: '#9AA0AE', textAlign: 'center', maxWidth: 280 }}>
+      <div className="max-w-[280px] text-center text-[10px] text-ink-400">
         Outbound calling needs signalling (not wired in this build).
+      </div>
       </div>
     </div>
   );
@@ -266,7 +370,7 @@ function VoiceCallView() {
 // Video call preview — real getUserMedia(video+audio), local self-view.
 // Honest: no remote peer in this build.
 // ---------------------------------------------------------------------------
-function VideoCallView() {
+function VideoCallView({ onBack }: { onBack: () => void }) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [state, setState] = useState<'idle' | 'requesting' | 'live' | 'denied' | 'error'>('idle');
   const streamRef = useRef<MediaStream | null>(null);
@@ -298,10 +402,12 @@ function VideoCallView() {
 
   return (
     <div className="flex-1 flex flex-col px-4 py-3 gap-3 min-h-0">
-      <div style={{ position: 'relative', flex: 1, minHeight: 0, width: '100%', borderRadius: 16, overflow: 'hidden', background: '#000', border: '2px solid #FF7200' }}>
-        <video ref={videoRef} playsInline muted style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+      <h3 className="text-center text-sm font-bold tracking-tight text-white shrink-0">Video call</h3>
+
+      <div className="relative flex-1 min-h-0 w-full rounded-2xl overflow-hidden bg-black border-2 border-brand-500/80 shadow-[0_3px_10px_rgba(255,114,0,0.25)]">
+        <video ref={videoRef} playsInline muted className="w-full h-full object-cover" />
         {state !== 'live' && (
-          <div style={{ position: 'absolute', inset: 0, display: 'grid', placeItems: 'center', color: 'rgba(255,255,255,0.65)', fontSize: 12 }}>
+          <div className="absolute inset-0 grid place-items-center text-xs text-white/65">
             {state === 'requesting' && 'Requesting camera…'}
             {state === 'idle' && 'Camera off'}
             {state === 'denied' && 'Camera permission denied'}
@@ -311,14 +417,33 @@ function VideoCallView() {
       </div>
 
       <div className="flex justify-center gap-3 shrink-0">
+        <button
+          type="button"
+          onClick={onBack}
+          className="px-5 py-2 rounded-full text-sm font-semibold bg-black/50 ring-1 ring-brand-500/40 text-white hover:bg-black/70 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/60"
+        >
+          Back
+        </button>
         {state !== 'live' ? (
-          <button onClick={start} className="px-5 py-2 rounded-full font-semibold" style={{ background: '#FF7200', color: '#FFF' }}>Start camera</button>
+          <button
+            type="button"
+            onClick={start}
+            className="px-5 py-2 rounded-full text-sm font-semibold bg-brand-500 hover:bg-brand-600 text-white shadow-[0_2px_8px_rgba(255,114,0,0.45)] focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/60"
+          >
+            Start camera
+          </button>
         ) : (
-          <button onClick={stop} className="px-5 py-2 rounded-full font-semibold" style={{ background: '#C0392B', color: '#FFF' }}>End preview</button>
+          <button
+            type="button"
+            onClick={stop}
+            className="px-5 py-2 rounded-full text-sm font-semibold bg-red-600 hover:bg-red-500 text-white shadow-[0_2px_8px_rgba(192,57,43,0.45)] focus:outline-none focus-visible:ring-2 focus-visible:ring-red-500/60"
+          >
+            End preview
+          </button>
         )}
       </div>
 
-      <div className="shrink-0" style={{ fontSize: 10, color: '#9AA0AE', textAlign: 'center', maxWidth: 320, margin: '0 auto' }}>
+      <div className="shrink-0 mx-auto max-w-[320px] text-center text-[10px] text-ink-400">
         Local preview only — outbound video needs signalling (not wired).
       </div>
     </div>
@@ -328,7 +453,7 @@ function VideoCallView() {
 // ---------------------------------------------------------------------------
 // Camera — getUserMedia + still capture to data URL
 // ---------------------------------------------------------------------------
-function CameraView({ onCapture }: { onCapture: (dataUrl: string) => void }) {
+function CameraView({ onBack, onCapture }: { onBack: () => void; onCapture: (dataUrl: string) => void }) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [state, setState] = useState<'idle' | 'requesting' | 'live' | 'denied' | 'error'>('idle');
   const streamRef = useRef<MediaStream | null>(null);
@@ -377,10 +502,12 @@ function CameraView({ onCapture }: { onCapture: (dataUrl: string) => void }) {
 
   return (
     <div className="flex-1 flex flex-col px-4 py-3 gap-3 min-h-0">
-      <div style={{ position: 'relative', flex: 1, minHeight: 0, width: '100%', borderRadius: 16, overflow: 'hidden', background: '#000', border: '2px solid #FF7200' }}>
-        <video ref={videoRef} playsInline muted style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+      <h3 className="text-center text-sm font-bold tracking-tight text-white shrink-0">Camera</h3>
+
+      <div className="relative flex-1 min-h-0 w-full rounded-2xl overflow-hidden bg-black border-2 border-brand-500/80 shadow-[0_3px_10px_rgba(255,114,0,0.25)]">
+        <video ref={videoRef} playsInline muted className="w-full h-full object-cover" />
         {state !== 'live' && (
-          <div style={{ position: 'absolute', inset: 0, display: 'grid', placeItems: 'center', color: 'rgba(255,255,255,0.65)', fontSize: 12 }}>
+          <div className="absolute inset-0 grid place-items-center text-xs text-white/65">
             {state === 'requesting' && 'Requesting camera…'}
             {state === 'idle' && 'Camera off'}
             {state === 'denied' && 'Camera permission denied'}
@@ -389,18 +516,43 @@ function CameraView({ onCapture }: { onCapture: (dataUrl: string) => void }) {
         )}
       </div>
 
-      <div className="flex justify-center gap-3 shrink-0">
+      <div className="flex flex-wrap justify-center gap-3 shrink-0">
+        <button
+          type="button"
+          onClick={onBack}
+          className="px-5 py-2 rounded-full text-sm font-semibold bg-black/50 ring-1 ring-brand-500/40 text-white hover:bg-black/70 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/60"
+        >
+          Back
+        </button>
         {state !== 'live' ? (
-          <button onClick={start} className="px-5 py-2 rounded-full font-semibold" style={{ background: '#FF7200', color: '#FFF' }}>Start camera</button>
+          <button
+            type="button"
+            onClick={start}
+            className="px-5 py-2 rounded-full text-sm font-semibold bg-brand-500 hover:bg-brand-600 text-white shadow-[0_2px_8px_rgba(255,114,0,0.45)] focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/60"
+          >
+            Start camera
+          </button>
         ) : (
           <>
-            <button onClick={capture} className="px-5 py-2 rounded-full font-semibold border border-ink-200" style={{ background: '#FFF', color: '#1F2430' }}>Capture &amp; send</button>
-            <button onClick={stop} className="px-5 py-2 rounded-full font-semibold" style={{ background: '#C0392B', color: '#FFF' }}>Stop</button>
+            <button
+              type="button"
+              onClick={capture}
+              className="px-5 py-2 rounded-full text-sm font-semibold bg-brand-500 hover:bg-brand-600 text-white shadow-[0_2px_8px_rgba(255,114,0,0.45)] focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/60"
+            >
+              Capture &amp; send
+            </button>
+            <button
+              type="button"
+              onClick={stop}
+              className="px-5 py-2 rounded-full text-sm font-semibold bg-red-600 hover:bg-red-500 text-white shadow-[0_2px_8px_rgba(192,57,43,0.45)] focus:outline-none focus-visible:ring-2 focus-visible:ring-red-500/60"
+            >
+              Stop
+            </button>
           </>
         )}
       </div>
 
-      <div className="shrink-0" style={{ fontSize: 10, color: '#9AA0AE', textAlign: 'center' }}>
+      <div className="shrink-0 text-center text-[10px] text-ink-400">
         Captured photo is sent into the chat as a message attachment.
       </div>
     </div>

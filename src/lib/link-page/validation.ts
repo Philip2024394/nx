@@ -35,7 +35,23 @@ import type {
 } from './types.ts';
 import type { LinkPageBackground, LinkPageBackgroundKind } from './backgrounds/types.ts';
 import type { LinkPageButtonColor, LinkPageButtonEffect } from './button-palette.ts';
-import { LINK_PAGE_BUTTON_COLORS, LINK_PAGE_BUTTON_EFFECTS } from './button-palette.ts';
+import {
+  LINK_PAGE_BUTTON_COLORS,
+  LINK_PAGE_BUTTON_EFFECTS,
+  LINK_PAGE_BUTTON_ANIMATIONS,
+  BUTTON_SHADE_MIN,
+  BUTTON_SHADE_MAX,
+  type LinkPageButtonAnimation,
+} from './button-palette.ts';
+import type {
+  LinkPageHero,
+  LinkPageLogoKind,
+  LinkPageProductShowcase,
+  LinkPageProductShowcaseStyle,
+  LinkPageSocialFooter,
+  LinkPageSocialLink,
+  LinkPageSocialPlatform,
+} from './types.ts';
 
 export type ValidationResult<T> =
   | { ok: true; value: T }
@@ -164,7 +180,14 @@ export function validateDisplayName(raw: unknown): ValidationResult<string> {
  * enough for a 384×384 JPEG at 82% quality.
  */
 const MAX_AVATAR_DATAURL = 256_000;
-const AVATAR_DATAURL_PREFIX = /^data:image\/(png|jpe?g|webp);base64,[A-Za-z0-9+/=]+$/;
+// Owner directive 2026-12-30: the logo slot now also accepts a short
+// video (mp4 / webm) so an owner can mount a looping avatar. The video
+// cap is higher than the image cap because an 8-10s clip at phone
+// resolution easily exceeds 256 KB, but still well under the record-size
+// budget. The route handler + client-side compressor keep uploads small.
+const MAX_AVATAR_VIDEO_DATAURL = 1_200_000;
+const AVATAR_IMAGE_DATAURL_PREFIX = /^data:image\/(png|jpe?g|webp);base64,[A-Za-z0-9+/=]+$/;
+const AVATAR_VIDEO_DATAURL_PREFIX = /^data:video\/(mp4|webm);base64,[A-Za-z0-9+/=]+$/;
 
 export function validateAvatarOverride(raw: unknown): ValidationResult<string | null> {
   if (raw === null || raw === undefined || raw === '') return { ok: true, value: null };
@@ -173,13 +196,23 @@ export function validateAvatarOverride(raw: unknown): ValidationResult<string | 
   if (trimmed.length === 0) return { ok: true, value: null };
 
   if (trimmed.startsWith('data:')) {
-    if (trimmed.length > MAX_AVATAR_DATAURL) {
-      return { ok: false, reason: 'avatar_too_large' };
+    // Allow image data-URLs (legacy behaviour) OR video data-URLs
+    // (2026-12-30). The MIME prefix is the discriminator; the paired
+    // `logoKind` field on the page only tells the renderer which
+    // element to mount.
+    if (AVATAR_IMAGE_DATAURL_PREFIX.test(trimmed)) {
+      if (trimmed.length > MAX_AVATAR_DATAURL) {
+        return { ok: false, reason: 'avatar_too_large' };
+      }
+      return { ok: true, value: trimmed };
     }
-    if (!AVATAR_DATAURL_PREFIX.test(trimmed)) {
-      return { ok: false, reason: 'avatar_dataurl_invalid' };
+    if (AVATAR_VIDEO_DATAURL_PREFIX.test(trimmed)) {
+      if (trimmed.length > MAX_AVATAR_VIDEO_DATAURL) {
+        return { ok: false, reason: 'avatar_too_large' };
+      }
+      return { ok: true, value: trimmed };
     }
-    return { ok: true, value: trimmed };
+    return { ok: false, reason: 'avatar_dataurl_invalid' };
   }
 
   // https URL path.
@@ -304,7 +337,7 @@ export function validateFontScale(raw: unknown): ValidationResult<LinkPageFontSc
 }
 
 const LINK_LAYOUTS_SET: readonly LinkLayout[] = [
-  'stack', 'pill', 'compact', 'icon-grid', 'card-grid',
+  'stack', 'pill', 'compact', 'icon-grid', 'card-grid', 'living-glass',
 ];
 
 /**
@@ -330,6 +363,7 @@ export function validateLinkLayout(raw: unknown): ValidationResult<LinkLayout | 
 
 const BUTTON_COLOR_IDS: readonly string[] = LINK_PAGE_BUTTON_COLORS.map((c) => c.id);
 const BUTTON_EFFECT_IDS: readonly string[] = LINK_PAGE_BUTTON_EFFECTS.map((e) => e.id);
+const BUTTON_ANIMATION_IDS: readonly string[] = LINK_PAGE_BUTTON_ANIMATIONS.map((a) => a.id);
 
 /**
  * Validate an owner-chosen button colour token.
@@ -363,6 +397,115 @@ export function validateButtonEffect(raw: unknown): ValidationResult<LinkPageBut
   if (typeof raw !== 'string') return { ok: false, reason: 'button_effect_invalid' };
   if (!BUTTON_EFFECT_IDS.includes(raw)) return { ok: false, reason: 'button_effect_invalid' };
   return { ok: true, value: raw as LinkPageButtonEffect };
+}
+
+/**
+ * Validate an owner-chosen button brightness shade.
+ *
+ * Signed integer in [BUTTON_SHADE_MIN, BUTTON_SHADE_MAX] (−50…+50).
+ * null / undefined collapse to null (renderer treats as 0). Non-integer
+ * numbers are rounded; out-of-range values are rejected (no silent
+ * clamping on the wire — the renderer's `normaliseButtonShade` is the
+ * single clamp site). Owner directive 2026-12-30.
+ */
+export function validateButtonColorShade(raw: unknown): ValidationResult<number | null> {
+  if (raw === null || raw === undefined) return { ok: true, value: null };
+  if (typeof raw !== 'number' || !Number.isFinite(raw)) {
+    return { ok: false, reason: 'button_color_shade_invalid' };
+  }
+  const n = Math.round(raw);
+  if (n < BUTTON_SHADE_MIN || n > BUTTON_SHADE_MAX) {
+    return { ok: false, reason: 'button_color_shade_out_of_range' };
+  }
+  return { ok: true, value: n };
+}
+
+/**
+ * Validate an owner-chosen button animation token.
+ *
+ * Accepts null/undefined/'' as a clear (renderer falls back to 'none').
+ * Unknown strings return `button_animation_invalid`. Tier gating is the
+ * route handler's concern (uses `isButtonAnimationAllowed`). Owner
+ * directive 2026-12-30.
+ */
+export function validateButtonAnimation(
+  raw: unknown,
+): ValidationResult<LinkPageButtonAnimation | null> {
+  if (raw === null || raw === undefined || raw === '') return { ok: true, value: null };
+  if (typeof raw !== 'string') return { ok: false, reason: 'button_animation_invalid' };
+  if (!BUTTON_ANIMATION_IDS.includes(raw)) return { ok: false, reason: 'button_animation_invalid' };
+  return { ok: true, value: raw as LinkPageButtonAnimation };
+}
+
+/**
+ * Validate the logo media kind discriminator.
+ *
+ * Accepts 'image' / 'video' / null / undefined / '' only. Unknown
+ * strings return `logo_kind_invalid`. Null = default behaviour (image).
+ * Owner directive 2026-12-30.
+ */
+export function validateLogoKind(raw: unknown): ValidationResult<LinkPageLogoKind | null> {
+  if (raw === null || raw === undefined || raw === '') return { ok: true, value: null };
+  if (typeof raw !== 'string') return { ok: false, reason: 'logo_kind_invalid' };
+  if (raw !== 'image' && raw !== 'video') return { ok: false, reason: 'logo_kind_invalid' };
+  return { ok: true, value: raw };
+}
+
+/**
+ * Validate a hero section payload.
+ *
+ * Shape:
+ *   null / undefined  → clear hero
+ *   { kind: 'none', src: null|string, showName: boolean }
+ *   { kind: 'image'|'video', src: https-url | data-url, showName: boolean }
+ *
+ * The src uses the same sealed shapes as `validateAvatarOverride` —
+ * https URL OR a data-URL whose MIME is image/* OR video/* . The data-URL
+ * cap is intentionally higher than the avatar cap because a hero image
+ * / short video is bigger than a 384px profile crop; it is still small
+ * enough that an owner pastes a short clip, not a full movie. Owner
+ * directive 2026-12-30.
+ */
+const MAX_HERO_DATAURL = 1_200_000;
+const HERO_IMAGE_DATAURL = /^data:image\/(png|jpe?g|webp);base64,[A-Za-z0-9+/=]+$/;
+const HERO_VIDEO_DATAURL = /^data:video\/(mp4|webm);base64,[A-Za-z0-9+/=]+$/;
+
+export function validateHero(raw: unknown): ValidationResult<LinkPageHero | null> {
+  if (raw === null || raw === undefined) return { ok: true, value: null };
+  if (typeof raw !== 'object') return { ok: false, reason: 'hero_invalid' };
+  const r = raw as Record<string, unknown>;
+  const kindRaw = r.kind;
+  if (kindRaw !== 'none' && kindRaw !== 'image' && kindRaw !== 'video') {
+    return { ok: false, reason: 'hero_kind_invalid' };
+  }
+  const showName = r.showName === true;
+  if (kindRaw === 'none') {
+    return { ok: true, value: { kind: 'none', src: null, showName } };
+  }
+  const srcRaw = r.src;
+  if (typeof srcRaw !== 'string' || srcRaw.trim().length === 0) {
+    return { ok: false, reason: 'hero_src_required' };
+  }
+  const src = srcRaw.trim();
+  if (src.startsWith('data:')) {
+    if (src.length > MAX_HERO_DATAURL) return { ok: false, reason: 'hero_too_large' };
+    const pattern = kindRaw === 'image' ? HERO_IMAGE_DATAURL : HERO_VIDEO_DATAURL;
+    if (!pattern.test(src)) return { ok: false, reason: 'hero_dataurl_invalid' };
+    return { ok: true, value: { kind: kindRaw, src, showName } };
+  }
+  if (src.length > MAX_URL) return { ok: false, reason: 'hero_url_too_long' };
+  let parsed: URL;
+  try {
+    parsed = new URL(src);
+  } catch {
+    return { ok: false, reason: 'hero_url_invalid' };
+  }
+  const scheme = parsed.protocol.toLowerCase();
+  if (scheme !== 'https:'
+      && !(scheme === 'http:' && (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1'))) {
+    return { ok: false, reason: 'hero_scheme_not_allowed' };
+  }
+  return { ok: true, value: { kind: kindRaw, src: parsed.toString(), showName } };
 }
 
 /**
@@ -774,6 +917,135 @@ export function validateEcosystemBadges(
     out.push(v as LinkPageEcosystemBadgeId);
   }
   return { ok: true, value: out };
+}
+
+/* -------------------------------------------------------------------------- *
+ *  Product Showcase + Social Footer (owner directive 2026-12-30)
+ * -------------------------------------------------------------------------- */
+
+const PRODUCT_SHOWCASE_STYLES: readonly LinkPageProductShowcaseStyle[] = ['carousel', 'grid'];
+const MAX_PRODUCT_SHOWCASE_IDS = 24;
+const PRODUCT_ID_MAX = 80;
+const PRODUCT_ID_PATTERN = /^[A-Za-z0-9_\-]+$/;
+
+export function validateProductShowcase(
+  raw: unknown,
+): ValidationResult<LinkPageProductShowcase | null> {
+  if (raw === null || raw === undefined) return { ok: true, value: null };
+  if (typeof raw !== 'object' || Array.isArray(raw)) {
+    return { ok: false, reason: 'product_showcase_invalid' };
+  }
+  const o = raw as Record<string, unknown>;
+  if (typeof o.enabled !== 'boolean') return { ok: false, reason: 'product_showcase_invalid' };
+  const styleRaw = o.style;
+  if (typeof styleRaw !== 'string' || !PRODUCT_SHOWCASE_STYLES.includes(styleRaw as LinkPageProductShowcaseStyle)) {
+    return { ok: false, reason: 'product_showcase_style_invalid' };
+  }
+  if (!Array.isArray(o.productIds)) return { ok: false, reason: 'product_showcase_ids_invalid' };
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const v of o.productIds) {
+    if (typeof v !== 'string') return { ok: false, reason: 'product_showcase_id_invalid' };
+    const trimmed = v.trim();
+    if (trimmed.length === 0 || trimmed.length > PRODUCT_ID_MAX) {
+      return { ok: false, reason: 'product_showcase_id_invalid' };
+    }
+    if (!PRODUCT_ID_PATTERN.test(trimmed)) {
+      return { ok: false, reason: 'product_showcase_id_invalid' };
+    }
+    if (seen.has(trimmed)) continue;
+    seen.add(trimmed);
+    out.push(trimmed);
+    if (out.length >= MAX_PRODUCT_SHOWCASE_IDS) break;
+  }
+  return {
+    ok: true,
+    value: {
+      enabled: o.enabled,
+      style: styleRaw as LinkPageProductShowcaseStyle,
+      productIds: out,
+    },
+  };
+}
+
+const SOCIAL_PLATFORM_IDS: readonly LinkPageSocialPlatform[] = [
+  'instagram', 'facebook', 'tiktok', 'youtube',
+  'linkedin', 'x', 'pinterest', 'whatsapp', 'website',
+];
+const MAX_SOCIAL_LINKS = 16;
+const MAX_SOCIAL_HEADING = 60;
+
+function validateSocialUrl(raw: unknown, platform: LinkPageSocialPlatform): ValidationResult<string> {
+  if (typeof raw !== 'string') return { ok: false, reason: 'social_url_required' };
+  const trimmed = raw.trim();
+  if (trimmed.length === 0) return { ok: false, reason: 'social_url_required' };
+  if (trimmed.length > MAX_URL) return { ok: false, reason: 'social_url_too_long' };
+  let parsed: URL;
+  try {
+    // WhatsApp accepts phone-like inputs; we normalise to https://wa.me/<digits>.
+    if (platform === 'whatsapp' && !/^https?:\/\//i.test(trimmed)) {
+      const digits = trimmed.replace(/[^\d]/g, '');
+      if (!digits) return { ok: false, reason: 'social_url_invalid' };
+      return { ok: true, value: `https://wa.me/${digits}` };
+    }
+    parsed = new URL(trimmed);
+  } catch {
+    return { ok: false, reason: 'social_url_invalid' };
+  }
+  const scheme = parsed.protocol.toLowerCase();
+  if (scheme !== 'https:'
+      && !(scheme === 'http:' && (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1'))) {
+    return { ok: false, reason: 'social_url_scheme_not_allowed' };
+  }
+  return { ok: true, value: parsed.toString() };
+}
+
+export function validateSocialFooter(
+  raw: unknown,
+): ValidationResult<LinkPageSocialFooter | null> {
+  if (raw === null || raw === undefined) return { ok: true, value: null };
+  if (typeof raw !== 'object' || Array.isArray(raw)) {
+    return { ok: false, reason: 'social_footer_invalid' };
+  }
+  const o = raw as Record<string, unknown>;
+  if (typeof o.enabled !== 'boolean') return { ok: false, reason: 'social_footer_invalid' };
+  let heading: string | null = null;
+  if (o.heading !== null && o.heading !== undefined && o.heading !== '') {
+    if (typeof o.heading !== 'string') return { ok: false, reason: 'social_heading_invalid' };
+    const trimmed = o.heading.trim();
+    if (trimmed.length > MAX_SOCIAL_HEADING) return { ok: false, reason: 'social_heading_too_long' };
+    heading = trimmed || null;
+  }
+  if (!Array.isArray(o.items)) return { ok: false, reason: 'social_items_invalid' };
+  const items: LinkPageSocialLink[] = [];
+  const seen = new Set<string>();
+  for (const v of o.items) {
+    if (typeof v !== 'object' || v === null) return { ok: false, reason: 'social_item_invalid' };
+    const i = v as Record<string, unknown>;
+    if (typeof i.id !== 'string' || i.id.length === 0 || i.id.length > 80) {
+      return { ok: false, reason: 'social_item_id_invalid' };
+    }
+    if (typeof i.platform !== 'string'
+        || !SOCIAL_PLATFORM_IDS.includes(i.platform as LinkPageSocialPlatform)) {
+      return { ok: false, reason: 'social_platform_unknown' };
+    }
+    const url = validateSocialUrl(i.url, i.platform as LinkPageSocialPlatform);
+    if (!url.ok) return url;
+    if (typeof i.enabled !== 'boolean') return { ok: false, reason: 'social_item_invalid' };
+    const order = typeof i.order === 'number' && Number.isFinite(i.order) ? i.order : items.length;
+    if (seen.has(i.id)) continue;
+    seen.add(i.id);
+    items.push({
+      id: i.id,
+      platform: i.platform as LinkPageSocialPlatform,
+      url: url.value,
+      enabled: i.enabled,
+      order,
+    });
+    if (items.length >= MAX_SOCIAL_LINKS) break;
+  }
+  items.sort((a, b) => a.order - b.order);
+  return { ok: true, value: { enabled: o.enabled, heading, items } };
 }
 
 export const LINK_PAGE_LIMITS = {

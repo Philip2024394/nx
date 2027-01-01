@@ -25,13 +25,39 @@ export function Sample2BackgroundLayer({
       // `bg-white/60` panel showing below short pages.
       style={{ minHeight: 'max(100vh, 760px)' }}
     >
+      {/* The sky backdrop is slightly oversized (scale 1.08) and drifts
+          very slowly left-and-right on an easing loop. Because the image
+          is a photograph with clouds in it, the pan reads as the clouds
+          themselves gliding across the sky — no overlay sprites, no JS,
+          no hard edges. `prefers-reduced-motion: reduce` kills the
+          animation. Sealed 2026-12-31. */}
       <div
         aria-hidden="true"
-        className="absolute inset-0 bg-cover bg-center"
+        className="sample2-sky-drift absolute inset-0 bg-cover bg-center"
         style={{ backgroundImage: `url('${BACKGROUND_SRC}')` }}
       />
       <div aria-hidden="true" className={`absolute inset-0 ${scrimClass}`} />
       <div className="relative z-10 flex flex-1 flex-col">{children}</div>
+      <style
+        // eslint-disable-next-line react/no-danger
+        dangerouslySetInnerHTML={{
+          __html: `
+@keyframes sample2-sky-drift {
+  0%   { transform: scale(1.08) translate3d(-1.2%, 0, 0); }
+  50%  { transform: scale(1.08) translate3d( 1.2%, 0, 0); }
+  100% { transform: scale(1.08) translate3d(-1.2%, 0, 0); }
+}
+.sample2-sky-drift {
+  will-change: transform;
+  transform: scale(1.08);
+  animation: sample2-sky-drift 90s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .sample2-sky-drift { animation: none; }
+}
+`,
+        }}
+      />
     </div>
   );
 }

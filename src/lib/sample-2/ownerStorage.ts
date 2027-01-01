@@ -17,6 +17,11 @@
  * the surface stays reviewable.
  */
 
+import {
+  sanitiseCapabilities,
+  type CommercialCapability,
+} from '../commerce/commercial-modes.ts';
+
 export const SAMPLE2_OWNER_KEY = 'nex-sample-2-owner-v1' as const;
 export const SAMPLE2_OWNER_CHANGE_EVENT = 'nex-sample-2-owner-change';
 
@@ -41,6 +46,12 @@ export interface Sample2OwnerProfile {
   /** URL-safe identifier derived from businessName; always normalised. */
   slug: string;
   about: string;
+  /**
+   * Commercial capabilities — owner-sealed 2027-01-01. Optional for
+   * back-compat; absent → [] (business has not classified itself).
+   * HQ may read but should not invent values; owner controls this list.
+   */
+  commercialCapabilities?: CommercialCapability[];
   createdAt: number;
   updatedAt: number;
 }
@@ -55,6 +66,12 @@ export interface Sample2OwnerProfileInput {
   about: string;
   /** Optional override; blank/missing re-derives from businessName. */
   slug?: string;
+  /**
+   * Commercial capabilities — multi-select classification of the
+   * business. Sanitised on save (unknown values dropped). Empty array
+   * is legal: the business has not classified itself yet.
+   */
+  commercialCapabilities?: CommercialCapability[];
 }
 
 /* ─── Limits (shared with the form for consistent client validation) ── */
@@ -190,7 +207,12 @@ function isAddress(a: unknown): a is Sample2OwnerAddress {
 function isProfile(p: unknown): p is Sample2OwnerProfile {
   if (!p || typeof p !== 'object') return false;
   const r = p as Record<string, unknown>;
+  // commercialCapabilities is optional (sanitiser coerces on save).
+  const capsOk =
+    r.commercialCapabilities === undefined ||
+    Array.isArray(r.commercialCapabilities);
   return (
+    capsOk &&
     r.v === SAMPLE2_OWNER_SCHEMA_VERSION &&
     typeof r.businessName === 'string' &&
     typeof r.ownerName === 'string' &&
@@ -262,6 +284,15 @@ export function saveSample2Owner(
     input.slug && input.slug.trim().length > 0 ? input.slug : input.businessName,
   );
 
+  // Commercial capabilities — sanitise incoming, fall back to the
+  // previously saved list when the form did not include the field.
+  const caps =
+    input.commercialCapabilities !== undefined
+      ? sanitiseCapabilities(input.commercialCapabilities)
+      : existing?.commercialCapabilities
+        ? sanitiseCapabilities(existing.commercialCapabilities)
+        : [];
+
   const next: Sample2OwnerProfile = {
     v: SAMPLE2_OWNER_SCHEMA_VERSION,
     businessName: input.businessName.trim(),
@@ -275,6 +306,7 @@ export function saveSample2Owner(
     },
     slug,
     about: input.about.trim(),
+    commercialCapabilities: caps,
     createdAt: existing?.createdAt ?? now,
     updatedAt: now,
   };

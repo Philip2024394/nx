@@ -47,8 +47,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <link
           rel="preload"
           as="image"
-          href="/nex-wallpaper-phone.webp"
-          type="image/webp"
+          href="/nex-wallpaper-phone.png?v=2"
+          type="image/png"
           fetchPriority="high"
         />
       </head>

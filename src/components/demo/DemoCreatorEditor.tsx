@@ -179,7 +179,7 @@ export function DemoCreatorEditor() {
               as goods.
             </p>
             <div className="mt-2 flex flex-wrap gap-1">
-              {['/landing-shop/jean-patches.webp', '/landing-shop/gap-trainers.webp', '/nex-wallpaper.webp'].map((src) => (
+              {['/landing-shop/jean-patches.webp', '/landing-shop/gap-trainers.webp', '/nex-wallpaper.png'].map((src) => (
                 <button
                   key={src}
                   type="button"

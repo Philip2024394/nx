@@ -22,7 +22,7 @@
  * editor preview and this component use the same two inputs (palette +
  * design) so there is no editor/public divergence.
  */
-import { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import type { LinkEntry, LinkPage, LinkLayout, LinkPageLocation, WeeklyHours, WeekdayHours } from '@/lib/link-page/types';
 import type { LinkPageThemeDefinition, LinkPageThemeDesign, LinkPageTier } from '@/lib/link-page/themes';
 import { DEFAULT_DESIGN, applyPageDesignOverrides } from '@/lib/link-page/themes';
@@ -34,6 +34,9 @@ import {
   getButtonColorChrome,
   getButtonEffectDefinition,
   resolveButtonEffect,
+  resolveButtonAnimation,
+  normaliseButtonShade,
+  buttonShadeFilter,
   type ButtonColorChrome,
 } from '@/lib/link-page/button-palette';
 import {
@@ -56,7 +59,12 @@ import type {
   LinkPageGalleryItem,
   LinkPageTestimonial,
   LinkPageEcosystemBadgeId,
+  LinkPageSocialFooter,
+  LinkPageSocialLink,
 } from '@/lib/link-page/types';
+import { formatProductPrice, type LinkPageProductSnapshot } from '@/lib/link-page/products-shared';
+import { SocialGlyph, SOCIAL_PLATFORM_LABELS } from './SocialIcons';
+import { GlassPanel, type GlassPanelVariant } from './glass';
 
 interface Props {
   slug: string;
@@ -77,11 +85,18 @@ interface Props {
    * layout.
    */
   ownerTier?: LinkPageTier;
+  /**
+   * Owner directive 2026-12-30. Pre-resolved product snapshots for
+   * `page.productShowcase`. Passed in by the server route so no Shop
+   * data ever has to be fetched in the browser. Absent / empty = the
+   * public page renders no showcase section (there is no empty state).
+   */
+  productSnapshots?: readonly LinkPageProductSnapshot[];
 }
 
 const beaconedPageviews = new Set<string>();
 
-export default function LinkPageView({ slug, page, theme, visibleLinks, uploadUrl = null, ownerTier = 'free' }: Props) {
+export default function LinkPageView({ slug, page, theme, visibleLinks, uploadUrl = null, ownerTier = 'free', productSnapshots = [] }: Props) {
   const design = applyPageDesignOverrides(theme.design ?? DEFAULT_DESIGN, page);
   const effectiveLayout = resolveLinkLayout(page.linkLayout ?? null, ownerTier);
   const colorChromeOverride = getButtonColorChrome(page.buttonColor ?? null);
@@ -93,6 +108,16 @@ export default function LinkPageView({ slug, page, theme, visibleLinks, uploadUr
     getButtonColorChrome(link.color ?? null) ?? colorChromeOverride;
   const effectiveButtonEffect = resolveButtonEffect(page.buttonEffect ?? null, ownerTier);
   const buttonEffectClasses = getButtonEffectDefinition(effectiveButtonEffect).classes;
+  // Owner directive 2026-12-30: shade + animation apply to every button on
+  // the public page. Shade is free (any tier); animation is tier-gated and
+  // collapsed to 'none' for owners who aren't entitled.
+  const effectiveButtonAnimation = resolveButtonAnimation(page.buttonAnimation ?? null, ownerTier);
+  const buttonAnimationClass =
+    effectiveButtonAnimation === 'none' ? '' : `nex-anim-${effectiveButtonAnimation}`;
+  const shadeFilter = buttonShadeFilter(normaliseButtonShade(page.buttonColorShade ?? null));
+  const buttonInlineStyle: React.CSSProperties | undefined = shadeFilter
+    ? { filter: shadeFilter }
+    : undefined;
   const publicLocation = resolveLocationForPublic(page.primaryLocation ?? null, ownerTier);
   // Two-view state: home (links) vs location (map). Starts on 'home' so a
   // visitor who deep-links to /link/<slug>?view=location can still see the
@@ -162,9 +187,72 @@ export default function LinkPageView({ slug, page, theme, visibleLinks, uploadUr
           className={`pointer-events-none absolute inset-0 ${rendered.scrimClass}`}
         />
       )}
+      {/* Owner directive 2026-12-30: optional hero band at the very top
+          of the public page. Full-width image or video; name overlay is
+          opt-in. `hero.kind === 'none'` or absent = no band at all.
+          Video uses the same muted/loop/playsInline recipe as the
+          background video so autoplay works on mobile. */}
+      {page.hero && page.hero.kind !== 'none' && page.hero.src && (
+        <div
+          data-testid="link-page-public-hero"
+          data-hero-kind={page.hero.kind}
+          className="relative w-full aspect-[16/9] overflow-hidden"
+        >
+          {page.hero.kind === 'video' ? (
+            <video
+              src={page.hero.src}
+              autoPlay
+              muted
+              loop
+              playsInline
+              preload="metadata"
+              aria-hidden="true"
+              className="absolute inset-0 w-full h-full object-cover motion-reduce:hidden"
+            />
+          ) : (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={page.hero.src}
+              alt={page.hero.showName ? page.displayName : ''}
+              loading="eager"
+              decoding="async"
+              className="absolute inset-0 w-full h-full object-cover"
+            />
+          )}
+          {page.hero.showName && (
+            <>
+              <span
+                aria-hidden="true"
+                className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/20 to-transparent"
+              />
+              <h1
+                data-testid="link-page-public-hero-name"
+                className={`absolute left-4 right-4 bottom-4 ${design.fontHeader} text-white text-2xl font-black drop-shadow-lg leading-tight`}
+              >
+                {page.displayName}
+              </h1>
+            </>
+          )}
+        </div>
+      )}
       <div className={`relative w-full max-w-md px-5 ${design.headerPadTop} pb-6 flex flex-col ${headerAlignClass}`}>
-        <div className={`relative ${design.avatarSize} ${design.avatarShape} ring-4 ${theme.palette.avatarRing} shadow-lg bg-white/5 overflow-hidden grid place-items-center`}>
-          {page.avatarOverride ? (
+        <div
+          className={`relative ${design.avatarSize} ${design.avatarShape} ring-4 ${theme.palette.avatarRing} shadow-lg bg-white/5 overflow-hidden grid place-items-center`}
+          data-testid="link-page-public-logo"
+          data-logo-kind={page.logoKind ?? 'image'}
+        >
+          {page.avatarOverride && page.logoKind === 'video' ? (
+            <video
+              src={page.avatarOverride}
+              autoPlay
+              muted
+              loop
+              playsInline
+              preload="metadata"
+              aria-label={page.displayName}
+              className="w-full h-full object-cover motion-reduce:hidden"
+            />
+          ) : page.avatarOverride ? (
             // eslint-disable-next-line @next/next/no-img-element
             <img
               src={page.avatarOverride}
@@ -264,6 +352,8 @@ export default function LinkPageView({ slug, page, theme, visibleLinks, uploadUr
                 buttonAdaptClass={rendered.buttonAdaptClass}
                 chrome={linkChrome(featured)}
                 buttonEffectClasses={buttonEffectClasses}
+                buttonAnimationClass={buttonAnimationClass}
+                buttonInlineStyle={buttonInlineStyle}
                 onClick={() => trackClick(featured.id)}
               />
             )}
@@ -275,6 +365,8 @@ export default function LinkPageView({ slug, page, theme, visibleLinks, uploadUr
               buttonAdaptClass={rendered.buttonAdaptClass}
               resolveLinkChrome={linkChrome}
               buttonEffectClasses={buttonEffectClasses}
+              buttonAnimationClass={buttonAnimationClass}
+              buttonInlineStyle={buttonInlineStyle}
               onLinkClick={trackClick}
             />
           </>
@@ -324,6 +416,25 @@ export default function LinkPageView({ slug, page, theme, visibleLinks, uploadUr
         />
       )}
 
+      {page.productShowcase?.enabled && productSnapshots.length > 0 && (
+        <ProductShowcaseSurface
+          style={page.productShowcase.style}
+          products={productSnapshots}
+          theme={theme}
+          design={design}
+          livingGlass={effectiveLayout === 'living-glass'}
+        />
+      )}
+
+      {page.socialFooter?.enabled && (
+        <SocialFooterSurface
+          footer={page.socialFooter}
+          theme={theme}
+          design={design}
+          livingGlass={effectiveLayout === 'living-glass'}
+        />
+      )}
+
       <footer className="relative mt-auto w-full max-w-md px-5 pt-10 pb-8 flex flex-col items-center">
         {/* Owner directive 2026-12-26: Nexapp.id attribution renders at
             16px, with a continuous orange "running glow" halo, and is a
@@ -351,6 +462,27 @@ export default function LinkPageView({ slug, page, theme, visibleLinks, uploadUr
           onBack={() => setView('home')}
         />
       )}
+
+      {/* Owner directive 2026-12-30: button-animation keyframes shipped
+          inline so Tailwind purge never drops them. Mirror of the editor
+          preview block — the two surfaces must stay in sync. */}
+      <style>{`
+        @keyframes nex-anim-float    { 0%,100%{transform:translateY(0)} 50%{transform:translateY(-4px)} }
+        @keyframes nex-anim-pulse    { 0%,100%{transform:scale(1)} 50%{transform:scale(1.03)} }
+        @keyframes nex-anim-bounce   { 0%,70%,100%{transform:translateY(0)} 80%{transform:translateY(-6px)} 90%{transform:translateY(-2px)} }
+        @keyframes nex-anim-dance    { 0%,100%{transform:translateX(0) rotate(0)} 25%{transform:translateX(-3px) rotate(-2deg)} 75%{transform:translateX(3px) rotate(2deg)} }
+        @keyframes nex-anim-wiggle   { 0%,100%{transform:rotate(0)} 25%{transform:rotate(-2deg)} 75%{transform:rotate(2deg)} }
+        @keyframes nex-anim-shake    { 0%,100%{transform:translateX(0)} 10%,30%,50%,70%,90%{transform:translateX(-2px)} 20%,40%,60%,80%{transform:translateX(2px)} }
+        .nex-anim-float   { animation: nex-anim-float  3s ease-in-out infinite; }
+        .nex-anim-pulse   { animation: nex-anim-pulse  2.4s ease-in-out infinite; }
+        .nex-anim-bounce  { animation: nex-anim-bounce 2.8s ease-in-out infinite; }
+        .nex-anim-dance   { animation: nex-anim-dance  1.8s ease-in-out infinite; }
+        .nex-anim-wiggle  { animation: nex-anim-wiggle 0.9s ease-in-out infinite; }
+        .nex-anim-shake   { animation: nex-anim-shake  0.8s ease-in-out infinite; }
+        @media (prefers-reduced-motion: reduce) {
+          .nex-anim-float,.nex-anim-pulse,.nex-anim-bounce,.nex-anim-dance,.nex-anim-wiggle,.nex-anim-shake { animation: none !important; }
+        }
+      `}</style>
     </div>
   );
 }
@@ -381,6 +513,8 @@ function FeaturedLink({
   buttonAdaptClass,
   chrome,
   buttonEffectClasses,
+  buttonAnimationClass = '',
+  buttonInlineStyle,
   onClick,
 }: {
   link: LinkEntry;
@@ -389,6 +523,8 @@ function FeaturedLink({
   buttonAdaptClass: string;
   chrome: ButtonColorChrome | null;
   buttonEffectClasses: string;
+  buttonAnimationClass?: string;
+  buttonInlineStyle?: React.CSSProperties;
   onClick: () => void;
 }) {
   const style = link.style ?? design.defaultButtonStyle;
@@ -403,7 +539,8 @@ function FeaturedLink({
         data-testid={`link-page-featured-${link.id}`}
         data-link-id={link.id}
         aria-label={`Featured — ${link.title} — opens in a new tab`}
-        className={`group relative flex items-center gap-3 w-full px-4 py-4 ${design.buttonRadius} ${design.buttonFontClasses} transition-all duration-150 ${design.buttonShadow} hover:-translate-y-0.5 active:translate-y-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-current ${chromeClass} ${buttonAdaptClass}`}
+        style={buttonInlineStyle}
+        className={`group relative flex items-center gap-3 w-full px-4 py-4 ${design.buttonRadius} ${design.buttonFontClasses} transition-all duration-150 ${design.buttonShadow} hover:-translate-y-0.5 active:translate-y-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-current ${chromeClass} ${buttonAdaptClass} ${buttonAnimationClass}`}
       >
         <span
           className={`flex-none grid place-items-center w-11 h-11 ${design.buttonRadius} bg-current/15`}
@@ -619,12 +756,16 @@ function themePaletteFor(
 }
 
 /**
- * Layout-aware link list. All five layouts share the same enabled-link
+ * Layout-aware link list. All six layouts share the same enabled-link
  * input (data) and the same per-button chrome resolver (presentation),
  * so switching a layout can never mutate a link's URL / title / order.
  *
  * Grid layouts use CSS `grid` with a fixed column count — the owner
  * cannot hand-position tiles, so the grid is always coherent.
+ *
+ * `living-glass` is the premium mobile-first Visual Touch Panel layout
+ * (owner directive 2026-12-30). It renders through the `GlassPanel`
+ * primitive — see `./glass`.
  */
 function LinkList({
   layout,
@@ -634,6 +775,8 @@ function LinkList({
   buttonAdaptClass,
   resolveLinkChrome,
   buttonEffectClasses,
+  buttonAnimationClass = '',
+  buttonInlineStyle,
   onLinkClick,
 }: {
   layout: LinkLayout;
@@ -644,6 +787,10 @@ function LinkList({
   /** Per-link cascade: link.color > page.buttonColor > theme palette. */
   resolveLinkChrome: (link: LinkEntry) => ButtonColorChrome | null;
   buttonEffectClasses: string;
+  /** Owner-chosen animation class applied to every button. */
+  buttonAnimationClass?: string;
+  /** CSS filter (brightness) applied to every button container. */
+  buttonInlineStyle?: React.CSSProperties;
   onLinkClick: (linkId: string) => void;
 }) {
   const containerTestId = `link-page-link-list-${layout}`;
@@ -671,38 +818,108 @@ function LinkList({
   const stackPadding = 'px-5';
   const gridPadding = 'px-3';
 
-  if (layout === 'icon-grid') {
+  if (layout === 'living-glass') {
+    // Living Glass — mobile-first Visual Touch Panels (owner directive 2026-12-30).
+    //   - First enabled link is lifted to a full-width 'hero' so the page
+    //     has a strong visual anchor above the fold.
+    //   - Subsequent links are placed in a 2-column grid; variant is
+    //     chosen from category:
+    //       video / shop / booking → full-width 'hero'
+    //       social / music         → half-width 'compact'
+    //       website / contact      → full-width 'list'
+    //       other (and everything else) → full-width 'list'
+    //   - Variant selection NEVER mutates link data; it is pure
+    //     presentation derived from `link.category`.
+    const pickVariant = (link: LinkEntry, isFirst: boolean): GlassPanelVariant => {
+      if (isFirst) return 'hero';
+      switch (link.category) {
+        case 'video':
+        case 'shop':
+        case 'booking':
+          return 'hero';
+        case 'social':
+        case 'music':
+          return 'compact';
+        case 'website':
+        case 'contact':
+        case 'other':
+        default:
+          return 'list';
+      }
+    };
+    const spanFor = (v: GlassPanelVariant): string =>
+      v === 'compact' ? 'col-span-1' : 'col-span-2';
     return (
       <ul
-        className={`${containerBase} ${gridPadding} grid grid-cols-3 gap-2`}
+        className={`${containerBase} ${gridPadding} grid grid-cols-2 gap-3`}
         role="list"
         aria-label="Links"
         data-testid={containerTestId}
         data-layout={layout}
       >
-        {visibleLinks.map((link) => (
-          <li key={link.id} className="min-w-0">
-            <a
-              href={link.url}
-              target="_blank"
-              rel="noopener noreferrer nofollow"
-              onClick={() => onLinkClick(link.id)}
-              data-testid={`link-page-entry-${link.id}`}
-              data-link-id={link.id}
-              aria-label={`${link.title} — opens in a new tab`}
-              className={`group flex flex-col items-center gap-1 w-full py-2 transition-transform duration-150 hover:-translate-y-0.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-current ${buttonAdaptClass}`}
-            >
-              <span
-                className={`grid place-items-center w-12 h-12 rounded-full ${design.buttonShadow} ${buttonClass(theme, link.style ?? design.defaultButtonStyle, resolveLinkChrome(link), buttonEffectClasses)}`}
+        {visibleLinks.map((link, idx) => {
+          const variant = pickVariant(link, idx === 0);
+          return (
+            <li key={link.id} className={`${spanFor(variant)} min-w-0`}>
+              <GlassPanel
+                variant={variant}
+                href={link.url}
+                title={link.title}
+                icon={<CategoryIcon category={link.category} />}
+                onTap={() => onLinkClick(link.id)}
+                testId={`link-page-entry-${link.id}`}
+                linkId={link.id}
+              />
+            </li>
+          );
+        })}
+      </ul>
+    );
+  }
+
+  if (layout === 'icon-grid') {
+    // Owner directive 2026-12-30: round icon tiles are bigger (w-16 from
+    // w-12). Caption length drives an auto-shrink rule so a 14-character
+    // label never clips mid-word.
+    return (
+      <ul
+        className={`${containerBase} ${gridPadding} grid grid-cols-3 gap-3`}
+        role="list"
+        aria-label="Links"
+        data-testid={containerTestId}
+        data-layout={layout}
+      >
+        {visibleLinks.map((link) => {
+          const titleLen = link.title.length;
+          const captionCls =
+            titleLen <= 8  ? 'text-[11px] font-semibold truncate w-full leading-tight'
+            : titleLen <= 14 ? 'text-[10px] font-semibold w-full leading-tight line-clamp-2'
+            :                   'text-[9px]  font-semibold w-full leading-tight line-clamp-2';
+          return (
+            <li key={link.id} className="min-w-0">
+              <a
+                href={link.url}
+                target="_blank"
+                rel="noopener noreferrer nofollow"
+                onClick={() => onLinkClick(link.id)}
+                data-testid={`link-page-entry-${link.id}`}
+                data-link-id={link.id}
+                aria-label={`${link.title} — opens in a new tab`}
+                style={buttonInlineStyle}
+                className={`group flex flex-col items-center gap-1.5 w-full py-2 transition-transform duration-150 hover:-translate-y-0.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-current ${buttonAdaptClass} ${buttonAnimationClass}`}
               >
-                <CategoryIcon category={link.category} />
-              </span>
-              <span className={`text-center text-[10px] font-semibold ${theme.palette.headerText} truncate w-full leading-tight`}>
-                {link.title}
-              </span>
-            </a>
-          </li>
-        ))}
+                <span
+                  className={`grid place-items-center w-16 h-16 rounded-full ${design.buttonShadow} ${buttonClass(theme, link.style ?? design.defaultButtonStyle, resolveLinkChrome(link), buttonEffectClasses)}`}
+                >
+                  <CategoryIcon category={link.category} />
+                </span>
+                <span className={`text-center ${captionCls} ${theme.palette.headerText} break-words`}>
+                  {link.title}
+                </span>
+              </a>
+            </li>
+          );
+        })}
       </ul>
     );
   }
@@ -726,7 +943,8 @@ function LinkList({
               data-testid={`link-page-entry-${link.id}`}
               data-link-id={link.id}
               aria-label={`${link.title} — opens in a new tab`}
-              className={`group aspect-square flex flex-col items-center justify-center gap-1.5 w-full ${cardShapeClass(layout, design.buttonRadius)} ${design.buttonShadow} transition-transform duration-150 hover:-translate-y-0.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-current ${buttonClass(theme, link.style ?? design.defaultButtonStyle, resolveLinkChrome(link), buttonEffectClasses)} ${buttonAdaptClass}`}
+              style={buttonInlineStyle}
+              className={`group aspect-square flex flex-col items-center justify-center gap-1.5 w-full ${cardShapeClass(layout, design.buttonRadius)} ${design.buttonShadow} transition-transform duration-150 hover:-translate-y-0.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-current ${buttonClass(theme, link.style ?? design.defaultButtonStyle, resolveLinkChrome(link), buttonEffectClasses)} ${buttonAdaptClass} ${buttonAnimationClass}`}
             >
               <span className="grid place-items-center w-9 h-9 rounded-full bg-current/10">
                 <CategoryIcon category={link.category} />
@@ -758,7 +976,8 @@ function LinkList({
               data-testid={`link-page-entry-${link.id}`}
               data-link-id={link.id}
               aria-label={`${link.title} — opens in a new tab`}
-              className={`group flex items-center gap-1.5 w-full px-2 py-1.5 ${design.buttonRadius} ${design.buttonShadow} text-[11px] font-semibold transition-transform duration-150 hover:-translate-y-0.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-current ${buttonClass(theme, link.style ?? design.defaultButtonStyle, resolveLinkChrome(link), buttonEffectClasses)} ${buttonAdaptClass}`}
+              style={buttonInlineStyle}
+              className={`group flex items-center gap-1.5 w-full px-2 py-1.5 ${design.buttonRadius} ${design.buttonShadow} text-[11px] font-semibold transition-transform duration-150 hover:-translate-y-0.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-current ${buttonClass(theme, link.style ?? design.defaultButtonStyle, resolveLinkChrome(link), buttonEffectClasses)} ${buttonAdaptClass} ${buttonAnimationClass}`}
             >
               <span className="flex-none grid place-items-center w-6 h-6 rounded-full bg-current/10">
                 <CategoryIcon category={link.category} />
@@ -790,7 +1009,8 @@ function LinkList({
               data-testid={`link-page-entry-${link.id}`}
               data-link-id={link.id}
               aria-label={`${link.title} — opens in a new tab`}
-              className={`group relative flex items-center gap-2.5 w-full px-4 py-2.5 rounded-full ${design.buttonFontClasses} transition-all duration-150 ${design.buttonShadow} hover:-translate-y-0.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-current ${buttonClass(theme, link.style ?? design.defaultButtonStyle, resolveLinkChrome(link), buttonEffectClasses)} ${buttonAdaptClass}`}
+              style={buttonInlineStyle}
+              className={`group relative flex items-center gap-2.5 w-full px-4 py-2.5 rounded-full ${design.buttonFontClasses} transition-all duration-150 ${design.buttonShadow} hover:-translate-y-0.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-current ${buttonClass(theme, link.style ?? design.defaultButtonStyle, resolveLinkChrome(link), buttonEffectClasses)} ${buttonAdaptClass} ${buttonAnimationClass}`}
             >
               <span className="flex-none grid place-items-center w-7 h-7 rounded-full bg-current/10">
                 <CategoryIcon category={link.category} />
@@ -828,7 +1048,8 @@ function LinkList({
             data-testid={`link-page-entry-${link.id}`}
             data-link-id={link.id}
             aria-label={`${link.title} — opens in a new tab`}
-            className={`group relative flex items-center gap-3 w-full ${design.buttonPadding} ${design.buttonRadius} ${design.buttonFontClasses} transition-all duration-150 ${design.buttonShadow} hover:-translate-y-0.5 active:translate-y-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-current ${buttonClass(theme, link.style ?? design.defaultButtonStyle, resolveLinkChrome(link), buttonEffectClasses)} ${buttonAdaptClass}`}
+            style={buttonInlineStyle}
+            className={`group relative flex items-center gap-3 w-full ${design.buttonPadding} ${design.buttonRadius} ${design.buttonFontClasses} transition-all duration-150 ${design.buttonShadow} hover:-translate-y-0.5 active:translate-y-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-current ${buttonClass(theme, link.style ?? design.defaultButtonStyle, resolveLinkChrome(link), buttonEffectClasses)} ${buttonAdaptClass} ${buttonAnimationClass}`}
           >
             <span className={`flex-none grid place-items-center w-9 h-9 ${design.buttonRadius} bg-current/10`}>
               <CategoryIcon category={link.category} />
@@ -1129,5 +1350,215 @@ function EcosystemBadgesRow({
         ))}
       </ul>
     </div>
+  );
+}
+
+/* -------------------------------------------------------------------------- *
+ *  ProductShowcaseSurface + SocialFooterSurface (owner directive 2026-12-30)
+ * -------------------------------------------------------------------------- */
+
+export function ProductShowcaseSurface({
+  style,
+  products,
+  theme,
+  design,
+  livingGlass = false,
+}: {
+  style: 'carousel' | 'grid';
+  products: readonly LinkPageProductSnapshot[];
+  theme: LinkPageThemeDefinition;
+  design: LinkPageThemeDesign;
+  /**
+   * When true, product tiles render as glass panels so the showcase sits
+   * naturally inside the Living Glass layout (owner directive 2026-12-30).
+   * Pricing text and overall section structure are unchanged.
+   */
+  livingGlass?: boolean;
+}) {
+  // Living Glass variant composes a shared tile class. Keeps both
+  // 'grid' and 'carousel' paths visually consistent — the only
+  // difference is how the list wraps.
+  const tileChrome = livingGlass
+    ? 'bg-white/8 ring-1 ring-inset ring-white/15 backdrop-blur-xl shadow-[0_8px_30px_rgb(0,0,0,0.25)] rounded-3xl text-white hover:bg-white/12 motion-safe:transition-colors'
+    : `bg-white/5 border border-current/10 hover:border-current/30 ${design.buttonRadius} ${design.buttonShadow} transition-colors`;
+  const headingColor = livingGlass ? 'text-white/70' : theme.palette.subtleText;
+  const nameColor = livingGlass ? 'text-white' : theme.palette.headerText;
+  const priceColor = livingGlass ? 'text-white' : theme.palette.headerText;
+  if (style === 'grid') {
+    return (
+      <section
+        className="relative w-full max-w-md px-5 pt-5"
+        data-testid="link-page-products"
+        data-product-style="grid"
+      >
+        <div className={`text-xs uppercase tracking-[0.2em] text-center ${headingColor} mb-2`}>Shop</div>
+        <ul className="grid grid-cols-2 gap-3">
+          {products.map((p) => (
+            <li key={p.id}>
+              <a
+                href={p.href}
+                data-testid={`link-page-product-${p.id}`}
+                data-product-id={p.id}
+                aria-label={`${p.name} — ${formatProductPrice(p.priceMinor, p.currency)}`}
+                className={`group block overflow-hidden ${tileChrome}`}
+              >
+                <div className="relative aspect-square bg-ink-100 overflow-hidden">
+                  {p.image ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={p.image}
+                      alt=""
+                      loading="lazy"
+                      className="absolute inset-0 w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
+                    />
+                  ) : (
+                    <span aria-hidden="true" className="absolute inset-0 grid place-items-center text-ink-400 text-xs">No image</span>
+                  )}
+                </div>
+                <div className="px-2.5 py-2">
+                  <p className={`text-[11px] font-semibold truncate ${nameColor}`}>{p.name}</p>
+                  <p className={`text-[11px] font-bold ${priceColor}`}>
+                    {formatProductPrice(p.priceMinor, p.currency)}
+                  </p>
+                </div>
+              </a>
+            </li>
+          ))}
+        </ul>
+      </section>
+    );
+  }
+  // Carousel — horizontal snap-scroll. Touch swipe is native scroll;
+  // desktop users can use arrows at the ends or scroll horizontally. No
+  // auto-advance per owner directive ("no automatic movement that makes
+  // the page difficult to use").
+  return (
+    <section
+      className="relative w-full max-w-md pt-5"
+      data-testid="link-page-products"
+      data-product-style="carousel"
+    >
+      <div className={`px-5 text-xs uppercase tracking-[0.2em] text-center ${headingColor} mb-2`}>Shop</div>
+      <ul
+        className="flex overflow-x-auto gap-3 snap-x snap-mandatory px-5 pb-2 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"
+        role="list"
+        aria-label="Products"
+      >
+        {products.map((p) => (
+          <li key={p.id} className="snap-start flex-none w-40">
+            <a
+              href={p.href}
+              data-testid={`link-page-product-${p.id}`}
+              data-product-id={p.id}
+              aria-label={`${p.name} — ${formatProductPrice(p.priceMinor, p.currency)}`}
+              className={`group block overflow-hidden ${tileChrome}`}
+            >
+              <div className="relative aspect-square bg-ink-100 overflow-hidden">
+                {p.image ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={p.image}
+                    alt=""
+                    loading="lazy"
+                    className="absolute inset-0 w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
+                  />
+                ) : (
+                  <span aria-hidden="true" className="absolute inset-0 grid place-items-center text-ink-400 text-xs">No image</span>
+                )}
+              </div>
+              <div className="px-2.5 py-2">
+                <p className={`text-[11px] font-semibold truncate ${nameColor}`}>{p.name}</p>
+                <p className={`text-[11px] font-bold ${priceColor}`}>
+                  {formatProductPrice(p.priceMinor, p.currency)}
+                </p>
+              </div>
+            </a>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+export function SocialFooterSurface({
+  footer,
+  theme,
+  design,
+  livingGlass = false,
+}: {
+  footer: LinkPageSocialFooter;
+  theme: LinkPageThemeDefinition;
+  design: LinkPageThemeDesign;
+  /**
+   * When true the social icons render inside a cohesive glass dock —
+   * translucent fill, hairline ring, controlled blur — instead of the
+   * default theme-coloured filled buttons. Owner directive 2026-12-30.
+   */
+  livingGlass?: boolean;
+}) {
+  const items: readonly LinkPageSocialLink[] = [...footer.items]
+    .filter((i) => i.enabled && i.url)
+    .sort((a, b) => a.order - b.order);
+  if (items.length === 0) return null;
+  const heading = footer.heading?.trim() || 'Find me elsewhere';
+  if (livingGlass) {
+    return (
+      <section
+        className="relative w-full max-w-md px-5 pt-6"
+        data-testid="link-page-social"
+        aria-label="Social media"
+      >
+        <h2 className="text-xs uppercase tracking-[0.2em] text-center text-white/70 mb-3">
+          {heading}
+        </h2>
+        <div className="mx-auto inline-flex items-center justify-center gap-2 px-3 py-2 bg-white/8 ring-1 ring-inset ring-white/15 backdrop-blur-xl shadow-[0_8px_30px_rgb(0,0,0,0.25)] rounded-full">
+          <ul className="flex flex-wrap items-center justify-center gap-2">
+            {items.map((i) => (
+              <li key={i.id}>
+                <a
+                  href={i.url}
+                  target="_blank"
+                  rel="noopener noreferrer nofollow"
+                  data-testid={`link-page-social-${i.platform}`}
+                  data-social-platform={i.platform}
+                  aria-label={`${SOCIAL_PLATFORM_LABELS[i.platform]} — opens in a new tab`}
+                  className="grid place-items-center w-10 h-10 rounded-full bg-white/10 ring-1 ring-inset ring-white/20 text-white hover:bg-white/20 active:scale-[0.96] motion-safe:transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
+                >
+                  <SocialGlyph platform={i.platform} />
+                </a>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </section>
+    );
+  }
+  return (
+    <section
+      className="relative w-full max-w-md px-5 pt-6"
+      data-testid="link-page-social"
+      aria-label="Social media"
+    >
+      <h2 className={`text-xs uppercase tracking-[0.2em] text-center ${theme.palette.subtleText} mb-3`}>
+        {heading}
+      </h2>
+      <ul className="flex flex-wrap items-center justify-center gap-3">
+        {items.map((i) => (
+          <li key={i.id}>
+            <a
+              href={i.url}
+              target="_blank"
+              rel="noopener noreferrer nofollow"
+              data-testid={`link-page-social-${i.platform}`}
+              data-social-platform={i.platform}
+              aria-label={`${SOCIAL_PLATFORM_LABELS[i.platform]} — opens in a new tab`}
+              className={`grid place-items-center w-10 h-10 rounded-full ${design.buttonShadow} ${theme.palette.buttonFilled} hover:opacity-80 transition-opacity focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-current`}
+            >
+              <SocialGlyph platform={i.platform} />
+            </a>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }

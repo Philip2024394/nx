@@ -1,0 +1,142 @@
+{
+  "cityEnvironments": {
+    "env-barber-street": {
+      "id": "env-barber-street",
+      "slug": "barber-street",
+      "category": "city_street",
+      "name": "Barber Street",
+      "description": "A quiet parade of barbers, grooming rooms and traditional shops. Discover local cuts and book a chair without leaving NEX.",
+      "heroAssetId": "asset-street-barber",
+      "backgroundAssetId": "asset-street-barber-bg",
+      "isPublished": true,
+      "createdBy": "hq-seed",
+      "createdAt": "2027-01-01T00:00:00.000Z",
+      "updatedAt": "2027-01-01T00:00:00.000Z",
+      "representationOnly": true
+    },
+    "env-beauty-district": {
+      "id": "env-beauty-district",
+      "slug": "beauty-barber",
+      "category": "shopping_district",
+      "name": "Beauty & Barber District",
+      "description": "Salons, nail bars, spas and men’s grooming — a district for everyone who cares how they look.",
+      "heroAssetId": "asset-district-beauty",
+      "backgroundAssetId": "asset-district-beauty-bg",
+      "isPublished": true,
+      "createdBy": "hq-seed",
+      "createdAt": "2027-01-01T00:00:00.000Z",
+      "updatedAt": "2027-01-01T00:00:00.000Z",
+      "representationOnly": true
+    },
+    "env-neighbourhood-trades": {
+      "id": "env-neighbourhood-trades",
+      "slug": "local-trades",
+      "category": "neighbourhood",
+      "name": "Local Trades",
+      "description": "Neighbourhood tradespeople, home services and small businesses — find help close to where you live.",
+      "heroAssetId": "asset-neighbourhood-trades",
+      "backgroundAssetId": "asset-neighbourhood-trades-bg",
+      "isPublished": true,
+      "createdBy": "hq-seed",
+      "createdAt": "2027-01-01T00:00:00.000Z",
+      "updatedAt": "2027-01-01T00:00:00.000Z",
+      "representationOnly": true
+    },
+    "env-district-construction": {
+      "id": "env-district-construction",
+      "slug": "construction-tools",
+      "category": "shopping_district",
+      "name": "Construction & Tools District",
+      "description": "Scaffolding, PPE, hand tools, heavy equipment. A trade-facing district inside NEX City.",
+      "heroAssetId": "asset-district-construction-hero",
+      "backgroundAssetId": "asset-district-construction-bg",
+      "isPublished": true,
+      "createdBy": "hq-seed",
+      "createdAt": "2027-01-01T00:00:00.000Z",
+      "updatedAt": "2027-01-01T00:00:00.000Z",
+      "representationOnly": true
+    }
+  },
+  "cityAssets": {
+    "asset-street-barber": {
+      "id": "asset-street-barber",
+      "kind": "image",
+      "url": "/nex-city/seed/barber-street-hero.jpg",
+      "licence": "HQ-placeholder",
+      "uploadedBy": "hq-seed",
+      "createdAt": "2027-01-01T00:00:00.000Z"
+    },
+    "asset-street-barber-bg": {
+      "id": "asset-street-barber-bg",
+      "kind": "image",
+      "url": "/nex-city/seed/barber-street-bg.jpg",
+      "licence": "HQ-placeholder",
+      "uploadedBy": "hq-seed",
+      "createdAt": "2027-01-01T00:00:00.000Z"
+    },
+    "asset-district-beauty": {
+      "id": "asset-district-beauty",
+      "kind": "image",
+      "url": "/nex-city/seed/beauty-district-hero.jpg",
+      "licence": "HQ-placeholder",
+      "uploadedBy": "hq-seed",
+      "createdAt": "2027-01-01T00:00:00.000Z"
+    },
+    "asset-district-beauty-bg": {
+      "id": "asset-district-beauty-bg",
+      "kind": "image",
+      "url": "/nex-city/seed/beauty-district-bg.jpg",
+      "licence": "HQ-placeholder",
+      "uploadedBy": "hq-seed",
+      "createdAt": "2027-01-01T00:00:00.000Z"
+    },
+    "asset-neighbourhood-trades": {
+      "id": "asset-neighbourhood-trades",
+      "kind": "image",
+      "url": "/nex-city/seed/trades-hero.jpg",
+      "licence": "HQ-placeholder",
+      "uploadedBy": "hq-seed",
+      "createdAt": "2027-01-01T00:00:00.000Z"
+    },
+    "asset-neighbourhood-trades-bg": {
+      "id": "asset-neighbourhood-trades-bg",
+      "kind": "image",
+      "url": "/nex-city/seed/trades-bg.jpg",
+      "licence": "HQ-placeholder",
+      "uploadedBy": "hq-seed",
+      "createdAt": "2027-01-01T00:00:00.000Z"
+    },
+    "asset-district-construction-bg": {
+      "id": "asset-district-construction-bg",
+      "kind": "image",
+      "url": "/nex-city/seed/construction-bg.jpg",
+      "licence": "HQ-placeholder",
+      "uploadedBy": "hq-seed",
+      "createdAt": "2027-01-01T00:00:00.000Z"
+    },
+    "asset-district-construction-hero": {
+      "id": "asset-district-construction-hero",
+      "kind": "image",
+      "url": "/nex-city/seed/construction-hero.jpg",
+      "licence": "HQ-placeholder",
+      "uploadedBy": "hq-seed",
+      "createdAt": "2027-01-01T00:00:00.000Z"
+    }
+  },
+  "cityPlacements": {},
+  "cityStreets": {
+    "street-scaffolding": {
+      "id": "street-scaffolding",
+      "districtSlug": "construction-tools",
+      "slug": "scaffolding-street",
+      "label": "Scaffolding Street",
+      "environmentId": "env-district-construction",
+      "slotCount": 8,
+      "displayOrder": 0,
+      "isPublished": true,
+      "createdBy": "hq-seed",
+      "createdAt": "2027-01-01T00:00:00.000Z",
+      "updatedAt": "2027-01-01T00:00:00.000Z"
+    }
+  }
+}

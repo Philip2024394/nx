@@ -128,10 +128,15 @@ export function FeedViewer({ initialTab = 'for_you', isClaimed, viewerUserId }: 
   // positioning context matches the frame on desktop AND the
   // viewport-sized overlay on mobile.
   return (
-    <div className="bg-black text-white sm:bg-ink-100/40 sm:min-h-screen">
-      <div className="fixed inset-0 bg-black sm:static sm:bg-transparent">
+    // Owner directive 2026-12-29: the chassis is the canonical mobile
+    // scale on desktop. The feed used to add `sm:min-h-screen` which
+    // pushed the iPhone bezel past the viewport on short laptops. We
+    // let the chassis own the vertical scale (760px inner panel) and
+    // the feed fills that panel exactly via `sm:h-[760px]` below.
+    <div className="bg-black text-white sm:bg-transparent sm:h-full">
+      <div className="fixed inset-0 bg-black sm:static sm:bg-transparent sm:h-full">
           <div
-            className="relative bg-black text-white h-[100dvh] sm:h-[760px] [--live-post-h:100dvh] sm:[--live-post-h:760px] overflow-hidden"
+            className="relative bg-black text-white h-[100dvh] sm:h-full [--live-post-h:100dvh] sm:[--live-post-h:100%] overflow-hidden"
           >
       <header className="absolute top-0 left-0 right-0 z-20 bg-gradient-to-b from-black/60 to-transparent">
         <FeedTabs active={tab} onChange={setTab} />

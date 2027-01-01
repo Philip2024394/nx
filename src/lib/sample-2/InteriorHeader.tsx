@@ -15,7 +15,6 @@ import {
   subscribeOwnerAuth,
   type OwnerAuthState,
 } from './ownerAuthState';
-import { Sample2BurgerDrawer } from './BurgerDrawer';
 import { Sample2ShareSheet, type Sample2ShareTarget } from './ShareSheet';
 
 export function Sample2InteriorHeader({
@@ -34,7 +33,6 @@ export function Sample2InteriorHeader({
 }) {
   const [auth, setAuth] = useState<OwnerAuthState>({ signedIn: false });
   const [hydrated, setHydrated] = useState(false);
-  const [drawerOpen, setDrawerOpen] = useState(false);
 
   useEffect(() => {
     setAuth(loadOwnerAuth());
@@ -76,24 +74,19 @@ export function Sample2InteriorHeader({
           {share && <Sample2ShareSheet target={share} />}
           {showCart && <Sample2CartBadge />}
           {showBurger && (
-            <button
-              type="button"
-              onClick={() => setDrawerOpen(true)}
-              aria-label="Open menu"
+            <Link
+              href="/link-page/sample-2/menu"
+              prefetch={false}
+              aria-label="Open NX directory menu"
               className="flex h-8 w-8 items-center justify-center rounded-full bg-black/60 text-white/85 ring-1 ring-inset ring-white/15 hover:bg-black/75"
             >
               <span className="h-4 w-4">
                 <Sample2Icon k="menu" />
               </span>
-            </button>
+            </Link>
           )}
         </div>
       </header>
-      <Sample2BurgerDrawer
-        open={drawerOpen}
-        onClose={() => setDrawerOpen(false)}
-        ownerEmail={auth.signedIn ? auth.email : null}
-      />
     </>
   );
 }

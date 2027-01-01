@@ -52,8 +52,33 @@ export interface LinkPageBackground {
   posterRef?: string | null;
 }
 
-/** Default background on a fresh page — none; existing palette rendering. */
+/**
+ * Default background on a fresh page.
+ *
+ * Owner directive 2026-12-30: first-time visitors to the Link Page editor
+ * should land on the "Earthrise Orange Trails" cosmic library asset
+ * (`library-earthrise-orange-trails`) so the editor opens on a visually
+ * impressive canvas instead of the neutral palette fallback. Owners can
+ * still swap to any other catalogue entry — this is only the starting
+ * selection on fresh draft creation (`getOrCreateLinkPage`).
+ *
+ * Only affects NEW drafts. Existing draft records keep whatever background
+ * they already have. The `kind='none'` fallback behaviour remains available
+ * for legacy / tests (`DEFAULT_BACKGROUND_NONE`).
+ */
 export const DEFAULT_BACKGROUND: LinkPageBackground = {
+  kind: 'library',
+  ref: 'library-earthrise-orange-trails',
+  positionX: 50,
+  positionY: 50,
+};
+
+/**
+ * Legacy "no background" shape — the renderer falls back to the theme's
+ * palette.background class. Kept exported for tests and any caller that
+ * needs the explicit no-image shape (e.g., a "clear background" action).
+ */
+export const DEFAULT_BACKGROUND_NONE: LinkPageBackground = {
   kind: 'none',
   ref: null,
   positionX: 50,

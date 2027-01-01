@@ -46,7 +46,7 @@ export default async function ShopPage() {
     : 'Everything you sell, in one place.';
 
   return (
-    <PageShell title={shopName} subtitle={subtitle}>
+    <PageShell title={shopName} subtitle={subtitle} wallpaperSrc="/nex-wallpaper-phone.png?v=2">
       <BackToSettings />
       <ShopToggles user={me} />
       <div style={{ margin: '8px 0 12px' }}>
@@ -56,9 +56,9 @@ export default async function ShopPage() {
             display: 'inline-block',
             padding: '7px 12px',
             borderRadius: 8,
-            background: '#1e293b',
-            border: '1px solid #334155',
-            color: '#cbd5f5',
+            background: 'rgba(0,0,0,0.55)',
+            border: '1px solid rgba(255,114,0,0.5)',
+            color: '#ffb074',
             fontSize: 13,
             textDecoration: 'none',
           }}

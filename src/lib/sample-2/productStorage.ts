@@ -31,6 +31,11 @@ import {
   type Sample2Stock,
 } from './catalogue.ts';
 import { DEPARTMENTS, type DepartmentId } from '../products/catalogue/departments.ts';
+import {
+  DEFAULT_COMMERCIAL_MODES,
+  sanitiseCommercialModes,
+  type CommercialModes,
+} from '../commerce/commercial-modes.ts';
 
 /* ─── Keys + schema ──────────────────────────────────────────────── */
 
@@ -75,6 +80,12 @@ export interface Sample2OwnerProduct {
   thumbnails?: number;
   /** True iff a short-form video blob is stored under {@link videoKey}. */
   hasVideo?: boolean;
+  /**
+   * Commercial-modes vector — owner-sealed 2027-01-01. Optional on load
+   * for backward compatibility; absent records resolve to retail-only
+   * via {@link DEFAULT_COMMERCIAL_MODES}.
+   */
+  commercialModes?: CommercialModes;
   createdAt: number;
   updatedAt: number;
 }
@@ -92,6 +103,11 @@ export interface Sample2ProductInput {
   features: readonly string[];
   description: string;
   stock: Sample2Stock;
+  /**
+   * Commercial-modes vector. Optional — when omitted the product is
+   * saved as retail-only (backward-compatible default).
+   */
+  commercialModes?: CommercialModes;
 }
 
 export interface Sample2ProductValidationIssue {
@@ -298,7 +314,14 @@ function isOwnerProduct(p: unknown): p is Sample2OwnerProduct {
       r.thumbnails >= 0 &&
       r.thumbnails <= SAMPLE2_PRODUCT_LIMITS.thumbnailsMax);
   const hasVideoOk = r.hasVideo === undefined || typeof r.hasVideo === 'boolean';
+  // commercialModes is optional and is re-sanitised at load time by
+  // ownerProductToSample2Product / loadEffectiveSample2Product, so we
+  // accept any object/undefined here and leave validation to the lib.
+  const modesOk =
+    r.commercialModes === undefined ||
+    (typeof r.commercialModes === 'object' && r.commercialModes !== null);
   return (
+    modesOk &&
     r.v === SAMPLE2_PRODUCTS_SCHEMA_VERSION &&
     typeof r.slug === 'string' &&
     typeof r.name === 'string' &&
@@ -412,6 +435,16 @@ export function saveSample2OwnerProduct(
     ? current.find((p) => p.slug === originalSlug) ?? null
     : current.find((p) => p.slug === slug) ?? null;
 
+  // Commercial modes — sanitise the incoming vector (or fall back to the
+  // existing saved vector, or retail-only default). Sanitisation is
+  // defensive so a malformed UI submission can never corrupt the record.
+  const incomingModes =
+    input.commercialModes !== undefined
+      ? sanitiseCommercialModes(input.commercialModes)
+      : existing?.commercialModes
+        ? sanitiseCommercialModes(existing.commercialModes)
+        : { ...DEFAULT_COMMERCIAL_MODES };
+
   const next: Sample2OwnerProduct = {
     v: SAMPLE2_PRODUCTS_SCHEMA_VERSION,
     slug,
@@ -433,6 +466,7 @@ export function saveSample2OwnerProduct(
     hasImage: existing?.hasImage ?? false,
     thumbnails: existing?.thumbnails ?? 0,
     hasVideo: existing?.hasVideo ?? false,
+    commercialModes: incomingModes,
     createdAt: existing?.createdAt ?? now,
     updatedAt: now,
   };
@@ -714,6 +748,9 @@ export function ownerProductToSample2Product(
     imageDataUrl,
     thumbnailDataUrls: extras.thumbnailDataUrls,
     videoDataUrl: extras.videoDataUrl ?? null,
+    commercialModes: p.commercialModes
+      ? sanitiseCommercialModes(p.commercialModes)
+      : { ...DEFAULT_COMMERCIAL_MODES },
   };
 }
 

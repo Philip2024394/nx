@@ -595,6 +595,20 @@ export interface Product {
    * leave this absent; the section is omitted in that case.
    */
   faqs?: ProductFAQ[] | null;
+  /**
+   * Commercial modes — seller declares which destinations this product
+   * is offered through (retail / wholesale / dropship / reseller /
+   * private-label). Optional for backwards-compat with historical
+   * records. When absent, readers apply DEFAULT_COMMERCIAL_MODES
+   * (retail-enabled-only), which is the safe default for pre-Phase-2
+   * records. Persisted column added in migration 0056 (authored,
+   * unapplied at time of writing) — server reads tolerate absence.
+   *
+   * Imported as a structural `unknown`-ish shape here to avoid a
+   * cross-module circular type ref; the eligibility library owns the
+   * canonical shape and re-narrows on read.
+   */
+  commercialModes?: import('./commerce/commercial-modes').CommercialModes | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -755,6 +769,70 @@ export interface Conversation {
   lastMessageAt: string;
 }
 
+/**
+ * Payment Cards — seller-saved bank account record (owner directive
+ * sealed 2026-12-30; migration 0051_payment_cards.sql). One row per
+ * saved account the seller may send into a conversation. Multi-currency
+ * and multi-country: `accountDetails` is a free-form record sized to
+ * accept per-country field sets (UK sort/account, EU IBAN/BIC, US
+ * routing/account, IDR bank/branch/account, …) without proliferating
+ * nullable columns.
+ */
+export interface PaymentAccount {
+  id: string;
+  ownerUserId: string;
+  /** Short user-chosen nickname — e.g. "Monzo GBP", "BCA Giro IDR". */
+  label: string;
+  /** 3-letter uppercase ISO 4217 currency, e.g. 'GBP', 'EUR', 'USD', 'IDR'. */
+  currency: string;
+  /** 2-letter uppercase ISO 3166-1 alpha-2 country code. */
+  countryIso: string;
+  holderName: string;
+  bankName: string;
+  /** Free-form per-country details. Keys and shape are country-specific;
+   *  the editor and renderer resolve field sets from a country-currency
+   *  mapping. Never includes server-only secrets. */
+  accountDetails: Record<string, string>;
+  /** Optional reference to an uploaded QR asset (store key or null). */
+  qrAssetId?: string | null;
+  /** When true, this account is the seller's default for its currency.
+   *  At most one row per (ownerUserId, currency) may hold this flag;
+   *  enforced by a partial unique index in 0051. */
+  isDefaultForCurrency: boolean;
+  createdAt: string;
+  updatedAt: string;
+  /** Soft-delete. The row is hidden from the seller's list and new
+   *  chat sends but the snapshot inside any already-sent message is
+   *  untouched (see snapshot discipline below). */
+  softDeletedAt?: string | null;
+}
+
+/**
+ * Payment Card snapshot — frozen at send-time inside a
+ * `Message.kind='payment_card_v1'`. Editing or soft-deleting the
+ * underlying PaymentAccount later MUST NOT mutate this payload; the
+ * message is the authoritative record for the customer. See
+ * `src/lib/payment-accounts/snapshot.ts` for the one authorised
+ * constructor and the unit tests that guard this invariant.
+ */
+export interface PaymentCardPayload {
+  /** Opaque reference to the source account at send time. The value is
+   *  informational only — the renderer MUST read every displayed field
+   *  from the snapshot, never re-dereference the PaymentAccount. */
+  sourcePaymentAccountId: string;
+  label: string;
+  currency: string;
+  countryIso: string;
+  holderName: string;
+  bankName: string;
+  accountDetails: Record<string, string>;
+  /** Snapshot of the QR asset reference. May be a storage key or null. */
+  qrAssetId: string | null;
+  /** Wall-clock at which the snapshot was taken. The server-enforced
+   *  expiry lives on the Message as `cardExpiresAt` (72h policy). */
+  snapshotAt: string;
+}
+
 export interface Message {
   id: string;
   conversationId: string;
@@ -762,6 +840,32 @@ export interface Message {
   body: string;
   createdAt: string;
   readAt?: string | null;
+  /**
+   * Discriminator introduced in migration 0014 (SQL) and extended in
+   * 0051 to add 'payment_card_v1'. Optional on the TypeScript surface
+   * so legacy rows load as text by default. A missing or absent value
+   * is treated as 'text' by all callers.
+   */
+  kind?: 'text' | 'hire_enquiry_opener' | 'work_order_opener' | 'payment_card_v1';
+  /**
+   * Payment-card snapshot — present ONLY when `kind === 'payment_card_v1'`.
+   * Enforced at the DB layer by a CHECK constraint in 0051; callers
+   * MUST use `sendPaymentCardMessage()` to create these rows so the
+   * snapshot is produced atomically with the expiry stamp.
+   */
+  paymentCardPayload?: PaymentCardPayload | null;
+  /**
+   * Server-enforced expiry of the sensitive snapshot payload. After this
+   * instant the payload is masked by the reader (see Workstream A.5).
+   * Owner-sealed 2026-12-30 policy: 72 hours from send.
+   */
+  cardExpiresAt?: string | null;
+  /**
+   * Convenience back-pointer to the source account. `set null` on account
+   * hard-delete so chat history survives. The snapshot in
+   * `paymentCardPayload` remains the authoritative record regardless.
+   */
+  paymentAccountId?: string | null;
   /**
    * Client-minted idempotency token. When present, server-side dedup
    * returns the previously-stored message rather than creating a

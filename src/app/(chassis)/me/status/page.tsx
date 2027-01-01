@@ -28,6 +28,7 @@ export default async function StatusSettingsPage() {
     <PageShell
       title="Status settings"
       subtitle="Pause new posts. Existing unexpired statuses are hidden while off."
+      wallpaperSrc="/nex-wallpaper-phone.png?v=2"
     >
       <BackToSettings />
       <StatusSettingsClient user={me} />

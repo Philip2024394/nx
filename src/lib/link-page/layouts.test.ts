@@ -96,3 +96,26 @@ test('every catalogue entry has a label, description and valid tier', () => {
     assert.ok(validTiers.has(l.tierRequired), `${l.id} tier must be valid`);
   }
 });
+
+test('living-glass is a free-tier layout and resolves on every tier', () => {
+  // Owner directive 2026-12-30 — Living Glass is free so every account can
+  // adopt the premium visual direction.
+  const def = getLinkLayoutDefinition('living-glass');
+  assert.equal(def.id, 'living-glass');
+  assert.equal(def.tierRequired, 'free');
+  assert.ok(isLinkLayoutAllowed('living-glass', 'free'));
+  assert.ok(isLinkLayoutAllowed('living-glass', 'creator'));
+  assert.ok(isLinkLayoutAllowed('living-glass', 'business'));
+  assert.ok(isLinkLayoutAllowed('living-glass', 'pro'));
+  // resolve preserves the owner's selection across every tier.
+  assert.equal(resolveLinkLayout('living-glass', 'free'), 'living-glass');
+  assert.equal(resolveLinkLayout('living-glass', 'pro'), 'living-glass');
+});
+
+test('cardShapeClass: living-glass inherits theme radius (never forced to rounded-none)', () => {
+  // Living Glass panels own their own radius scale internally, so the
+  // helper should leave the theme radius untouched — the forced
+  // rounded-none override is exclusive to card-grid.
+  assert.equal(cardShapeClass('living-glass', 'rounded-2xl'), 'rounded-2xl');
+  assert.equal(cardShapeClass('living-glass', 'rounded-full'), 'rounded-full');
+});

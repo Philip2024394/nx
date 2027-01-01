@@ -147,6 +147,11 @@ function iconFor(id: DirectoryCategoryId): ReactNode {
       return (
         <svg {...common}><path d="M10 13a5 5 0 0 0 7.07 0l3-3a5 5 0 0 0-7.07-7.07l-1 1" /><path d="M14 11a5 5 0 0 0-7.07 0l-3 3a5 5 0 0 0 7.07 7.07l1-1" /></svg>
       );
+    case 'nex-city':
+      // Skyline glyph — a row of buildings to evoke the city.
+      return (
+        <svg {...common}><path d="M3 21h18" /><path d="M5 21V9l5-4 5 4v12" /><path d="M15 21V11l4-2v12" /><path d="M8 13h1M8 16h1M12 13h1M12 16h1M17 14h1M17 17h1" /></svg>
+      );
     case 'vault':
       return (
         <svg {...common}><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z" /><rect x="10" y="12" width="4" height="4" rx="0.5" /><path d="M12 9v3" /></svg>

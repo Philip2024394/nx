@@ -21,12 +21,41 @@
  */
 
 import type { LinkPageBackground } from './backgrounds/types.ts';
-import type { LinkPageButtonColor, LinkPageButtonEffect } from './button-palette.ts';
+import type { LinkPageButtonColor, LinkPageButtonEffect, LinkPageButtonAnimation } from './button-palette.ts';
 
 /** Re-export so existing import sites don't have to reach into backgrounds/. */
 export type { LinkPageBackground, LinkPageBackgroundKind } from './backgrounds/types.ts';
 /** Re-export so existing import sites don't have to reach into button-palette.ts. */
-export type { LinkPageButtonColor, LinkPageButtonEffect } from './button-palette.ts';
+export type { LinkPageButtonColor, LinkPageButtonEffect, LinkPageButtonAnimation } from './button-palette.ts';
+
+/**
+ * Owner-chosen media kind for the profile logo. Absent / 'image' = the
+ * existing behaviour where `avatarOverride` is treated as an image URL
+ * / data-URL. 'video' = `avatarOverride` is a small video data-URL / URL
+ * (mp4 or webm) rendered inside a muted-autoplay-loop <video> element.
+ * Owner directive 2026-12-30.
+ */
+export type LinkPageLogoKind = 'image' | 'video';
+
+/**
+ * Optional top-of-page hero (owner directive 2026-12-30). When present and
+ * `kind !== 'none'`, a full-width band renders above the identity header
+ * and link list. The owner's displayName overlays the hero when
+ * `showName` is true. Absent / kind = 'none' falls back to the existing
+ * identity-only layout.
+ *
+ * Deliberately a flat record so adding it to an existing LinkPage is a
+ * pure additive write — no schema migration.
+ */
+export interface LinkPageHero {
+  kind: 'none' | 'image' | 'video';
+  /** URL (https://…) or data-URL for the hero media. Required when kind
+   *  is 'image' or 'video'; ignored when 'none'. */
+  src: string | null;
+  /** When true the owner's displayName is overlaid on the hero so the
+   *  header strip is collapsed into the hero band. */
+  showName: boolean;
+}
 
 /** Which preset category a link belongs to — drives icon selection. */
 export type LinkCategoryId =
@@ -67,7 +96,8 @@ export type LinkLayout =
   | 'pill'
   | 'compact'
   | 'icon-grid'
-  | 'card-grid';
+  | 'card-grid'
+  | 'living-glass';
 
 export interface LinkEntry {
   /** Stable id, unique within a Link Page. */
@@ -178,6 +208,38 @@ export interface LinkPage {
    */
   buttonEffect?: LinkPageButtonEffect | null;
   /**
+   * Owner-chosen brightness adjustment applied to the link buttons as a
+   * CSS `filter: brightness()` on top of the resolved chrome. Stored as
+   * a signed integer in [-50, +50]; 0 = no change, negative = darker,
+   * positive = lighter. Absent / null = 0. Free on every tier so
+   * tweaking lightness never implies a paid upgrade. Owner directive
+   * 2026-12-30.
+   */
+  buttonColorShade?: number | null;
+  /**
+   * Owner-chosen motion treatment for the link buttons. 'none' = no
+   * animation (free default). Fancy animations ('dance', 'wiggle',
+   * 'shake') require Creator+ tier; subtle ones ('float', 'pulse',
+   * 'bounce') are free. `resolveButtonAnimation(stored, tier)` downgrades
+   * to 'none' for lapsed owners. See `src/lib/link-page/button-palette.ts`.
+   * Owner directive 2026-12-30.
+   */
+  buttonAnimation?: LinkPageButtonAnimation | null;
+  /**
+   * Logo media kind. Absent / 'image' = `avatarOverride` is treated as
+   * an image (current behaviour). 'video' = render `avatarOverride` as
+   * a muted-autoplay-loop <video>. The owner must still write a valid
+   * src into `avatarOverride`; this discriminator only tells the
+   * renderer which element to mount. Owner directive 2026-12-30.
+   */
+  logoKind?: LinkPageLogoKind | null;
+  /**
+   * Optional top-of-page hero media + display-name overlay toggle.
+   * Owner directive 2026-12-30. See `LinkPageHero` for shape. Absent =
+   * no hero (legacy behaviour).
+   */
+  hero?: LinkPageHero | null;
+  /**
    * Optional single primary business location (2026-12-26 directive).
    * When present AND `enabled === true` AND the page is published AND
    * the owner's tier is Business+, the public page shows a "Visit us"
@@ -256,6 +318,20 @@ export interface LinkPage {
    * `LINK_PAGE_ECOSYSTEM_BADGES` in `src/lib/link-page/ecosystem.ts`).
    */
   ecosystemBadges?: readonly LinkPageEcosystemBadgeId[] | null;
+  /**
+   * Product Showcase (owner directive 2026-12-30). References into the
+   * owner's existing NEX Shop — product data / price / availability
+   * always resolved live from the authoritative store, never duplicated
+   * here. Absent = no showcase.
+   */
+  productShowcase?: LinkPageProductShowcase | null;
+  /**
+   * Social Media Footer (owner directive 2026-12-30). A compact row of
+   * recognised social icons rendered below the product showcase and
+   * above the nexapp.id footer. Absent / `enabled === false` = not
+   * rendered.
+   */
+  socialFooter?: LinkPageSocialFooter | null;
   /** Publish state. */
   published: boolean;
   publishedAt: string | null;
@@ -438,6 +514,61 @@ export type LinkPageEcosystemBadgeId =
   | 'live'
   | 'hire'
   | 'creator';
+
+/* -------------------------------------------------------------------------- *
+ *  Product Showcase + Social Footer (owner directive 2026-12-30)
+ *
+ *  Additive JSON-sidecar fields on LinkPage. Both are optional — absent =
+ *  legacy behaviour. The product showcase is driven BY REFERENCE into
+ *  the owner's existing NEX Shop products (listProductsByShop) so there
+ *  is no duplicate product storage; price / availability always come from
+ *  the authoritative Shop record at render time.
+ * -------------------------------------------------------------------------- */
+
+/** Two presentation styles for the Product Showcase. */
+export type LinkPageProductShowcaseStyle = 'carousel' | 'grid';
+
+/**
+ * Owner-chosen product showcase. `productIds` is an ordered list of
+ * references into the owner's Shop. Unknown / unpublished / deleted
+ * ids are filtered out at resolve time so the public page can never
+ * display a stale price or a sold-out item masquerading as live.
+ */
+export interface LinkPageProductShowcase {
+  enabled: boolean;
+  style: LinkPageProductShowcaseStyle;
+  /** 0..24 Shop product ids, in display order. */
+  productIds: readonly string[];
+}
+
+/** Sealed set of social platform ids the Link Page knows how to icon. */
+export type LinkPageSocialPlatform =
+  | 'instagram'
+  | 'facebook'
+  | 'tiktok'
+  | 'youtube'
+  | 'linkedin'
+  | 'x'
+  | 'pinterest'
+  | 'whatsapp'
+  | 'website';
+
+export interface LinkPageSocialLink {
+  id: string;
+  platform: LinkPageSocialPlatform;
+  /** Absolute https:// URL (or wa.me / https://wa.me for whatsapp). */
+  url: string;
+  enabled: boolean;
+  /** Sort key. Smaller = earlier. */
+  order: number;
+}
+
+export interface LinkPageSocialFooter {
+  enabled: boolean;
+  /** Owner-authored heading. Falls back to 'Find me elsewhere' on render. */
+  heading?: string | null;
+  items: readonly LinkPageSocialLink[];
+}
 
 /** Analytics event — one row per pageview or click. */
 export type LinkPageEventKind = 'pageview' | 'click';

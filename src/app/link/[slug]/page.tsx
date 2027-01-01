@@ -31,6 +31,7 @@ import { DEFAULT_LINK_PAGE_THEME_ID } from '@/lib/link-page/themes';
 import { getDefaultUploadAdapter } from '@/lib/link-page/backgrounds/uploads/adapter';
 import { getDefaultUploadLedger } from '@/lib/link-page/backgrounds/uploads/ledger';
 import { resolveUploadUrl } from '@/lib/link-page/backgrounds/uploads/service';
+import { resolveProductShowcase } from '@/lib/link-page/products';
 
 export const dynamic = 'force-dynamic';
 
@@ -66,6 +67,12 @@ export default async function PublicLinkPage({ params }: { params: Params }) {
     });
   }
 
+  // Owner directive 2026-12-30 — Product Showcase snapshots. Resolver
+  // reads the owner's NEX Shop (`listProductsByShop(..., {onlyPublished})`)
+  // and filters sold-out rows, so the public page never offers a
+  // purchase that can't be fulfilled. Empty result → section hidden.
+  const productSnapshots = await resolveProductShowcase(page, { slug });
+
   return (
     <main>
       <h1 className="sr-only">{page.displayName} · NEX Link Page</h1>
@@ -77,6 +84,7 @@ export default async function PublicLinkPage({ params }: { params: Params }) {
           visibleLinks={visibleLinks}
           uploadUrl={uploadUrl}
           ownerTier={ownerTier}
+          productSnapshots={productSnapshots}
         />
       </PhoneFrame>
     </main>

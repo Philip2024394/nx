@@ -85,7 +85,14 @@ export function CreatorFooterCard({ service, expanded, onSelectOtherGig }: Props
 
   return (
     <section
-      className="overflow-hidden rounded-2xl border border-white/10 bg-black/70 text-white backdrop-blur-md"
+      // Owner directive 2027-01-01: no footer container — the video runs
+      // straight through this area. The outer tinted-black surface,
+      // white/10 border and backdrop-blur were removed so the card reads
+      // as floating content over the feed, matching the live-feed rail.
+      // `overflow-hidden rounded-2xl` is preserved so the expanded
+      // "More from this creator" panel (which has its own bg-black/60
+      // background) still reads as a unified rounded tile when it opens.
+      className="overflow-hidden rounded-2xl text-white"
       aria-label={`${creator.displayName} — hire footer`}
       data-demo="creator-footer-card"
     >

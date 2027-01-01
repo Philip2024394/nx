@@ -566,7 +566,7 @@ const SERVICE_SARAH = buildService({
   serviceTitle: 'On-location destination shoot',
   serviceDescription:
     "A full location shoot for your property, brand or trip. I bring my own gear, direct the pace, and deliver a usable set of images. Video add-on available on the longer packages.",
-  serviceImage: '/nex-wallpaper.webp',
+  serviceImage: '/nex-wallpaper.png',
   packages: [
     {
       id: 'demo_pkg_sarah_1',
@@ -623,7 +623,7 @@ const SERVICE_SARAH = buildService({
   feedPost: {
     id: 'demo_feedpost_sarah_morning',
     videoSrc: VIDEO_BBB,
-    posterSrc: '/nex-wallpaper-phone.webp',
+    posterSrc: '/nex-wallpaper-phone.png',
     caption:
       'Morning in the mountains. Unhurried, warm light, no rush. This is the pace I shoot at when I get to go on-location.',
     backgroundColor: '#0f2a2e',

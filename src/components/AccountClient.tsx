@@ -40,10 +40,8 @@
 import Link from 'next/link';
 import { useState } from 'react';
 import type { NexUser } from '@/lib/types';
-import { UserAvatar } from '@/lib/avatars';
 import { CTAPillLink, ShieldCheckGlyph } from './ui/CTAPill';
 import { SectionCard } from './ui/SectionCard';
-import { RowIconBadge } from './ui/RowIconBadge';
 
 interface Props {
   user: NexUser;
@@ -247,16 +245,57 @@ export default function AccountClient({ user, publicOrigin }: Props) {
           {helpSection}
 
           <SectionCard title="Account actions" icon={<SectionActionsGlyph />}>
+            {/*
+              Destructive sibling of HubLink — same tile family (dark
+              gradient fill, bright rim, min height, active-press) so it
+              sits comfortably next to the orange-rimmed nav rows, but
+              the rim/icon/label switch to red so the destructive intent
+              stays unmistakable. No icon tile is used because this is
+              an action, not a destination.
+            */}
             <button
               type="button"
               onClick={() => setDeleteOpen(true)}
               data-testid="hub-delete-account"
-              className="w-full text-left rounded-xl border border-ink-200 bg-white px-3 py-3 hover:bg-ink-50"
+              className={
+                'group w-full flex items-center gap-3 rounded-2xl border-2 border-red-500/80 ' +
+                'bg-gradient-to-b from-ink-700 via-ink-800 to-black text-white ' +
+                'px-3.5 py-3 text-left transition active:translate-y-px min-h-[56px] ' +
+                'shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_3px_10px_rgba(239,68,68,0.2)] ' +
+                'hover:border-red-500 hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_5px_14px_rgba(239,68,68,0.35)] ' +
+                'focus:outline-none focus-visible:ring-2 focus-visible:ring-red-500/40'
+              }
             >
-              <div className="text-sm font-semibold text-off">Delete account</div>
-              <div className="text-[11px] text-ink-500 mt-0.5">
-                Permanently delete your NEX account. Cannot be undone.
-              </div>
+              <span
+                aria-hidden
+                className="w-10 h-10 shrink-0 grid place-items-center rounded-xl bg-black/50 ring-1 ring-red-500/40 text-red-400 drop-shadow-[0_1px_2px_rgba(239,68,68,0.4)]"
+              >
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M3 6h18" />
+                  <path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+                  <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
+                </svg>
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-sm font-semibold text-red-300 leading-tight truncate">Delete account</span>
+                <span className="mt-0.5 block text-[11px] text-ink-300 leading-snug truncate">
+                  Permanently delete your NEX account. Cannot be undone.
+                </span>
+              </span>
+              <svg
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+                className="shrink-0 text-red-500 drop-shadow-[0_1px_2px_rgba(239,68,68,0.4)]"
+              >
+                <path d="M9 18l6-6-6-6" />
+              </svg>
             </button>
           </SectionCard>
         </>
@@ -278,6 +317,12 @@ export default function AccountClient({ user, publicOrigin }: Props) {
 // HubLink — full-row clickable navigation link with icon, label,
 // optional description, and a trailing chevron. Entire row is the hit
 // target (44px minimum) to meet the mobile-first directive.
+//
+// Owner directive 2026-12-29 (flow pass): Settings rows now wear the
+// NEX Directory tile language — black gradient fill, orange brand-500
+// rim, orange glow shadow, black icon tile with orange ring + orange
+// glyph, orange chevron. Same primitive as NexWelcome / NexDirectory so
+// the hub reads as part of the same visual system.
 // ---------------------------------------------------------------------------
 function HubLink({
   href,
@@ -298,19 +343,46 @@ function HubLink({
     <Link
       href={href}
       data-testid={testid}
-      className="group flex items-center gap-3 rounded-xl border border-ink-100 bg-white px-3 py-3 hover:bg-ink-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40 min-h-[56px] shadow-[0_1px_2px_rgba(0,0,0,0.04)]"
+      className={
+        'group w-full flex items-center gap-3 rounded-2xl border-2 border-brand-500/80 ' +
+        'bg-gradient-to-b from-ink-700 via-ink-800 to-black text-white ' +
+        'px-3.5 py-3 text-left transition active:translate-y-px min-h-[56px] ' +
+        'shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_3px_10px_rgba(255,114,0,0.2)] ' +
+        'hover:border-brand-500 hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_5px_14px_rgba(255,114,0,0.35)] ' +
+        'focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40'
+      }
     >
-      {icon && <RowIconBadge>{icon}</RowIconBadge>}
+      {icon && (
+        <span
+          aria-hidden
+          className="w-10 h-10 shrink-0 grid place-items-center rounded-xl bg-black/50 ring-1 ring-brand-500/40 text-brand-500 drop-shadow-[0_1px_2px_rgba(255,114,0,0.4)]"
+        >
+          {icon}
+        </span>
+      )}
       <span className="min-w-0 flex-1">
-        <span className="block text-sm font-semibold text-ink-900 truncate">{label}</span>
+        <span className="block text-sm font-semibold text-white leading-tight truncate">{label}</span>
         {description && (
-          <span className="block text-[11px] text-ink-500 truncate">{description}</span>
+          <span className="mt-0.5 block text-[11px] text-ink-300 leading-snug truncate">{description}</span>
         )}
         {hint && (
-          <span className="block text-[11px] font-medium text-brand-600 truncate">{hint}</span>
+          <span className="mt-0.5 block text-[11px] font-medium text-brand-400 truncate">{hint}</span>
         )}
       </span>
-      <span aria-hidden className="shrink-0 text-ink-300 group-hover:text-ink-500">→</span>
+      <svg
+        width="16"
+        height="16"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2.2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+        className="shrink-0 text-brand-500 drop-shadow-[0_1px_2px_rgba(255,114,0,0.4)]"
+      >
+        <path d="M9 18l6-6-6-6" />
+      </svg>
     </Link>
   );
 }
@@ -320,20 +392,27 @@ function HubLink({
 // Read-only in the hub; editing lives on /me/account.
 // ---------------------------------------------------------------------------
 function IdentityHero({ user }: { user: NexUser }) {
-  const statePill = user.state === 'claimed' ? 'Claimed' : user.state === 'guest' ? 'NEX Guest' : 'Deleted';
-  // Pill tones re-tuned for the dark banner surface (owner directive
-  // 2026-12-29: identity container restyled to the orange-trimmed
-  // glossy black banner reference).
-  const pillTone = user.state === 'claimed'
-    ? 'bg-brand-500/25 text-amber-200 border-brand-400/60'
-    : 'bg-gradient-to-b from-slate-100 via-slate-300 to-slate-500 text-slate-900 border-slate-400 shadow-[inset_0_1px_0_rgba(255,255,255,0.6)]';
+  // Owner directive 2026-12-30 — the Settings hero no longer renders
+  // an avatar OR a state pill. The chassis-level PageShell already
+  // shows the avatar in the sticky header; the silver "NEX Guest"
+  // pill duplicated information that is already carried by the
+  // caption underneath the ID, so it was removed. The banner now
+  // mirrors the /claim page's "You are currently / NX-ID /
+  // <caption>" block exactly.
+  const caption = user.state === 'guest'
+    ? 'NEX Guest — automatic, no registration'
+    : user.state === 'claimed'
+      ? user.slug
+        ? `Claimed — nexapp.id/${user.slug}`
+        : 'Claimed — your NEX identity is yours.'
+      : 'This identity has been deleted.';
 
   return (
     <section
-      className="relative overflow-hidden rounded-2xl border-2 border-brand-500 p-4 flex items-center gap-4 bg-gradient-to-br from-black via-ink-900 to-black shadow-[inset_0_1px_0_0_rgba(255,255,255,0.08),0_6px_18px_rgba(0,0,0,0.25)]"
+      className="relative overflow-hidden rounded-2xl border-2 border-brand-500 p-4 bg-gradient-to-br from-black via-ink-900 to-black shadow-[inset_0_1px_0_0_rgba(255,255,255,0.08),0_6px_18px_rgba(0,0,0,0.25)]"
       data-testid="section-identity"
     >
-      {/* Decorative gloss + wave — matches the orange-trimmed banner reference. */}
+      {/* Decorative gloss — matches the /claim banner reference. */}
       <span
         aria-hidden
         className="pointer-events-none absolute inset-0"
@@ -343,53 +422,21 @@ function IdentityHero({ user }: { user: NexUser }) {
             'radial-gradient(90% 60% at 95% 110%, rgba(255,255,255,0.06), transparent 60%)',
         }}
       />
-      <svg
-        aria-hidden
-        viewBox="0 0 400 80"
-        preserveAspectRatio="none"
-        className="pointer-events-none absolute inset-0 w-full h-full opacity-40 mix-blend-screen"
-      >
-        <path
-          d="M0,55 C90,30 170,70 260,45 C330,25 370,55 400,45 L400,80 L0,80 Z"
-          fill="rgba(255,255,255,0.04)"
-        />
-        <path
-          d="M0,65 C100,45 180,80 280,55 C340,40 380,65 400,60 L400,80 L0,80 Z"
-          fill="rgba(255,255,255,0.035)"
-        />
-      </svg>
-      <div className="relative shrink-0">
-        <UserAvatar
-          profileImage={user.profileImage}
-          displayName={user.displayName}
-          size={64}
-        />
-      </div>
-      <div className="relative min-w-0 flex-1">
-        <span className="block font-semibold text-white truncate">{user.displayName || 'NEX Guest'}</span>
+      <div className="relative">
+        <div className="text-[11px] font-semibold uppercase tracking-wide text-brand-400">You are currently</div>
         {/*
           Visible NEX ID — always rendered with the NX- prefix (owner
           directive 2026-12-29). Storage still uses NG- for unclaimed
           guests (see src/lib/ids.ts + types.ts); this is a display-only
-          transform. The claimed/guest distinction is carried by the
-          state pill on the right, not by the ID prefix.
+          transform. Claimed vs guest is carried by the caption line
+          below (and by the sticky header's hamburger destination), not
+          by a duplicated pill.
         */}
-        <div className="font-mono text-base sm:text-lg font-semibold text-white mt-1 truncate tracking-wide">
+        <div className="mt-1 font-mono text-xl font-bold tracking-wide text-white">
           {user.nexId ? user.nexId.replace(/^NG-/, 'NX-') : ''}
         </div>
-        {user.slug && (
-          <div className="text-xs text-white/60 mt-0.5 truncate">{user.slug}</div>
-        )}
+        <div className="mt-1 text-xs text-ink-300">{caption}</div>
       </div>
-      {/*
-        State pill (owner directive 2026-12-29: move to the right side,
-        vertically centred). Lives outside the text column so it sits on
-        its own axis against the right edge of the banner; the parent
-        `items-center` on <section> handles vertical centering.
-      */}
-      <span className={`relative shrink-0 self-center text-[10px] font-semibold uppercase tracking-wide border rounded-full px-2 py-0.5 ${pillTone}`}>
-        {statePill}
-      </span>
     </section>
   );
 }

@@ -69,7 +69,13 @@ const Body = z.object({
     .string()
     .regex(/^[a-z0-9][a-z0-9-]{1,30}$/, 'slug_invalid')
     .refine((s) => !isReservedSlug(s), { message: 'slug_reserved' }),
-  country: z.string().length(2).optional(),
+  // Owner directive 2026-12-30 — country is now REQUIRED. The shop
+  // surface derives its display currency from this field, and the
+  // identity header renders the home-country line under the display
+  // name. A missing country at claim time would leave both surfaces
+  // in an undefined state; rejecting here forces the UI to collect it
+  // up front.
+  country: z.string().length(2),
   about: z.string().max(500).optional(),
   acceptedTerms: z.literal(true, {
     errorMap: () => ({ message: 'terms_not_accepted' }),
@@ -195,7 +201,7 @@ export async function POST(req: Request) {
     const claimed = await claimGuest(visitor.id, {
       displayName: parsed.data.displayName,
       slug: parsed.data.slug,
-      country: parsed.data.country ?? null,
+      country: parsed.data.country,
       about: parsed.data.about ?? null,
       // Server-controlled values: constants, server clock, trusted session.
       // The parsed body's version strings were only used to GATE submission

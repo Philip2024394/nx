@@ -26,6 +26,7 @@ import ReactionRow from './ReactionRow';
 import ReplyPreview from './ReplyPreview';
 import MessageActions from './MessageActions';
 import ProductCardMessage, { PRODUCT_CARD_PREFIX } from './ProductCardMessage';
+import FindItOfferCardMessage, { FIND_IT_OFFER_PREFIX } from './FindItOfferCardMessage';
 
 export interface ChatBubbleParticipant {
   id: string;
@@ -44,6 +45,7 @@ export default function ChatBubble({
   onDeleteForEveryone,
   onDeleteForMe,
   onOpenProduct,
+  onOpenFindItRequest,
   resolveAuthorName,
 }: {
   message: Message;
@@ -56,6 +58,12 @@ export default function ChatBubble({
   onDeleteForEveryone?: () => void | Promise<void>;
   onDeleteForMe?: () => void;
   onOpenProduct?: (productId: string) => void;
+  /**
+   * Host-controlled navigation for [FIND_IT_OFFER] chat cards. The card
+   * is deep-link only — Accept/Decline always happen inside the Find It
+   * detail page so the find-it store stays the single authority.
+   */
+  onOpenFindItRequest?: (requestId: string) => void;
   /** Map a userId → display name for the reply preview strip. */
   resolveAuthorName?: (userId: string) => string;
 }) {
@@ -119,7 +127,7 @@ export default function ChatBubble({
     >
       <div className="shrink-0 w-9">
         {isFirstOfGroup && (
-          <Avatar name={sender.displayName} src={sender.profileImage ?? undefined} size={36} rounded="lg" />
+          <Avatar name={sender.displayName} src={sender.profileImage ?? undefined} size={36} />
         )}
       </div>
       <div className="min-w-0 flex-1 flex flex-col relative">
@@ -150,6 +158,8 @@ export default function ChatBubble({
               <span className="italic text-ink-500">Message deleted</span>
             ) : message.body.startsWith(PRODUCT_CARD_PREFIX) ? (
               <ProductCardMessage body={message.body} onOpenProduct={onOpenProduct} />
+            ) : message.body.startsWith(FIND_IT_OFFER_PREFIX) ? (
+              <FindItOfferCardMessage body={message.body} onOpenRequest={onOpenFindItRequest} />
             ) : (
               <span className="whitespace-pre-wrap break-words">{message.body}</span>
             )}

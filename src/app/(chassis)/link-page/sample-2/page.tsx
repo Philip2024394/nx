@@ -13,7 +13,6 @@ import Link from 'next/link';
 import { Sample2BackgroundLayer } from '@/lib/sample-2/BackgroundLayer';
 import { Sample2Icon, type Sample2IconKey } from '@/lib/sample-2/Icons';
 import { Sample2PublicHeader } from '@/lib/sample-2/PublicHeader';
-import { Sample2AirlinerFlyby } from '@/lib/sample-2/AirlinerFlyby';
 import { Sample2ProductsCarousel } from '@/lib/sample-2/ProductsCarousel';
 import { Sample2InstallButton } from '@/lib/sample-2/InstallButton';
 
@@ -39,7 +38,7 @@ const QUICK_ACTIONS: ReadonlyArray<{
 export default function LinkPageSample2Page() {
   return (
     <Sample2BackgroundLayer>
-      <div className="relative mx-auto flex max-w-sm flex-col gap-5 px-5 pb-10 pt-14">
+      <div className="relative mx-auto flex max-w-sm flex-col gap-5 px-5 pb-16 pt-14">
         {/* ─── Install-to-home-screen button ──────────────────────────
             `desktop-brand` placement portals the button to the document
             body and fixes it above the "X - RATED BOSS" brand signature
@@ -57,7 +56,6 @@ export default function LinkPageSample2Page() {
 
         {/* ─── Hero ────────────────────────────────────────────────── */}
         <section className="relative mt-2">
-          <Sample2AirlinerFlyby />
           <h2 className="relative font-serif text-[46px] font-bold italic leading-[0.95] text-white drop-shadow-[0_2px_10px_rgba(0,0,0,0.6)]">
             Scaffolders
           </h2>
@@ -122,7 +120,7 @@ export default function LinkPageSample2Page() {
           <Link
             href="/link-page/sample-2/products"
             prefetch={false}
-            className="inline-flex items-center gap-1 text-[12px] font-semibold text-orange-300 hover:text-orange-200"
+            className="inline-flex items-center gap-1 text-[12px] font-semibold text-white hover:text-white/80"
           >
             View All
             <span className="h-3 w-3"><Sample2Icon k="arrowRight" /></span>
@@ -132,28 +130,28 @@ export default function LinkPageSample2Page() {
         {/* ─── Product carousel (2-up, auto-advance, arrows pause) ─── */}
         <Sample2ProductsCarousel />
 
-        {/* ─── Community CTA ──────────────────────────────────────── */}
+        {/* ─── Social CTA ─────────────────────────────────────────── */}
         <div className="flex items-center gap-3 rounded-2xl bg-black/55 p-3 ring-1 ring-inset ring-orange-400/40 shadow-[0_8px_30px_rgba(255,120,30,0.18)]">
           <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-orange-500/15 text-orange-300 ring-1 ring-inset ring-orange-400/50">
             <span className="h-5 w-5"><Sample2Icon k="crown" /></span>
           </span>
           <div className="min-w-0 flex-1">
             <div className="truncate text-[13px] font-semibold text-white">
-              Join the Nex Community
+              Come Join Us On Our Socials
             </div>
             <div className="truncate text-[11px] text-white/70">
               Be part of something bigger.
             </div>
           </div>
           <Link
-            href="/link-page/sample-2/chat"
+            href="/link-page/sample-2/social"
             prefetch={false}
             className="inline-flex shrink-0 items-center gap-1 rounded-full px-3.5 py-2 text-[11px] font-semibold text-white ring-1 ring-inset ring-orange-300/40 shadow-[0_6px_18px_rgba(255,120,30,0.4)]"
             style={{
               backgroundImage: 'linear-gradient(90deg, #ff8a2a 0%, #ff5a00 100%)',
             }}
           >
-            Join Now
+            Social
             <span className="h-3 w-3"><Sample2Icon k="arrowRight" /></span>
           </Link>
         </div>

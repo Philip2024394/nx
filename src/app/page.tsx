@@ -4,8 +4,11 @@ import { getOrCreateVisitor } from '@/lib/session/session';
 import { CTAPillLink, ShieldCheckGlyph } from '@/components/ui/CTAPill';
 import { getSignedInSession } from '@/lib/session/signed-in';
 import { getUserBySlug, listProductsByShop } from '@/lib/data/store';
+import { listHqManagedUsers } from '@/lib/hq/accounts/store';
+import type { AddToCallContact } from '@/components/call-centre/AddToCallModal';
 import LandingNav from '@/components/landing/LandingNav';
 import MobileSplash from '@/components/landing/MobileSplash';
+import PhoneFrame from '@/components/PhoneFrame';
 import PhoneMock from '@/components/landing/PhoneMock';
 import type { ScriptedMessage } from '@/lib/preview-mode';
 import type { ContactRow } from '@/components/ContactsDrawer';
@@ -81,6 +84,19 @@ export default async function Home() {
   // shows the guest's own entitlement/market snapshot.
   const packagesSnapshot = await loadMenuPackages();
   const inboxSnapshot = await loadMenuInbox();
+
+  // HQ-managed operational accounts — used as the Call Centre dev contact
+  // pool so the Add-to-call modal has real seeded names to pick from.
+  // Honest scope: these are NOT the visitor's own contacts (no visitor
+  // address-book is wired yet); they're the HQ-seeded directory accounts
+  // that already power the rest of the dev build.
+  const hqAccounts = await listHqManagedUsers();
+  const callCentreContacts: AddToCallContact[] = hqAccounts.map((u) => ({
+    id: u.id,
+    displayName: u.displayName,
+    nexHandle: u.slug ?? u.nexId ?? null,
+    imageUrl: u.profileImage ?? null,
+  }));
 
   // Load Alex — the seed personal destination — with the SAME queries
   // the live `/[slug]` route uses. The landing's `<PhoneMock>` renders
@@ -290,28 +306,56 @@ export default async function Home() {
   return (
     <>
       {/*
-        MOBILE — single splash entry (owner directive 2026-12-19).
+        NEX HOME — single canonical entry (owner directive 2026-12-31,
+        supersedes the 2026-12-19 mobile-only clause).
 
-        Visible only on <sm viewports. Replaces the mobile normal entry
-        journey: one welcome page with Sign In / Claim your NEX ID /
-        Continue as Guest. The signed-in auto-redirect fires before
-        this renders (see top of this function), so this is reached
-        only by unsigned visitors.
+        The new NEX Chat home now ships to EVERY viewport. On narrow
+        screens it fills the device edge-to-edge; on tablet/desktop
+        (sm+) the home is wrapped in a real iPhone bezel just like the
+        internal (chassis) screens, so navigating from `/` into any
+        signed-in surface no longer "jumps to another desktop screen".
+        The outer <main> stays transparent and body-level — the
+        globals.css cinematic skyline + drifting cloud layers paint
+        through to fill the gutters around the phone.
+
+        `lockDesktopAspect` + `desktopWidthClass="sm:w-[420px]"` pin
+        the bezel to a static 9:19.5 panel (~420×910 px); the inner
+        scroll wrapper lets MobileSplash's chat list scroll inside the
+        panel without resizing the bezel. `transparentInner` drops the
+        default white frosted wash so the splash wallpaper shows
+        through. `hideLeftButtons` hides the sign-out / help chrome
+        on the public home — those are internal-only.
+
+        The signed-in auto-redirect fires before this renders (see top
+        of this function), so this is reached only by unsigned
+        visitors.
       */}
-      <div className="sm:hidden">
-        <MobileSplash />
-      </div>
+      <main className="relative min-h-screen sm:flex sm:min-h-screen sm:items-center sm:justify-center">
+        <div className="relative w-full sm:w-auto sm:-my-10 sm:scale-[0.88] sm:origin-center">
+          <PhoneFrame
+            transparentInner
+            hideLeftButtons
+            lockDesktopAspect
+            desktopWidthClass="sm:w-[420px]"
+          >
+            <div className="relative flex w-full flex-col sm:absolute sm:inset-0 sm:overflow-y-auto">
+              <MobileSplash
+                callContacts={callCentreContacts}
+                visitorName={visitor.displayName ?? 'You'}
+                visitorImage={visitor.profileImage ?? null}
+              />
+            </div>
+          </PhoneFrame>
+        </div>
+      </main>
 
       {/*
-        DESKTOP — existing public multi-page website (owner directive
-        2026-12-19 clarification: "Desktop must remain exactly as it
-        is now").
-
-        Hidden on <sm so mobile users see only the splash above. Every
-        existing landing section, navigation, image and layout is
-        preserved verbatim below this wrapper.
+        LEGACY DESKTOP MARKETING — fully hidden (owner directive
+        2026-12-31). The previous multi-page landing is preserved
+        in-source as an archival reference; `hidden` means it never
+        renders. Nothing below this point ships to users.
       */}
-      <div className="hidden sm:block">
+      <div className="hidden">
       <LandingNav />
 
       <main className="relative">

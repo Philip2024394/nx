@@ -283,17 +283,17 @@ function VaultHeader({ entitlement }: { entitlement: VaultEntitlementView | null
     if (!entitlement) return null;
     if (entitlement.tier === 'free') return null;
     if (entitlement.state === 'active') {
-      return <span className="text-[10px] font-semibold uppercase tracking-wide text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-full px-2 py-0.5">Business · Active</span>;
+      return <span className="text-[10px] font-semibold uppercase tracking-wide text-emerald-200 bg-emerald-500/15 ring-1 ring-inset ring-emerald-400/30 rounded-full px-2 py-0.5">Business · Active</span>;
     }
     if (entitlement.state === 'grace') {
       const until = entitlement.graceUntil ? new Date(entitlement.graceUntil).toLocaleDateString() : '';
-      return <span className="text-[10px] font-semibold uppercase tracking-wide text-amber-700 bg-amber-50 border border-amber-200 rounded-full px-2 py-0.5">Grace until {until}</span>;
+      return <span className="text-[10px] font-semibold uppercase tracking-wide text-amber-200 bg-amber-500/15 ring-1 ring-inset ring-amber-400/30 rounded-full px-2 py-0.5">Grace until {until}</span>;
     }
-    return <span className="text-[10px] font-semibold uppercase tracking-wide text-rose-700 bg-rose-50 border border-rose-200 rounded-full px-2 py-0.5">Locked — reactivate to restore</span>;
+    return <span className="text-[10px] font-semibold uppercase tracking-wide text-rose-200 bg-rose-500/15 ring-1 ring-inset ring-rose-400/30 rounded-full px-2 py-0.5">Locked — reactivate to restore</span>;
   })();
   if (!badge) return null;
   return (
-    <div className="flex items-center justify-end px-4 py-2 border-b border-ink-200/60 bg-white/60">
+    <div className="flex items-center justify-end px-4 py-2 border-b border-brand-500/20 bg-black/40 backdrop-blur-sm">
       {badge}
     </div>
   );
@@ -324,7 +324,7 @@ function VaultBackendBanner({
     <div
       role="status"
       aria-live="polite"
-      className="flex items-center gap-2 px-4 py-2 border-b border-amber-200 bg-amber-50 text-amber-900"
+      className="flex items-center gap-2 px-4 py-2 border-b border-amber-400/30 bg-amber-500/15 text-amber-100 backdrop-blur-sm"
     >
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
         <path d="M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z" />
@@ -333,14 +333,14 @@ function VaultBackendBanner({
       </svg>
       <div className="text-xs flex-1 min-w-0">
         <div className="font-semibold">{friendly}</div>
-        <div className="text-[11px] text-amber-800/80">
+        <div className="text-[11px] text-amber-200/80">
           You can see the Vault, but saves and unlocks will fail until the connection returns.
         </div>
       </div>
       <button
         type="button"
         onClick={onRetry}
-        className="text-[11px] font-semibold rounded-md bg-amber-900 text-white px-2 py-1 hover:bg-amber-800"
+        className="text-[11px] font-semibold rounded-md bg-amber-500/80 text-ink-900 px-2 py-1 hover:bg-amber-400 ring-1 ring-amber-300/40"
       >
         Retry
       </button>
@@ -348,7 +348,7 @@ function VaultBackendBanner({
         type="button"
         onClick={onDismiss}
         aria-label="Dismiss"
-        className="text-amber-900/70 hover:text-amber-900 text-sm leading-none px-1"
+        className="text-amber-100/70 hover:text-amber-100 text-sm leading-none px-1"
       >
         ✕
       </button>
@@ -423,10 +423,10 @@ function VaultPinSetup({ onDone }: { onDone: (recoveryCode: string) => void }) {
       <div className="min-h-full flex flex-col items-center justify-center px-6 py-8 gap-5 text-center">
         <VaultBigIcon />
         <div>
-          <h2 className="text-lg font-semibold text-ink-900">
+          <h2 className="text-lg font-semibold text-white">
             {step === 'enter' ? 'Set a 4-digit PIN' : 'Confirm your PIN'}
           </h2>
-          <p className="text-sm text-ink-700 mt-2 max-w-[18rem] mx-auto">
+          <p className="text-sm text-white/80 mt-2 max-w-[18rem] mx-auto">
             {step === 'enter'
               ? 'Your Vault is private. The PIN unlocks it on this device and any device you sign into.'
               : 'Enter the same 4 digits again to confirm.'}
@@ -439,8 +439,8 @@ function VaultPinSetup({ onDone }: { onDone: (recoveryCode: string) => void }) {
           disabled={busy}
           autoFocus
         />
-        {err && <div className="text-sm text-rose-700">{err}</div>}
-        {busy && <div className="text-xs text-ink-500">Creating your vault…</div>}
+        {err && <div className="text-sm text-rose-300">{err}</div>}
+        {busy && <div className="text-xs text-white/55">Creating your vault…</div>}
       </div>
     </div>
   );
@@ -516,55 +516,55 @@ function VaultPinUnlock({
           <>
             <VaultBigIcon />
             <div>
-              <h2 className="text-lg font-semibold text-ink-900">Enter your {PIN_LENGTH}-digit PIN</h2>
-              <p className="text-sm text-ink-700 mt-2 max-w-[18rem] mx-auto">Vault stays unlocked for 5 minutes of activity.</p>
+              <h2 className="text-lg font-semibold text-white">Enter your {PIN_LENGTH}-digit PIN</h2>
+              <p className="text-sm text-white/80 mt-2 max-w-[18rem] mx-auto">Vault stays unlocked for 5 minutes of activity.</p>
             </div>
             <PinBoxes value={pin} onChange={setPin} disabled={busy} autoFocus />
-            {err && <div className="text-sm text-rose-700">{err}</div>}
-            {busy && <div className="text-xs text-ink-500">Checking…</div>}
+            {err && <div className="text-sm text-rose-300">{err}</div>}
+            {busy && <div className="text-xs text-white/55">Checking…</div>}
             <button
               type="button"
               onClick={() => setRecoveryMode(true)}
-              className="text-xs text-ink-700 underline underline-offset-4"
+              className="text-xs text-white/80 underline underline-offset-4"
             >Forgot PIN? Use recovery code</button>
           </>
         ) : (
           <>
             <VaultBigIcon />
             <div>
-              <h2 className="text-lg font-semibold text-ink-900">Recover with code</h2>
-              <p className="text-sm text-ink-700 mt-2 max-w-[18rem] mx-auto">
+              <h2 className="text-lg font-semibold text-white">Recover with code</h2>
+              <p className="text-sm text-white/80 mt-2 max-w-[18rem] mx-auto">
                 Enter your 12-character recovery code. We&apos;ll set a new PIN
                 and burn the old code; you&apos;ll get a fresh one.
               </p>
             </div>
             <label className="w-full max-w-[16rem] flex flex-col gap-1 text-sm text-left">
-              <span className="text-ink-700">Recovery code</span>
+              <span className="text-white/80">Recovery code</span>
               <input
                 value={recoveryCode}
                 onChange={(e) => setRecoveryCode(e.target.value.toUpperCase())}
                 placeholder="XXXX-XXXX-XXXX"
-                className="rounded-md border border-ink-200 px-3 py-2 text-ink-900 bg-white"
+                className="rounded-md border border-brand-500/30 bg-black/55 px-3 py-2 text-white placeholder:text-white/40 focus:outline-none focus:ring-2 focus:ring-brand-500/60"
                 autoCapitalize="characters"
                 autoCorrect="off"
                 spellCheck={false}
               />
             </label>
             <div className="flex flex-col items-center gap-1">
-              <span className="text-xs text-ink-700">New PIN</span>
+              <span className="text-xs text-white/80">New PIN</span>
               <PinBoxes value={newPin} onChange={setNewPin} disabled={busy} />
             </div>
-            {err && <div className="text-sm text-rose-700">{err}</div>}
+            {err && <div className="text-sm text-rose-300">{err}</div>}
             <button
               type="button"
               disabled={busy}
               onClick={doRecover}
-              className="w-full max-w-[16rem] rounded-md bg-ink-900 text-white px-3 py-2.5 text-sm font-semibold disabled:opacity-50"
+              className="w-full max-w-[16rem] rounded-md bg-brand-500 text-white ring-1 ring-brand-400/40 shadow-[0_2px_8px_rgba(255,114,0,0.35)] hover:bg-brand-600 px-3 py-2.5 text-sm font-semibold disabled:opacity-50 disabled:shadow-none"
             >{busy ? 'Resetting…' : 'Reset PIN'}</button>
             <button
               type="button"
               onClick={() => { setRecoveryMode(false); setErr(null); }}
-              className="text-xs text-ink-700 underline underline-offset-4"
+              className="text-xs text-white/80 underline underline-offset-4"
             >Back to PIN entry</button>
           </>
         )}
@@ -624,20 +624,20 @@ function VaultCooldown({
   return (
     <div className="px-5 py-10 flex flex-col items-center gap-3 text-center">
       <div className="text-5xl">⏳</div>
-      <h2 className="text-base font-semibold text-ink-900">Too many attempts</h2>
+      <h2 className="text-base font-semibold text-white">Too many attempts</h2>
       {isLongLockout ? (
         <>
-          <p className="text-sm text-ink-700 max-w-[20rem]">
+          <p className="text-sm text-white/80 max-w-[20rem]">
             Please wait 24 hours to try again.
           </p>
-          <p className="text-xs text-ink-600">Time remaining: {longCountdown}</p>
+          <p className="text-xs text-white/60">Time remaining: {longCountdown}</p>
         </>
       ) : (
-        <p className="text-sm text-ink-700">
+        <p className="text-sm text-white/80">
           Try again in {shortCountdown}. ({attempts} failed attempts)
         </p>
       )}
-      <p className="text-xs text-ink-600">Your files are safe. Nothing has been deleted.</p>
+      <p className="text-xs text-white/60">Your files are safe. Nothing has been deleted.</p>
     </div>
   );
 }
@@ -656,26 +656,26 @@ function VaultGrid({
   const [viewing, setViewing] = useState<VaultItem | null>(null);
   return (
     <div className="flex-1 min-h-0 flex flex-col">
-      <div className="flex items-center justify-between px-4 py-2 text-xs text-ink-700">
+      <div className="flex items-center justify-between px-4 py-2 text-xs text-white/80">
         <div>{items.length} saved item{items.length === 1 ? '' : 's'}</div>
         <button type="button" onClick={onLock} className="underline underline-offset-4">Lock</button>
       </div>
       {entitlement?.state === 'grace' && (
-        <div className="mx-3 mb-2 rounded-md border border-amber-200 bg-amber-50 text-amber-800 text-xs px-3 py-2">
+        <div className="mx-3 mb-2 rounded-md ring-1 ring-inset ring-amber-400/30 bg-amber-500/15 text-amber-100 text-xs px-3 py-2">
           Your Business subscription has ended. You can still view and
           download files until {entitlement.graceUntil ? new Date(entitlement.graceUntil).toLocaleDateString() : 'the grace period ends'}.
           New uploads are paused until you reactivate.
         </div>
       )}
       {entitlement?.state === 'locked' && (
-        <div className="mx-3 mb-2 rounded-md border border-rose-200 bg-rose-50 text-rose-800 text-xs px-3 py-2">
+        <div className="mx-3 mb-2 rounded-md ring-1 ring-inset ring-rose-400/30 bg-rose-500/15 text-rose-100 text-xs px-3 py-2">
           Vault access is locked. Your files are retained — reactivating
           Business restores access to everything.
         </div>
       )}
       <div className="flex-1 min-h-0 overflow-y-auto px-3 pb-6">
         {items.length === 0 ? (
-          <div className="py-10 text-center text-sm text-ink-700">
+          <div className="py-10 text-center text-sm text-white/80">
             Hold a photo in chat for 3 seconds to save it here.
           </div>
         ) : (
@@ -685,7 +685,7 @@ function VaultGrid({
                 key={it.id}
                 type="button"
                 onClick={() => setViewing(it)}
-                className="aspect-square relative rounded-md overflow-hidden bg-ink-100 focus:outline-none focus:ring-2 focus:ring-brand-500"
+                className="aspect-square relative rounded-md overflow-hidden bg-black/40 ring-1 ring-inset ring-white/10 focus:outline-none focus:ring-2 focus:ring-brand-500"
               >
                 {it.kind === 'photo' ? (
                   // eslint-disable-next-line @next/next/no-img-element
@@ -746,11 +746,11 @@ function VaultItemView({
       </div>
       {confirmDelete && (
         <div className="absolute inset-0 bg-black/70 grid place-items-center z-30">
-          <div className="bg-white rounded-xl p-4 max-w-sm w-11/12 flex flex-col gap-3">
-            <div className="text-sm font-semibold text-ink-900">Delete this item?</div>
-            <p className="text-sm text-ink-700">This cannot be undone.</p>
+          <div className="bg-ink-900/90 ring-1 ring-inset ring-brand-500/30 backdrop-blur rounded-xl p-4 max-w-sm w-11/12 flex flex-col gap-3">
+            <div className="text-sm font-semibold text-white">Delete this item?</div>
+            <p className="text-sm text-white/80">This cannot be undone.</p>
             <div className="flex justify-end gap-2">
-              <button onClick={() => setConfirmDelete(false)} className="text-sm px-3 py-2 rounded-md text-ink-700">Cancel</button>
+              <button onClick={() => setConfirmDelete(false)} className="text-sm px-3 py-2 rounded-md text-white/80 hover:text-white">Cancel</button>
               <button disabled={busy} onClick={doDelete} className="text-sm px-3 py-2 rounded-md bg-rose-600 text-white disabled:opacity-50">
                 {busy ? 'Deleting…' : 'Delete'}
               </button>
@@ -814,38 +814,38 @@ function VaultSaveConfirmModal({
 
   return (
     <div className="absolute inset-0 z-30 bg-black/60 grid place-items-center p-4">
-      <div className="bg-white rounded-xl max-w-sm w-full flex flex-col gap-3 p-4">
-        <div className="text-base font-semibold text-ink-900">Save to Private Vault?</div>
-        <div className="rounded-md overflow-hidden border border-ink-200">
+      <div className="bg-ink-900/90 ring-1 ring-inset ring-brand-500/30 backdrop-blur rounded-xl max-w-sm w-full flex flex-col gap-3 p-4">
+        <div className="text-base font-semibold text-white">Save to Private Vault?</div>
+        <div className="rounded-md overflow-hidden border border-white/10">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src={detail.dataUrl} alt="" className="block w-full max-h-48 object-cover" />
         </div>
-        <p className="text-sm text-ink-700">
+        <p className="text-sm text-white/80">
           A copy will be saved to your vault. The original stays in chat.
         </p>
         {needsSetup && (
-          <p className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-md px-2 py-1.5">
+          <p className="text-sm text-amber-100 bg-amber-500/15 ring-1 ring-inset ring-amber-400/30 rounded-md px-2 py-1.5">
             Set a PIN first — it only takes a moment.
           </p>
         )}
         {needsUnlock && (
-          <p className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-md px-2 py-1.5">
+          <p className="text-sm text-amber-100 bg-amber-500/15 ring-1 ring-inset ring-amber-400/30 rounded-md px-2 py-1.5">
             Unlock the vault to save.
           </p>
         )}
         {upgradeRequired && (
-          <p className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-md px-2 py-1.5">
+          <p className="text-sm text-amber-100 bg-amber-500/15 ring-1 ring-inset ring-amber-400/30 rounded-md px-2 py-1.5">
             New uploads require an active Business subscription.
           </p>
         )}
-        {err && <div className="text-sm text-rose-700">{err}</div>}
+        {err && <div className="text-sm text-rose-300">{err}</div>}
         <div className="flex justify-end gap-2">
-          <button type="button" onClick={onDismiss} className="text-sm px-3 py-2 rounded-md text-ink-700">Cancel</button>
+          <button type="button" onClick={onDismiss} className="text-sm px-3 py-2 rounded-md text-white/80 hover:text-white">Cancel</button>
           <button
             type="button"
             disabled={!canSaveNow || busy}
             onClick={save}
-            className="text-sm px-3 py-2 rounded-md bg-ink-900 text-white disabled:opacity-50"
+            className="text-sm px-3 py-2 rounded-md bg-brand-500 text-white ring-1 ring-brand-400/40 shadow-[0_2px_8px_rgba(255,114,0,0.35)] hover:bg-brand-600 disabled:opacity-50 disabled:shadow-none"
           >
             {busy ? 'Saving…' : 'Save'}
           </button>
@@ -869,18 +869,18 @@ function RecoveryCodeModal({
   }
   return (
     <div className="absolute inset-0 z-40 bg-black/70 grid place-items-center p-4">
-      <div className="bg-white rounded-xl max-w-sm w-full flex flex-col gap-3 p-4">
-        <div className="text-base font-semibold text-ink-900">Save your recovery code</div>
-        <p className="text-sm text-ink-700">
+      <div className="bg-ink-900/90 ring-1 ring-inset ring-brand-500/30 backdrop-blur rounded-xl max-w-sm w-full flex flex-col gap-3 p-4">
+        <div className="text-base font-semibold text-white">Save your recovery code</div>
+        <p className="text-sm text-white/80">
           This is the <strong>only</strong> way back in if you forget your PIN.
           We can&apos;t recover it for you. Write it down somewhere safe.
         </p>
-        <div className="font-mono text-lg tracking-widest text-center px-3 py-3 bg-ink-50 border border-ink-200 rounded-md">
+        <div className="font-mono text-lg tracking-widest text-center px-3 py-3 bg-black/55 ring-1 ring-inset ring-brand-500/30 text-white rounded-md">
           {code}
         </div>
         <div className="flex justify-between gap-2">
-          <button ref={copyRef} type="button" onClick={copy} className="text-sm px-3 py-2 rounded-md text-ink-800 border border-ink-200">Copy</button>
-          <label className="flex items-center gap-2 text-xs text-ink-700">
+          <button ref={copyRef} type="button" onClick={copy} className="text-sm px-3 py-2 rounded-md text-white/85 bg-black/40 ring-1 ring-inset ring-white/15 hover:bg-black/55">Copy</button>
+          <label className="flex items-center gap-2 text-xs text-white/80">
             <input type="checkbox" checked={acknowledged} onChange={(e) => setAcknowledged(e.target.checked)} />
             I&apos;ve saved it
           </label>
@@ -888,7 +888,7 @@ function RecoveryCodeModal({
         <button
           disabled={!acknowledged}
           onClick={onAcknowledge}
-          className="text-sm px-3 py-2 rounded-md bg-ink-900 text-white disabled:opacity-50"
+          className="text-sm px-3 py-2 rounded-md bg-brand-500 text-white ring-1 ring-brand-400/40 shadow-[0_2px_8px_rgba(255,114,0,0.35)] hover:bg-brand-600 disabled:opacity-50 disabled:shadow-none"
         >Continue</button>
       </div>
     </div>
@@ -1002,7 +1002,7 @@ function PinBoxes({
           maxLength={1}
           disabled={disabled}
           aria-label={`Digit ${i + 1} of ${PIN_LENGTH}`}
-          className="w-10 h-12 text-center text-lg font-semibold rounded-md border border-ink-200 bg-white text-ink-900 focus:outline-none focus:ring-2 focus:ring-ink-900/40 disabled:opacity-50"
+          className="w-10 h-12 text-center text-lg font-semibold rounded-md bg-black/55 ring-1 ring-inset ring-brand-500/40 text-white placeholder:text-white/30 focus:outline-none focus:ring-2 focus:ring-brand-500/80 shadow-[0_2px_8px_rgba(255,114,0,0.20)] disabled:opacity-50 disabled:shadow-none"
         />
       ))}
     </div>
@@ -1010,5 +1010,5 @@ function PinBoxes({
 }
 
 function CenterMessage({ children }: { children: React.ReactNode }) {
-  return <div className="h-full grid place-items-center text-sm text-ink-700 p-6 text-center">{children}</div>;
+  return <div className="h-full grid place-items-center text-sm text-white/80 p-6 text-center">{children}</div>;
 }

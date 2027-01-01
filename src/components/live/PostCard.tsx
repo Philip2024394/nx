@@ -15,6 +15,7 @@
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import type { FeedPostView } from '@/lib/live/types';
+import Avatar from '../Avatar';
 import { RightRail } from './RightRail';
 import { CreatorPostExplorer } from './CreatorPostExplorer';
 
@@ -33,6 +34,12 @@ export function PostCard({ item, active, isClaimed, onCommentClick, onMoreClick 
   // 2026-12-24) so the feed stays visually clean. Expands inline
   // beneath the creator identity line via an animated chevron.
   const [explorerOpen, setExplorerOpen] = useState(false);
+  // Right-rail — collapsed by default (owner directive 2026-12-29).
+  // Matches the DemoFeedPost / CreatorTrustRail pattern: only a 3-dot
+  // trigger shows in the lower right; tapping it expands the five
+  // action buttons (Sponsor / Follow / Heart / Comment / Share)
+  // vertically above the trigger, exactly like the Creator view.
+  const [railOpen, setRailOpen] = useState(false);
 
   useEffect(() => {
     const v = videoRef.current;
@@ -106,18 +113,20 @@ export function PostCard({ item, active, isClaimed, onCommentClick, onMoreClick 
             prefetch={false}
             className="group flex items-center gap-2 text-white hover:opacity-90"
           >
-            {item.creator.profileImage ? (
-              /* eslint-disable-next-line @next/next/no-img-element */
-              <img
+            {/* Avatar resolves `preset:<id>` strings into the real
+                /avatar-presets/* PNG/SVG. Raw `<img>` here broke the HQ
+                managed-account avatars (which store `preset:nex-XX`
+                literals). Wrapped so the thin white/40 ring + decorative
+                a11y treatment are preserved. */}
+            <span className="inline-flex h-10 w-10 flex-none rounded-full border border-white/40 overflow-hidden">
+              <Avatar
+                name={item.creator.displayName}
                 src={item.creator.profileImage}
-                alt=""
-                className="h-10 w-10 rounded-full border border-white/40 object-cover"
+                size={40}
+                rounded="full"
+                decorative
               />
-            ) : (
-              <span className="flex h-10 w-10 items-center justify-center rounded-full border border-white/40 bg-black/40 text-sm font-semibold">
-                {item.creator.displayName.slice(0, 1).toUpperCase()}
-              </span>
-            )}
+            </span>
             <div className="flex flex-col text-sm leading-tight">
               <span className="font-semibold">{item.creator.displayName}</span>
               {item.creator.tagline && <span className="text-xs text-white/80">{item.creator.tagline}</span>}
@@ -175,17 +184,45 @@ export function PostCard({ item, active, isClaimed, onCommentClick, onMoreClick 
         )}
       </div>
 
-      {/* Bottom-right: right-rail. Raised above the footer rail (which
-          occupies the bottom ~88px) so action buttons stay reachable and
-          the creator identity never competes with the product card. */}
-      <div className="absolute bottom-24 right-2 z-20 flex flex-col items-center">
-        <RightRail
-          item={item}
-          isClaimed={isClaimed}
-          onCommentClick={onCommentClick}
-          onMoreClick={onMoreClick}
-        />
-      </div>
+      {/* Bottom-right action rail — collapsed by default per owner
+          directive 2026-12-29. The rail (Sponsor / Follow / Heart /
+          Comment / Share) only mounts when `railOpen` is true; it
+          stacks vertically above the 3-dot trigger exactly like the
+          CreatorTrustRail on the Creator demo post. */}
+      {railOpen && (
+        <div className="absolute bottom-[252px] right-3 z-20 flex flex-col items-center">
+          <RightRail
+            item={item}
+            isClaimed={isClaimed}
+            onCommentClick={onCommentClick}
+            onMoreClick={onMoreClick}
+          />
+        </div>
+      )}
+
+      {/* 3-DOT ACTION TRIGGER — lower right, mirrors the Creator view's
+          `creator-trust-rail-toggle` at `right-3 bottom-[199px]` so the
+          two surfaces share the same affordance. Dances while
+          collapsed to draw attention. */}
+      <button
+        type="button"
+        onClick={() => setRailOpen((v) => !v)}
+        aria-expanded={railOpen}
+        aria-label={railOpen ? 'Hide post actions' : 'Show post actions'}
+        data-testid="live-rail-toggle"
+        data-state={railOpen ? 'expanded' : 'collapsed'}
+        className="absolute right-3 bottom-[199px] z-20 flex h-11 w-11 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-sm ring-1 ring-brand-500/40 shadow-[0_3px_10px_rgba(255,114,0,0.25)] transition hover:bg-black/75"
+      >
+        <span className="flex items-end gap-1" aria-hidden>
+          {[0, 150, 300].map((delay) => (
+            <span
+              key={delay}
+              className={`block h-1.5 w-1.5 rounded-full bg-white ${railOpen ? '' : 'dot-dance'}`}
+              style={{ animationDelay: `${delay}ms` }}
+            />
+          ))}
+        </span>
+      </button>
     </section>
   );
 }

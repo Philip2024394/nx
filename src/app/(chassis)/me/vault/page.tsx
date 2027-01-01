@@ -39,9 +39,15 @@ export default async function VaultPage() {
   }
 
   return (
+    // Owner directive 2027-01-01: the Vault chrome now joins the
+    // orange-on-dark NX visual family. `wallpaperSrc` switches
+    // PageShell to its dark-scrim branch (stormy wallpaper + tinted
+    // sticky header + orange brand chrome), matching the rest of
+    // /me/*. VaultOverlay itself is recoloured inline below.
     <PageShell
       title="NEX Vault"
       subtitle="Private PIN-protected media storage."
+      wallpaperSrc="/nex-wallpaper-stormy.png"
     >
       <BackToSettings />
       <VaultOverlay />

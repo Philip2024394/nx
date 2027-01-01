@@ -1,31 +1,23 @@
 /**
  * /me — the Settings landing page.
  *
- * Owner directive 2026-12-22: Settings is a navigation hub, not a form.
- * This page therefore does one job — render the hub (AccountClient) —
- * and nothing else. The previous "Shop plan" and "Your shop" summary
- * sections have been retired: they duplicated the hub's "My shop" and
- * "Packages and upgrades" rows, and the owner directive is explicit
- * that Settings should be a single predictable list of links, not a
- * scatter of cards.
+ * Owner directive 2026-12-31: Settings is redesigned to match the
+ * "NEX Neon City Settings" reference — orange N tile + wordmark
+ * header, dark glossy profile card, flat list of 8 preference rows
+ * (Account / Notifications / Chat / Media / Appearance / Privacy /
+ * Security / Help), full-width Log Out button, and bottom tab bar.
+ *
+ * The new SettingsClient paints its own cinematic waterfront wallpaper
+ * + dark scrim + brand chrome, so this page no longer wraps it in
+ * PageShell. PageShell is retained elsewhere for pages whose chrome
+ * has not been refreshed yet.
  */
 import { getOrCreateVisitor } from '@/lib/session/session';
-import AccountClient from '@/components/AccountClient';
-import PageShell from '@/components/PageShell';
+import SettingsClient from '@/components/SettingsClient';
 
 export const dynamic = 'force-dynamic';
 
 export default async function MePage() {
   const me = await getOrCreateVisitor();
-  const isClaimed = me.state === 'claimed';
-
-  return (
-    <PageShell
-      title="Settings"
-      subtitle={isClaimed ? 'Manage your profile, your shop and your access.' : 'Review your NEX Guest identity or claim it to make it yours.'}
-      hideInboxLink
-    >
-      <AccountClient user={me} />
-    </PageShell>
-  );
+  return <SettingsClient user={me} />;
 }

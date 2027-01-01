@@ -38,7 +38,11 @@
  */
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { LinkEntry, LinkLayout, LinkPage, LinkPageLocation, LocationAddressVisibility, WeeklyHours, LinkPageContactActions, LinkPageBookingAvailability, LinkPageEnquiryForm, LinkPageEcosystemBadgeId } from '@/lib/link-page/types';
+import type { LinkEntry, LinkLayout, LinkPage, LinkPageLocation, LocationAddressVisibility, WeeklyHours, LinkPageContactActions, LinkPageBookingAvailability, LinkPageEnquiryForm, LinkPageEcosystemBadgeId, LinkPageProductShowcase, LinkPageProductShowcaseStyle, LinkPageSocialFooter, LinkPageSocialLink, LinkPageSocialPlatform } from '@/lib/link-page/types';
+import type { LinkPageProductSnapshot } from '@/lib/link-page/products-shared';
+import { PRODUCT_SHOWCASE_MAX } from '@/lib/link-page/products-shared';
+import { ProductShowcaseSurface, SocialFooterSurface } from '@/components/link-page/LinkPageView';
+import { SOCIAL_PLATFORM_LABELS, SOCIAL_PLATFORM_ORDER, SocialGlyph } from '@/components/link-page/SocialIcons';
 import { LINK_PAGE_ECOSYSTEM_BADGES } from '@/lib/link-page/ecosystem';
 import type { LinkPageTier, LinkPageThemeDefinition, LinkPageThemeDesign } from '@/lib/link-page/themes';
 import {
@@ -50,13 +54,20 @@ import { LINK_LAYOUTS, isLinkLayoutAllowed, resolveLinkLayout, cardShapeClass } 
 import {
   LINK_PAGE_BUTTON_COLORS,
   LINK_PAGE_BUTTON_EFFECTS,
+  LINK_PAGE_BUTTON_ANIMATIONS,
+  composeButtonChromeClass,
   getButtonColorChrome,
   getButtonEffectDefinition,
   isButtonEffectAllowed,
+  isButtonAnimationAllowed,
   resolveButtonEffect,
+  resolveButtonAnimation,
+  normaliseButtonShade,
+  buttonShadeFilter,
   type ButtonColorChrome,
   type LinkPageButtonColor,
   type LinkPageButtonEffect,
+  type LinkPageButtonAnimation,
 } from '@/lib/link-page/button-palette';
 import { isLocationAllowed } from '@/lib/link-page/location';
 import {
@@ -73,6 +84,7 @@ import { publicCatalogue, resolveBackground } from '@/lib/link-page/backgrounds/
 import { BACKGROUND_COLLECTIONS, type BackgroundCollection } from '@/lib/link-page/backgrounds/catalogue';
 import type { PublicLibraryBackground } from '@/lib/link-page/backgrounds/types';
 import PhoneFrame from '@/components/PhoneFrame';
+import { UserAvatar } from '@/lib/avatars';
 
 /**
  * Resize an avatar File to a square JPEG data URL. 384×384 at 82% quality
@@ -95,6 +107,22 @@ async function fileToAvatarDataUrl(file: File): Promise<string> {
   return canvas.toDataURL('image/jpeg', 0.82);
 }
 
+/**
+ * Read any File (image OR video) as a raw data URL. Used for the logo
+ * video and hero media where we don't re-encode on the client (the
+ * browser can't easily transcode video) — the validator caps size
+ * instead. Max ~1.2 MB for logo/hero video; images stay resized via
+ * `fileToAvatarDataUrl`.
+ */
+async function fileToDataUrl(file: File): Promise<string> {
+  return new Promise<string>((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(String(r.result ?? ''));
+    r.onerror = () => reject(new Error('read_failed'));
+    r.readAsDataURL(file);
+  });
+}
+
 interface Props {
   initialPage: LinkPage;
   ownerSlug: string | null;
@@ -113,6 +141,25 @@ interface Props {
   backgroundCatalogue?: readonly PublicLibraryBackground[];
   /** True when the owner's editor is running in the pending-preview mode. */
   backgroundPreviewActive?: boolean;
+  /** Owner directive 2026-12-30 — identity row in the editor header
+   *  (avatar + displayName / location + hamburger). Mirrors PageShell's
+   *  identity branch so the Link Page editor matches /me and /claim. */
+  viewerProfileImage?: string | null;
+  viewerDisplayName?: string;
+  viewerLocation?: string | null;
+  /**
+   * Owner directive 2026-12-30 — the owner's own Shop products for the
+   * Products panel picker. Server-loaded in /me/link-page/page.tsx and
+   * passed in; the editor does not fetch its own product list. Absent
+   * / empty = the picker shows the empty-state "No products yet".
+   */
+  shopProducts?: readonly {
+    id: string;
+    name: string;
+    priceMinor: number;
+    currency: string;
+    image: string | null;
+  }[];
 }
 
 type Status =
@@ -167,6 +214,10 @@ export default function LinkPageEditor({
   isGuest,
   backgroundCatalogue,
   backgroundPreviewActive = false,
+  viewerProfileImage = null,
+  viewerDisplayName = 'NEX Guest',
+  viewerLocation = null,
+  shopProducts = [],
 }: Props) {
   const [page, setPage] = useState<LinkPage>(initialPage);
   const [status, setStatus] = useState<Status>({ kind: 'idle' });
@@ -181,6 +232,10 @@ export default function LinkPageEditor({
   // it in the phone + opens the upgrade modal; the save is blocked
   // server-side. Null = no override. Allowed picks clear this.
   const [previewButtonEffectId, setPreviewButtonEffectId] = useState<LinkPageButtonEffect | null>(null);
+  // Owner directive 2026-12-30: same preview-on-lock pattern for the
+  // new paid button animations (dance / wiggle / shake). Null = no
+  // override; use the persisted animation.
+  const [previewButtonAnimationId, setPreviewButtonAnimationId] = useState<LinkPageButtonAnimation | null>(null);
   // Owner directive 2026-12-26: clicking a locked theme opens an upgrade
   // modal explaining paid benefits (no watermarks, full Link Page
   // features). Set to the attempted theme so the modal can name it.
@@ -299,6 +354,7 @@ export default function LinkPageEditor({
     url: string;
     category: LinkEntry['category'];
     color?: LinkPageButtonColor | null;
+    style?: LinkEntry['style'];
   }) {
     return run(async () => {
       const resp = await apiFetch('/api/link-page/links', {
@@ -395,46 +451,114 @@ export default function LinkPageEditor({
   const visibleLinks = page.links.filter((l) => l.enabled);
 
   return (
-    <div data-testid="link-page-editor" className="min-h-screen bg-ink-100/40">
-      {/* Top bar — slim, image-editor chrome. Sticky on scroll.
-          Owner directive 2026-12-25: title is "Links Page" (no Back,
-          no status readout). The sole header control is a Home icon
-          on the right that returns to the NEX directory (/me). */}
-      <header className="sticky top-0 z-20 bg-white border-b border-ink-100 shadow-sm">
-        <div className="flex items-center gap-3 px-4 py-2.5 max-w-[1600px] mx-auto">
-          <div className="flex-1 min-w-0">
-            <p className="text-sm font-bold text-ink-900 truncate">Links Page</p>
+    <div
+      data-testid="link-page-editor"
+      // Owner directive 2026-12-30: the editor chrome now wears the
+      // same NEX theme as /me and /claim — dark wallpaper + scrim
+      // instead of a plain light-grey canvas. The phone preview
+      // itself is untouched so the live rendering remains honest.
+      className="relative min-h-screen"
+      style={{
+        backgroundImage: "url('/nex-wallpaper-phone.png?v=2')",
+        backgroundSize: 'cover',
+        backgroundPosition: 'center',
+        backgroundRepeat: 'no-repeat',
+      }}
+    >
+      {/* Scrim — matches PageShell's identity-branch overlay so the
+          Link Page editor reads as part of the Settings surface. */}
+      <div
+        aria-hidden
+        className="pointer-events-none absolute inset-0 bg-gradient-to-b from-black/75 via-black/55 to-black/80"
+      />
+
+      {/* Identity header — owner directive 2026-12-30: the white "Links
+          Page" strip is removed; the header now mirrors PageShell's
+          identity branch (avatar + displayName / location + round NEX
+          Directory hamburger) so the editor matches /me and /claim.
+          The row sits directly on the wallpaper scrim — no opaque
+          container band. Sticky so the hamburger stays reachable as
+          the owner scrolls the controls column. */}
+      <header
+        className="relative sticky top-0 z-20 flex items-center gap-3 px-4 pb-3 pt-6 max-w-[1600px] mx-auto"
+        data-testid="link-page-identity"
+      >
+        <Link href="/me" className="shrink-0 group" aria-label="Open your NEX account">
+          <span className="relative block rounded-full">
+            <span aria-hidden className="absolute inset-0 rounded-full nex-heartbeat" />
+            <span className="relative block rounded-full ring-2 ring-emerald-400 ring-offset-2 ring-offset-black/40 transition group-hover:ring-emerald-300">
+              <UserAvatar
+                profileImage={viewerProfileImage}
+                displayName={viewerDisplayName}
+                size={44}
+              />
+            </span>
+          </span>
+        </Link>
+        <div className="min-w-0 flex-1 leading-tight">
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="truncate text-sm font-semibold text-white">
+              {viewerDisplayName || 'NEX Guest'}
+            </span>
           </div>
-          <Link
-            href="/me"
-            aria-label="Back to NEX directory"
-            data-testid="link-page-home"
-            className="inline-flex items-center justify-center w-9 h-9 rounded-md text-ink-700 hover:bg-ink-100 hover:text-brand-700 transition-colors"
-          >
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M3 10.5L12 3l9 7.5" />
-              <path d="M5 9.5V20a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1V9.5" />
-            </svg>
-          </Link>
+          {viewerLocation && (
+            <div className="mt-0.5 flex items-center gap-1 text-[11px] text-ink-300">
+              <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" />
+                <circle cx="12" cy="10" r="3" />
+              </svg>
+              <span className="truncate">{viewerLocation}</span>
+            </div>
+          )}
         </div>
+        <Link
+          href="/nex-directory"
+          aria-label="Open NEX Directory"
+          data-testid="link-page-home"
+          className="shrink-0 w-10 h-10 grid place-items-center rounded-full bg-black/55 ring-1 ring-brand-500/50 text-white hover:bg-black/75 hover:ring-brand-500 shadow-[0_3px_10px_rgba(255,114,0,0.25)] focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/80 transition-colors"
+        >
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M4 7h16" />
+            <path d="M4 12h16" />
+            <path d="M4 17h16" />
+          </svg>
+        </Link>
       </header>
+
+      {/* Heart-beat keyframes for the identity avatar's active ring —
+          mirrors the PageShell identity branch so the ring animates
+          identically everywhere the header appears. */}
+      <style>{`@keyframes nex-heartbeat{
+        0%   { box-shadow: 0 0 0 0 rgba(52,211,153,0.70); }
+        8%   { box-shadow: 0 0 0 7px rgba(52,211,153,0); }
+        16%  { box-shadow: 0 0 0 0 rgba(52,211,153,0.70); }
+        24%  { box-shadow: 0 0 0 7px rgba(52,211,153,0); }
+        100% { box-shadow: 0 0 0 0 rgba(52,211,153,0); }
+      }
+      .nex-heartbeat{ animation: nex-heartbeat 1.6s ease-out infinite; }`}</style>
 
       {/* Publish-state band — always visible when the page is claimed
           or published. Lives above the canvas so its testids
           (`link-page-public-url`, `link-page-public-url-draft`,
           `link-page-public-url-pending`) are never hidden inside a
-          tab the e2e suite hasn't activated. */}
-      <div className="max-w-[1600px] mx-auto px-4 pt-4">
+          tab the e2e suite hasn't activated. `relative` so it paints
+          above the absolute wallpaper scrim. */}
+      <div className="relative max-w-[1600px] mx-auto px-4 pt-4">
         <PublishStateBand page={page} publicUrl={publicUrl} isGuest={isGuest} />
       </div>
 
       {/* Studio canvas: centre phone + right toolbar. On smaller screens
-          the layout stacks (phone on top, toolbar below). */}
-      <div className="max-w-[1600px] mx-auto px-4 py-6 lg:grid lg:grid-cols-[1fr_360px] lg:gap-6">
+          the layout stacks (phone on top, toolbar below). `relative`
+          lifts this above the wallpaper scrim. */}
+      <div className="relative max-w-[1600px] mx-auto px-4 py-6 lg:grid lg:grid-cols-[1fr_360px] lg:gap-6">
 
-        {/* Phone preview — dominant centre element. */}
+        {/* Phone preview — dominant centre element. Owner directive
+            2026-12-30: capped at max-w-[340px] so forceChrome's
+            aspect-[9/19.5] no longer runs the preview taller than
+            the available viewport on desktop (was 400px → ~867px
+            tall). */}
         <div className="flex justify-center lg:sticky lg:top-20 lg:self-start">
-          <div className="w-full max-w-[400px]">
+          <div className="w-full max-w-[340px]">
             <PhoneFrame
               ariaLabel="Live preview of your NEX Link Page"
               forceChrome
@@ -452,19 +576,28 @@ export default function LinkPageEditor({
                 previewLayoutId={previewLayoutId}
                 previewButtonEffect={previewButtonEffectId}
                 ownerTier={ownerTier}
+                shopProducts={shopProducts}
               />
             </PhoneFrame>
           </div>
         </div>
 
-        {/* Right toolbar — sectioned vertical editing panel. */}
+        {/* Right toolbar — sectioned vertical editing panel. Owner
+            directive 2026-12-30: orange-rimmed cream card so it
+            matches the SectionCard vocabulary used on /me and
+            /support. The toolbar sits directly on the wallpaper
+            scrim with a soft orange glow for depth. */}
         <aside
           data-testid="link-page-toolbar"
-          className="mt-6 lg:mt-0 rounded-2xl bg-white border border-ink-100 shadow-sm overflow-hidden"
+          className="mt-6 lg:mt-0 rounded-2xl bg-stone-50 border-2 border-brand-500/80 shadow-[0_6px_18px_rgba(255,114,0,0.25)] overflow-hidden"
         >
           <ToolbarTabs active={activeSection} onChange={setActiveSection} />
 
-          <div className="p-4">
+          {/* Owner directive 2026-12-30: px-5 (was p-4) so active rings
+              and border highlights on grid tiles (button colour picker,
+              layout picker, etc.) sit clearly inside the cream rim
+              instead of touching the orange border. */}
+          <div className="px-5 py-5">
             {activeSection === 'design' && (
               <DesignPanel
                 page={page}
@@ -511,6 +644,12 @@ export default function LinkPageEditor({
                   // Colours are free — PATCH immediately, no preview override.
                   void patchHeader({ buttonColor: color });
                 }}
+                onPickButtonColorShade={(shade) => {
+                  // Brightness shade is free on every tier — persist without
+                  // debounce (range input fires on each step; `patchHeader`
+                  // is coalesced by v5.2 §4's monotonic client-sequence).
+                  void patchHeader({ buttonColorShade: shade });
+                }}
                 onPickButtonEffect={(effect) => {
                   // Allowed pick → clear any preview override + persist.
                   setPreviewButtonEffectId(null);
@@ -521,6 +660,16 @@ export default function LinkPageEditor({
                   // modal. Save remains blocked server-side.
                   setPreviewButtonEffectId(effect);
                   const t = LINK_PAGE_THEMES.find((t) => t.tierRequired === effectTier) ?? LINK_PAGE_THEMES[0];
+                  if (t) setUpgradeModalFor(t);
+                }}
+                previewButtonAnimation={previewButtonAnimationId}
+                onPickButtonAnimation={(animation) => {
+                  setPreviewButtonAnimationId(null);
+                  void patchHeader({ buttonAnimation: animation });
+                }}
+                onLockedAnimationAttempt={(animation, animationTier) => {
+                  setPreviewButtonAnimationId(animation);
+                  const t = LINK_PAGE_THEMES.find((t) => t.tierRequired === animationTier) ?? LINK_PAGE_THEMES[0];
                   if (t) setUpgradeModalFor(t);
                 }}
               />
@@ -601,7 +750,7 @@ export default function LinkPageEditor({
               />
             )}
             {activeSection === 'advanced' && (
-              <AdvancedPanel page={page} onPatch={patchHeader} />
+              <AdvancedPanel page={page} onPatch={patchHeader} shopProducts={shopProducts} />
             )}
           </div>
         </aside>
@@ -630,6 +779,7 @@ export default function LinkPageEditor({
           copyFlash={copyFlash}
           uploadUrl={uploadUrlForRef && page.background?.ref === uploadUrlForRef.ref ? uploadUrlForRef.url : null}
           allowPendingPreview={backgroundPreviewActive}
+          shopProducts={shopProducts}
           onClose={() => setIsFullScreen(false)}
           onCopy={async () => {
             if (!publicUrl) return;
@@ -765,6 +915,7 @@ function FullScreenPagePreview({
   copyFlash,
   uploadUrl,
   allowPendingPreview = false,
+  shopProducts = [],
   onClose,
   onCopy,
   onPublish,
@@ -779,6 +930,13 @@ function FullScreenPagePreview({
   copyFlash: boolean;
   uploadUrl: string | null;
   allowPendingPreview?: boolean;
+  shopProducts?: readonly {
+    id: string;
+    name: string;
+    priceMinor: number;
+    currency: string;
+    image: string | null;
+  }[];
   onClose: () => void;
   onCopy: () => void;
   onPublish: () => void;
@@ -859,6 +1017,7 @@ function FullScreenPagePreview({
               visibleLinks={visibleLinks}
               uploadUrl={uploadUrl}
               allowPendingPreview={allowPendingPreview}
+              shopProducts={shopProducts}
             />
           </div>
         </div>
@@ -968,7 +1127,14 @@ function ToolbarTabs({ active, onChange }: { active: ToolbarSection; onChange: (
     { id: 'advanced',    label: 'More',        icon: <IconPlus /> },
   ];
   return (
-    <div role="tablist" aria-label="Editor sections" className="flex border-b border-ink-100 bg-ink-50">
+    <div
+      role="tablist"
+      aria-label="Editor sections"
+      // Owner directive 2026-12-30: tab strip sits on the cream
+      // toolbar card — active tab lifts to white with a brand-500
+      // underline, inactive tabs stay muted on the cream surface.
+      className="flex border-b-2 border-brand-500/40 bg-stone-100"
+    >
       {sections.map((s) => (
         <button
           key={s.id}
@@ -977,10 +1143,10 @@ function ToolbarTabs({ active, onChange }: { active: ToolbarSection; onChange: (
           aria-selected={active === s.id}
           data-testid={`link-page-tab-${s.id}`}
           onClick={() => onChange(s.id)}
-          className={`flex-1 flex flex-col items-center gap-1 py-3 text-[11px] font-semibold border-b-2 transition-colors
+          className={`flex-1 flex flex-col items-center gap-1 py-3 text-[11px] font-semibold border-b-2 -mb-[2px] transition-colors
             ${active === s.id
-              ? 'text-brand-700 border-brand-600 bg-white'
-              : 'text-ink-500 border-transparent hover:text-ink-700 hover:bg-white/60'}`}
+              ? 'text-brand-700 border-brand-500 bg-white shadow-[inset_0_1px_0_rgba(255,114,0,0.15)]'
+              : 'text-ink-500 border-transparent hover:text-brand-600 hover:bg-white/70'}`}
         >
           <span aria-hidden="true">{s.icon}</span>
           <span>{s.label}</span>
@@ -1005,9 +1171,13 @@ function DesignPanel({
   onLockedLayoutAttempt,
   previewLayoutId,
   onPickButtonColor,
+  onPickButtonColorShade,
   onPickButtonEffect,
   onLockedEffectAttempt,
   previewButtonEffect,
+  onPickButtonAnimation,
+  onLockedAnimationAttempt,
+  previewButtonAnimation,
 }: {
   page: LinkPage;
   ownerTier: LinkPageTier;
@@ -1025,12 +1195,20 @@ function DesignPanel({
   previewLayoutId: LinkLayout | null;
   /** Persist the chosen button colour. Null = clear override (use theme palette). */
   onPickButtonColor: (color: LinkPageButtonColor | null) => void;
+  /** Persist the chosen lighter/darker shade. Null = clear (no adjustment). */
+  onPickButtonColorShade: (shade: number | null) => void;
   /** Persist the chosen button effect. Null = clear override (default 'flat'). */
   onPickButtonEffect: (effect: LinkPageButtonEffect | null) => void;
   /** Called when a free owner clicks a paid 3D effect — preview + upgrade modal. */
   onLockedEffectAttempt: (effect: LinkPageButtonEffect, effectTier: LinkPageTier) => void;
   /** Non-null when the user is currently previewing a locked paid effect (not persisted). */
   previewButtonEffect: LinkPageButtonEffect | null;
+  /** Persist the chosen button animation. Null = clear (default 'none'). */
+  onPickButtonAnimation: (animation: LinkPageButtonAnimation | null) => void;
+  /** Called when a free owner clicks a paid animation — preview + upgrade modal. */
+  onLockedAnimationAttempt: (animation: LinkPageButtonAnimation, animationTier: LinkPageTier) => void;
+  /** Non-null when previewing a locked paid animation. */
+  previewButtonAnimation: LinkPageButtonAnimation | null;
 }) {
   const activeFamily = page.fontFamily ?? null;
   const activeScale = page.fontScale ?? null;
@@ -1181,51 +1359,94 @@ function DesignPanel({
         </div>
       </div>
 
-      {/* Owner directive 2026-12-26: Button Colour picker. All 14 colours
-          are free — colour has NO entitlement gate per the sealed pricing
-          doctrine ("every colour is available on every tier"). The first
-          tile clears the override so the theme's own palette wins. */}
+      {/* Owner directive 2026-12-30: the Button Colour picker is now a
+          compact dropdown listing every colour in the sealed catalogue
+          (previously a 5-column swatch grid that pushed its active ring
+          against the cream rim). Below the dropdown, a lighter/darker
+          scale bar nudges the applied colour via a CSS filter so the
+          renderer never has to expand the catalogue to every HSL
+          variant. All colour tokens stay free per the sealed pricing
+          doctrine ("every colour is available on every tier"). */}
       <div className="mt-4" data-testid="link-page-button-color-picker">
-        <span className="block text-[10px] font-bold uppercase tracking-wider text-ink-700 mb-2">
-          Button colour
-        </span>
-        <div className="grid grid-cols-5 gap-2">
-          <button
-            type="button"
-            data-testid="link-page-button-color-default"
-            data-active={!page.buttonColor ? 'true' : 'false'}
-            onClick={() => onPickButtonColor(null)}
-            aria-pressed={!page.buttonColor}
-            aria-label="Use theme default colour"
-            className={`relative flex items-center justify-center w-full aspect-square rounded-lg border-2 text-[9px] font-bold uppercase tracking-wider transition-colors
-              ${!page.buttonColor
-                ? 'border-brand-500 bg-brand-500/10 text-ink-900'
-                : 'border-ink-200 bg-white text-ink-500 hover:bg-ink-50'}`}
+        <label className="block">
+          <span className="block text-[10px] font-bold uppercase tracking-wider text-ink-700 mb-1">
+            Button colour
+          </span>
+          <select
+            data-testid="link-page-button-color-select"
+            value={page.buttonColor ?? ''}
+            onChange={(e) => {
+              const v = e.target.value;
+              onPickButtonColor(v === '' ? null : (v as LinkPageButtonColor));
+            }}
+            aria-label="Button colour"
+            className="w-full px-3 py-2 rounded-lg border border-ink-200 bg-white text-xs font-semibold text-ink-800 focus:outline-none focus:ring-2 focus:ring-brand-400"
           >
-            Theme
-          </button>
-          {LINK_PAGE_BUTTON_COLORS.map((c) => {
-            const active = page.buttonColor === c.id;
-            return (
-              <button
-                key={c.id}
-                type="button"
-                data-testid={`link-page-button-color-${c.id}`}
-                data-active={active ? 'true' : 'false'}
-                onClick={() => onPickButtonColor(c.id)}
-                aria-pressed={active}
-                aria-label={c.label}
-                title={c.label}
-                className={`relative flex items-center justify-center w-full aspect-square rounded-lg border-2 transition-colors
-                  ${active
-                    ? 'border-brand-500 ring-2 ring-brand-400'
-                    : 'border-ink-200 hover:border-ink-400'}`}
-              >
-                <span className={`block w-6 h-6 rounded-full ${c.swatch}`} aria-hidden="true" />
-              </button>
-            );
-          })}
+            <option value="">Theme default</option>
+            {LINK_PAGE_BUTTON_COLORS.map((c) => (
+              <option key={c.id} value={c.id}>{c.label}</option>
+            ))}
+          </select>
+        </label>
+        {/* Live preview swatch — shows the picked colour tinted by the
+            current shade so the owner sees the end result without
+            reading the phone preview. */}
+        <div className="mt-2 flex items-center gap-2">
+          <span className="text-[10px] font-semibold text-ink-600">Preview</span>
+          <span
+            data-testid="link-page-button-color-swatch"
+            className={`inline-block w-8 h-8 rounded-full border border-ink-200 ${
+              page.buttonColor
+                ? LINK_PAGE_BUTTON_COLORS.find((c) => c.id === page.buttonColor)?.swatch ?? 'bg-ink-200'
+                : 'bg-ink-200'
+            }`}
+            style={
+              page.buttonColorShade && page.buttonColorShade !== 0
+                ? { filter: `brightness(${(100 + page.buttonColorShade) / 100})` }
+                : undefined
+            }
+            aria-hidden="true"
+          />
+          <span className="text-[10px] text-ink-500">
+            {page.buttonColor
+              ? LINK_PAGE_BUTTON_COLORS.find((c) => c.id === page.buttonColor)?.label
+              : 'From theme palette'}
+          </span>
         </div>
+        {/* Lighter / darker scale. Range input stores a signed integer
+            in [−50, +50]. A 0 value writes null so legacy pages that
+            never touched this field stay null. */}
+        <label className="block mt-3">
+          <div className="flex items-center justify-between mb-1">
+            <span className="block text-[10px] font-bold uppercase tracking-wider text-ink-700">
+              Shade
+            </span>
+            <span className="text-[10px] text-ink-500 tabular-nums">
+              {page.buttonColorShade && page.buttonColorShade !== 0
+                ? (page.buttonColorShade > 0 ? `+${page.buttonColorShade}` : String(page.buttonColorShade))
+                : '0'}
+            </span>
+          </div>
+          <input
+            type="range"
+            min={-50}
+            max={50}
+            step={1}
+            value={page.buttonColorShade ?? 0}
+            onChange={(e) => {
+              const n = parseInt(e.target.value, 10);
+              onPickButtonColorShade(Number.isFinite(n) && n !== 0 ? n : null);
+            }}
+            aria-label="Button colour shade — lighter or darker"
+            data-testid="link-page-button-color-shade"
+            className="w-full accent-brand-500"
+          />
+          <div className="flex items-center justify-between text-[10px] text-ink-500 leading-none">
+            <span>Darker</span>
+            <span>Base</span>
+            <span>Lighter</span>
+          </div>
+        </label>
         <span className="mt-1 block text-[10px] text-ink-500 leading-snug">
           Overrides your theme&apos;s button colour. All colours are free.
         </span>
@@ -1298,6 +1519,52 @@ function DesignPanel({
             );
           })}
         </div>
+      </div>
+
+      {/* Owner directive 2026-12-30: Button Animation dropdown. Subtle
+          animations (float/pulse/bounce) are free; attention-grabbing
+          ones (dance/wiggle/shake) require Creator+ and mirror the
+          button-effect preview-on-lock pattern — clicking a locked
+          option in the dropdown routes through onLockedAnimationAttempt
+          so the owner still SEES the motion before the upgrade modal
+          fires. */}
+      <div className="mt-4" data-testid="link-page-button-animation-picker">
+        <label className="block">
+          <span className="block text-[10px] font-bold uppercase tracking-wider text-ink-700 mb-1">
+            Button animation
+          </span>
+          <select
+            data-testid="link-page-button-animation-select"
+            value={(previewButtonAnimation ?? page.buttonAnimation ?? 'none')}
+            onChange={(e) => {
+              const id = e.target.value as LinkPageButtonAnimation;
+              const def = LINK_PAGE_BUTTON_ANIMATIONS.find((a) => a.id === id);
+              if (!def) return;
+              const allowed = isButtonAnimationAllowed(id, ownerTier);
+              if (!allowed) {
+                onLockedAnimationAttempt(id, def.tierRequired);
+                return;
+              }
+              onPickButtonAnimation(id === 'none' ? null : id);
+            }}
+            aria-label="Button animation"
+            className="w-full px-3 py-2 rounded-lg border border-ink-200 bg-white text-xs font-semibold text-ink-800 focus:outline-none focus:ring-2 focus:ring-brand-400"
+          >
+            {LINK_PAGE_BUTTON_ANIMATIONS.map((a) => {
+              const allowed = isButtonAnimationAllowed(a.id, ownerTier);
+              return (
+                <option key={a.id} value={a.id}>
+                  {allowed ? '' : '🔒 '}{a.label}
+                  {allowed ? '' : ` — requires ${a.tierRequired}`}
+                </option>
+              );
+            })}
+          </select>
+        </label>
+        <span className="mt-1 block text-[10px] text-ink-500 leading-snug">
+          Adds subtle motion to every link button. Floating, pulse and bounce
+          are free; the others need Creator+.
+        </span>
       </div>
     </div>
   );
@@ -2160,8 +2427,15 @@ function ProfilePanel({
   onPatch: (patch: Partial<Record<string, unknown>>) => Promise<void>;
 }) {
   const fileRef = useRef<HTMLInputElement | null>(null);
+  const videoRef = useRef<HTMLInputElement | null>(null);
+  const heroFileRef = useRef<HTMLInputElement | null>(null);
   const [avatarError, setAvatarError] = useState<string | null>(null);
   const [avatarBusy, setAvatarBusy] = useState(false);
+  const [heroError, setHeroError] = useState<string | null>(null);
+  const [heroBusy, setHeroBusy] = useState(false);
+
+  const logoKind = page.logoKind ?? 'image';
+  const hero = page.hero ?? { kind: 'none' as const, src: null, showName: true };
 
   async function onPickFile(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -2175,11 +2449,65 @@ function ProfilePanel({
     setAvatarBusy(true);
     try {
       const dataUrl = await fileToAvatarDataUrl(file);
-      await onPatch({ avatarOverride: dataUrl });
+      await onPatch({ avatarOverride: dataUrl, logoKind: 'image' });
     } catch {
       setAvatarError('Could not read that image. Try another.');
     } finally {
       setAvatarBusy(false);
+    }
+  }
+
+  async function onPickLogoVideo(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (!/^video\/(mp4|webm)$/.test(file.type)) {
+      setAvatarError('Use an MP4 or WEBM video.');
+      return;
+    }
+    // Cap at ~900 KB raw so the data URL (~4/3 expansion) stays within
+    // the 1.2 MB validator cap.
+    if (file.size > 900_000) {
+      setAvatarError('Video must be under 900 KB (keep it short — a few seconds).');
+      return;
+    }
+    setAvatarError(null);
+    setAvatarBusy(true);
+    try {
+      const dataUrl = await fileToDataUrl(file);
+      await onPatch({ avatarOverride: dataUrl, logoKind: 'video' });
+    } catch {
+      setAvatarError('Could not read that video. Try another.');
+    } finally {
+      setAvatarBusy(false);
+    }
+  }
+
+  async function onPickHero(kind: 'image' | 'video', e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (kind === 'image' && !/^image\/(png|jpe?g|webp)$/.test(file.type)) {
+      setHeroError('Use a PNG, JPEG or WEBP image.');
+      return;
+    }
+    if (kind === 'video' && !/^video\/(mp4|webm)$/.test(file.type)) {
+      setHeroError('Use an MP4 or WEBM video.');
+      return;
+    }
+    if (file.size > 900_000) {
+      setHeroError('Keep the hero media under 900 KB.');
+      return;
+    }
+    setHeroError(null);
+    setHeroBusy(true);
+    try {
+      const dataUrl = kind === 'image' ? await fileToDataUrl(file) : await fileToDataUrl(file);
+      await onPatch({ hero: { kind, src: dataUrl, showName: hero.showName } });
+    } catch {
+      setHeroError('Could not read that file. Try another.');
+    } finally {
+      setHeroBusy(false);
     }
   }
 
@@ -2229,6 +2557,39 @@ function ProfilePanel({
           data-testid="link-page-avatar-file"
           className="hidden"
         />
+        <input
+          ref={videoRef}
+          type="file"
+          accept="video/mp4,video/webm"
+          onChange={onPickLogoVideo}
+          data-testid="link-page-logo-video-file"
+          className="hidden"
+        />
+      </div>
+
+      {/* Owner directive 2026-12-30: logo-area can be an image OR a short
+          video loop. The toggle picks the kind; the "Replace" button
+          then opens the matching file picker. */}
+      <div className="flex items-center gap-2 mb-2" data-testid="link-page-logo-kind">
+        <span className="text-[10px] font-semibold text-ink-700 uppercase tracking-wider">Logo</span>
+        <button
+          type="button"
+          onClick={() => onPatch({ logoKind: 'image' })}
+          data-testid="link-page-logo-kind-image"
+          aria-pressed={logoKind === 'image'}
+          className={`px-2.5 py-1 text-[11px] font-semibold rounded-full border ${logoKind === 'image' ? 'bg-brand-500 text-white border-brand-500' : 'bg-white text-ink-700 border-ink-200 hover:border-ink-300'}`}
+        >
+          Image
+        </button>
+        <button
+          type="button"
+          onClick={() => videoRef.current?.click()}
+          data-testid="link-page-logo-kind-video"
+          aria-pressed={logoKind === 'video'}
+          className={`px-2.5 py-1 text-[11px] font-semibold rounded-full border ${logoKind === 'video' ? 'bg-brand-500 text-white border-brand-500' : 'bg-white text-ink-700 border-ink-200 hover:border-ink-300'}`}
+        >
+          Video
+        </button>
       </div>
       {avatarBusy && <p className="text-[10px] text-ink-500 mb-2">Processing photo…</p>}
       {avatarError && <p className="text-[10px] text-rose-600 mb-2" data-testid="link-page-avatar-error">{avatarError}</p>}
@@ -2263,6 +2624,86 @@ function ProfilePanel({
         testId="link-page-location"
         placeholder="e.g. Bali, Indonesia"
       />
+
+      {/* Owner directive 2026-12-30: optional hero band at the very top
+          of the public page. Owner can pick none / image / video and
+          toggle whether the display name is overlaid on the band. */}
+      <div className="mt-5 pt-4 border-t border-ink-100" data-testid="link-page-hero">
+        <p className="text-[10px] font-semibold text-ink-700 uppercase tracking-wider mb-1.5">
+          Top banner
+        </p>
+        <p className="text-[10px] text-ink-500 leading-snug mb-2">
+          Shows above your photo. Pick an image or a short video — leave off to keep the page clean.
+        </p>
+        <div className="flex items-center gap-2 mb-2">
+          <button
+            type="button"
+            onClick={() => onPatch({ hero: { kind: 'none', src: null, showName: hero.showName } })}
+            data-testid="link-page-hero-kind-none"
+            aria-pressed={hero.kind === 'none'}
+            className={`px-2.5 py-1 text-[11px] font-semibold rounded-full border ${hero.kind === 'none' ? 'bg-brand-500 text-white border-brand-500' : 'bg-white text-ink-700 border-ink-200 hover:border-ink-300'}`}
+          >
+            None
+          </button>
+          <button
+            type="button"
+            onClick={() => heroFileRef.current?.click()}
+            data-testid="link-page-hero-kind-image"
+            aria-pressed={hero.kind === 'image'}
+            className={`px-2.5 py-1 text-[11px] font-semibold rounded-full border ${hero.kind === 'image' ? 'bg-brand-500 text-white border-brand-500' : 'bg-white text-ink-700 border-ink-200 hover:border-ink-300'}`}
+          >
+            Image
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              const el = document.querySelector<HTMLInputElement>('[data-testid="link-page-hero-video-file"]');
+              el?.click();
+            }}
+            data-testid="link-page-hero-kind-video"
+            aria-pressed={hero.kind === 'video'}
+            className={`px-2.5 py-1 text-[11px] font-semibold rounded-full border ${hero.kind === 'video' ? 'bg-brand-500 text-white border-brand-500' : 'bg-white text-ink-700 border-ink-200 hover:border-ink-300'}`}
+          >
+            Video
+          </button>
+        </div>
+        <label className="flex items-center gap-2 text-[11px] text-ink-700">
+          <input
+            type="checkbox"
+            checked={hero.showName}
+            onChange={(e) => onPatch({ hero: { kind: hero.kind, src: hero.src, showName: e.target.checked } })}
+            data-testid="link-page-hero-showname"
+          />
+          Show my name on the banner
+        </label>
+        <input
+          ref={heroFileRef}
+          type="file"
+          accept="image/png,image/jpeg,image/webp"
+          onChange={(e) => onPickHero('image', e)}
+          data-testid="link-page-hero-image-file"
+          className="hidden"
+        />
+        <input
+          type="file"
+          accept="video/mp4,video/webm"
+          onChange={(e) => onPickHero('video', e)}
+          data-testid="link-page-hero-video-file"
+          className="hidden"
+        />
+        {heroBusy && <p className="text-[10px] text-ink-500 mt-1">Processing hero…</p>}
+        {heroError && <p className="text-[10px] text-rose-600 mt-1" data-testid="link-page-hero-error">{heroError}</p>}
+        {hero.src && hero.kind !== 'none' && (
+          <button
+            type="button"
+            onClick={() => onPatch({ hero: { kind: 'none', src: null, showName: hero.showName } })}
+            data-testid="link-page-hero-remove"
+            className="mt-1 text-[10px] font-semibold text-rose-600"
+          >
+            Remove banner
+          </button>
+        )}
+      </div>
     </div>
   );
 }
@@ -3232,7 +3673,9 @@ function LivePreview({
   previewLayoutId = null,
   previewButtonColor = undefined,
   previewButtonEffect = undefined,
+  previewButtonAnimation = undefined,
   ownerTier = 'free',
+  shopProducts = [],
 }: {
   page: LinkPage;
   theme: LinkPageThemeDefinition;
@@ -3254,9 +3697,23 @@ function LivePreview({
   /** Ephemeral button-effect preview — undefined = use page.buttonEffect;
    *  null = preview 'flat'. */
   previewButtonEffect?: LinkPageButtonEffect | null | undefined;
+  /** Ephemeral animation preview — undefined = use page.buttonAnimation;
+   *  null = preview 'none'. */
+  previewButtonAnimation?: LinkPageButtonAnimation | null | undefined;
   /** Owner's resolved tier — determines whether the paid effect preview
    *  downgrades to 'flat' in the mirror (defence in depth). */
   ownerTier?: 'free' | 'creator' | 'business' | 'pro';
+  /** Owner directive 2026-12-30: live product inventory for Product
+   *  Showcase preview. Pre-filtered server-side (published, not
+   *  sold-out). Resolved to snapshots in order of
+   *  `page.productShowcase.productIds`. */
+  shopProducts?: readonly {
+    id: string;
+    name: string;
+    priceMinor: number;
+    currency: string;
+    image: string | null;
+  }[];
 }) {
   const headerAlignClass =
     design.headerAlign === 'left'
@@ -3310,6 +3767,30 @@ function LivePreview({
   const buttonEffectClasses = effectiveButtonEffect
     ? getButtonEffectDefinition(effectiveButtonEffect).classes
     : '';
+  // Owner directive 2026-12-30: resolve the active animation (free +
+  // paid) with preview-on-lock. ownerTier gate is defence in depth —
+  // the DesignPanel already prevents persisting a locked animation.
+  const effectiveButtonAnimationStored =
+    previewButtonAnimation !== undefined ? previewButtonAnimation : (page.buttonAnimation ?? null);
+  const effectiveButtonAnimation = effectiveButtonAnimationStored && isButtonAnimationAllowed(
+    effectiveButtonAnimationStored,
+    ownerTier,
+  )
+    ? effectiveButtonAnimationStored
+    : (previewButtonAnimation !== undefined
+        ? previewButtonAnimation
+        : resolveButtonAnimation(effectiveButtonAnimationStored, ownerTier));
+  const buttonAnimationClass = effectiveButtonAnimation
+    ? LINK_PAGE_BUTTON_ANIMATIONS.find((a) => a.id === effectiveButtonAnimation)?.className ?? ''
+    : '';
+  // Owner directive 2026-12-30: brightness shade applied via CSS filter.
+  // Normalised at the single clamp site so an out-of-range stored value
+  // never emits a broken filter string.
+  const shade = normaliseButtonShade(page.buttonColorShade);
+  const buttonFilter = buttonShadeFilter(shade);
+  const buttonInlineStyle: React.CSSProperties | undefined = buttonFilter
+    ? { filter: buttonFilter }
+    : undefined;
   const bgClass = rendered.usedPaletteFallback ? theme.palette.background : '';
   return (
     <div
@@ -3339,23 +3820,91 @@ function LivePreview({
           className={`pointer-events-none absolute inset-0 ${rendered.scrimClass}`}
         />
       )}
+      {/* Owner directive 2026-12-30: optional top-of-page hero band
+          (image or video, full width). When the owner opts into
+          showName the displayName is overlaid on the hero and the
+          header-strip name is collapsed so the hero alone carries the
+          brand. kind === 'none' or an absent hero falls through to the
+          legacy header-only layout below. */}
+      {page.hero && page.hero.kind !== 'none' && page.hero.src && (
+        <div
+          data-testid="link-page-preview-hero"
+          className="relative w-full h-40 overflow-hidden"
+        >
+          {page.hero.kind === 'video' ? (
+            <video
+              data-testid="link-page-preview-hero-video"
+              src={page.hero.src}
+              autoPlay
+              muted
+              loop
+              playsInline
+              preload="metadata"
+              aria-hidden="true"
+              className="absolute inset-0 w-full h-full object-cover motion-reduce:hidden"
+            />
+          ) : (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={page.hero.src}
+              alt=""
+              className="absolute inset-0 w-full h-full object-cover"
+              loading="eager"
+              decoding="sync"
+            />
+          )}
+          {page.hero.showName && (
+            <>
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/70 via-black/10 to-transparent"
+              />
+              <h2
+                className={`absolute inset-x-0 bottom-3 text-center px-4 ${design.headerFontClasses} ${design.headerExtraClasses} ${design.fontHeader} text-white drop-shadow-lg`}
+                data-testid="link-page-preview-hero-name"
+              >
+                {page.displayName}
+              </h2>
+            </>
+          )}
+        </div>
+      )}
+
       {/* Owner directive 2026-12-26: header content sits 15px below the
           iPhone earpiece/notch area so the avatar and name never collide
           visually with the chassis speaker cut-out. */}
       <div className={`relative w-full max-w-md px-5 ${design.headerPadTop} pb-6 flex flex-col ${headerAlignClass}`} style={{ marginTop: 15 }}>
         <div className={`relative ${design.avatarSize} ${design.avatarShape} ring-4 ${theme.palette.avatarRing} shadow-lg bg-white/5 overflow-hidden grid place-items-center`}>
           {page.avatarOverride ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={page.avatarOverride} alt={page.displayName} className="w-full h-full object-cover" loading="eager" decoding="sync" />
+            page.logoKind === 'video' ? (
+              <video
+                data-testid="link-page-preview-logo-video"
+                src={page.avatarOverride}
+                autoPlay
+                muted
+                loop
+                playsInline
+                preload="metadata"
+                aria-hidden="true"
+                className="w-full h-full object-cover motion-reduce:hidden"
+              />
+            ) : (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={page.avatarOverride} alt={page.displayName} className="w-full h-full object-cover" loading="eager" decoding="sync" />
+            )
           ) : (
             <span className={`text-3xl font-black ${design.headerExtraClasses} ${theme.palette.headerText}`} aria-hidden="true">
               {previewInitials(page.displayName)}
             </span>
           )}
         </div>
+        {/* When the hero renders its own name overlay, suppress the
+            header-strip title so the brand only appears once. */}
+        {!(page.hero && page.hero.kind !== 'none' && page.hero.src && page.hero.showName) && (
         <h2 className={`mt-4 ${design.headerFontClasses} ${design.headerExtraClasses} ${design.fontHeader} ${theme.palette.headerText}`}>
           {page.displayName}
         </h2>
+        )}
         {page.locationLabel && (
           <p className={`mt-1 ${design.locationFontClasses} ${theme.palette.subtleText}`}>
             {page.locationLabel}
@@ -3381,7 +3930,32 @@ function LivePreview({
         buttonAdaptClass={rendered.buttonAdaptClass}
         resolveLinkChrome={resolvePreviewLinkChrome}
         buttonEffectClasses={buttonEffectClasses}
+        buttonAnimationClass={buttonAnimationClass}
+        buttonInlineStyle={buttonInlineStyle}
       />
+
+      {/* Owner directive 2026-12-30: keyframes for the button-animation
+          catalogue. Declared inline on the preview so Tailwind's purge
+          pass never drops them (the class names are referenced from
+          button-palette.ts). The public renderer ships the same block
+          — the two surfaces agree pixel-for-pixel. */}
+      <style>{`
+        @keyframes nex-anim-float    { 0%,100%{transform:translateY(0)} 50%{transform:translateY(-4px)} }
+        @keyframes nex-anim-pulse    { 0%,100%{transform:scale(1)} 50%{transform:scale(1.03)} }
+        @keyframes nex-anim-bounce   { 0%,70%,100%{transform:translateY(0)} 80%{transform:translateY(-6px)} 90%{transform:translateY(-2px)} }
+        @keyframes nex-anim-dance    { 0%,100%{transform:translateX(0) rotate(0)} 25%{transform:translateX(-3px) rotate(-2deg)} 75%{transform:translateX(3px) rotate(2deg)} }
+        @keyframes nex-anim-wiggle   { 0%,100%{transform:rotate(0)} 25%{transform:rotate(-2deg)} 75%{transform:rotate(2deg)} }
+        @keyframes nex-anim-shake    { 0%,100%{transform:translateX(0)} 10%,30%,50%,70%,90%{transform:translateX(-2px)} 20%,40%,60%,80%{transform:translateX(2px)} }
+        .nex-anim-float   { animation: nex-anim-float  3s ease-in-out infinite; }
+        .nex-anim-pulse   { animation: nex-anim-pulse  2.4s ease-in-out infinite; }
+        .nex-anim-bounce  { animation: nex-anim-bounce 2.8s ease-in-out infinite; }
+        .nex-anim-dance   { animation: nex-anim-dance  1.8s ease-in-out infinite; }
+        .nex-anim-wiggle  { animation: nex-anim-wiggle 0.9s ease-in-out infinite; }
+        .nex-anim-shake   { animation: nex-anim-shake  0.8s ease-in-out infinite; }
+        @media (prefers-reduced-motion: reduce) {
+          .nex-anim-float,.nex-anim-pulse,.nex-anim-bounce,.nex-anim-dance,.nex-anim-wiggle,.nex-anim-shake { animation: none !important; }
+        }
+      `}</style>
 
       {page.description && (
         <div className="relative w-full max-w-md px-5 pt-2">
@@ -3389,6 +3963,52 @@ function LivePreview({
             {page.description}
           </p>
         </div>
+      )}
+
+      {/* Owner directive 2026-12-30: Product Showcase preview — builds
+          snapshots from the owner's Shop inventory in the owner-selected
+          order. Filters anything missing from the live Shop (deleted /
+          unpublished / sold-out already removed server-side) so the
+          phone shows what the public visitor will see. */}
+      {page.productShowcase?.enabled
+        && page.productShowcase.productIds.length > 0
+        && shopProducts.length > 0
+        && (() => {
+          const byId = new Map(shopProducts.map((p) => [p.id, p]));
+          const slug = page.publishedSlug ?? '';
+          const base = slug ? `/${slug}/p/` : '/p/';
+          const snapshots: LinkPageProductSnapshot[] = [];
+          for (const id of page.productShowcase.productIds.slice(0, PRODUCT_SHOWCASE_MAX)) {
+            const p = byId.get(id);
+            if (!p) continue;
+            snapshots.push({
+              id: p.id,
+              name: p.name,
+              priceMinor: p.priceMinor,
+              currency: p.currency as LinkPageProductSnapshot['currency'],
+              image: p.image,
+              href: `${base}${p.id}`,
+            });
+          }
+          if (snapshots.length === 0) return null;
+          return (
+            <ProductShowcaseSurface
+              style={page.productShowcase!.style}
+              products={snapshots}
+              theme={theme}
+              design={design}
+            />
+          );
+        })()}
+
+      {/* Owner directive 2026-12-30: Social Footer preview — mirrors
+          public rendering. Filters/sorts happen inside the surface. */}
+      {page.socialFooter?.enabled && (
+        <SocialFooterSurface
+          footer={page.socialFooter}
+          theme={theme}
+          design={design}
+        />
       )}
 
       <div className="relative mt-auto w-full max-w-md px-5 pt-8 pb-6 flex flex-col items-center">
@@ -3423,6 +4043,8 @@ function PreviewLinkList({
   buttonAdaptClass,
   resolveLinkChrome,
   buttonEffectClasses,
+  buttonAnimationClass = '',
+  buttonInlineStyle,
 }: {
   layout: LinkLayout;
   visibleLinks: readonly LinkEntry[];
@@ -3432,6 +4054,10 @@ function PreviewLinkList({
   /** Per-link cascade: link.color > page.buttonColor > theme palette. */
   resolveLinkChrome: (link: LinkEntry) => ButtonColorChrome | null;
   buttonEffectClasses: string;
+  /** Owner-chosen animation class applied to every button (free + paid). */
+  buttonAnimationClass?: string;
+  /** CSS filter / brightness applied to every button container. */
+  buttonInlineStyle?: React.CSSProperties;
 }) {
   const containerTestId = `link-page-preview-list-${layout}`;
 
@@ -3456,19 +4082,122 @@ function PreviewLinkList({
   const stackPadding = 'px-5';
   const gridPadding = 'px-3';
 
-  if (layout === 'icon-grid') {
+  if (layout === 'living-glass') {
+    // Owner directive 2026-12-30 — Living Glass editor preview.
+    // Mirrors the public renderer's variant selection and glass tokens so
+    // what the owner sees in the preview is what the visitor will see.
+    // Non-interactive by convention — uses <div> instead of <a>.
+    type V = 'hero' | 'image' | 'compact' | 'list';
+    const pick = (link: LinkEntry, isFirst: boolean): V => {
+      if (isFirst) return 'hero';
+      switch (link.category) {
+        case 'video': case 'shop': case 'booking': return 'hero';
+        case 'social': case 'music':               return 'compact';
+        default:                                   return 'list';
+      }
+    };
+    const span = (v: V): string => (v === 'compact' ? 'col-span-1' : 'col-span-2');
+    const glassBase =
+      'relative overflow-hidden bg-white/8 ring-1 ring-inset ring-white/15 backdrop-blur-xl shadow-[0_8px_30px_rgb(0,0,0,0.25)] rounded-3xl text-white';
     return (
-      <ul className={`${container} ${gridPadding} grid grid-cols-3 gap-2`} role="list" aria-label="Links preview" data-testid={containerTestId} data-layout={layout} data-sample={isSample || undefined}>
-        {effectiveLinks.map((link) => (
-          <li key={link.id} className="min-w-0">
-            <div data-testid={entryTestIdFor(link)} className={`group flex flex-col items-center gap-1 w-full py-2 ${buttonAdaptClass}`}>
-              <span className={`grid place-items-center w-11 h-11 rounded-full ${design.buttonShadow} ${previewButtonClass(theme, link.style ?? design.defaultButtonStyle, resolveLinkChrome(link), buttonEffectClasses)}`}>
-                <PreviewCategoryIcon category={link.category} />
-              </span>
-              <span className={`text-center text-[9px] font-semibold ${theme.palette.headerText} truncate w-full leading-tight`}>{link.title}</span>
-            </div>
-          </li>
-        ))}
+      <ul
+        className={`${container} ${gridPadding} grid grid-cols-2 gap-3`}
+        role="list"
+        aria-label="Links preview"
+        data-testid={containerTestId}
+        data-layout={layout}
+        data-sample={isSample || undefined}
+      >
+        {effectiveLinks.map((link, idx) => {
+          const v = pick(link, idx === 0);
+          const shared = `${glassBase} ${span(v)} min-w-0`;
+          if (v === 'hero') {
+            return (
+              <li key={link.id} className={span(v)}>
+                <div
+                  data-testid={entryTestIdFor(link)}
+                  className={`${glassBase} aspect-[16/10] w-full`}
+                >
+                  <div className="absolute inset-x-0 bottom-0 p-4">
+                    <h3 className="text-base font-semibold leading-tight line-clamp-2">{link.title}</h3>
+                  </div>
+                </div>
+              </li>
+            );
+          }
+          if (v === 'compact') {
+            return (
+              <li key={link.id} className={shared}>
+                <div
+                  data-testid={entryTestIdFor(link)}
+                  className={`${glassBase} aspect-square w-full flex flex-col items-center justify-center gap-2 p-3`}
+                >
+                  <span className="grid place-items-center w-10 h-10 rounded-2xl bg-white/10">
+                    <PreviewCategoryIcon category={link.category} />
+                  </span>
+                  <span className="text-xs font-semibold text-center leading-tight line-clamp-2 px-1">
+                    {link.title}
+                  </span>
+                </div>
+              </li>
+            );
+          }
+          // list
+          return (
+            <li key={link.id} className={span(v)}>
+              <div
+                data-testid={entryTestIdFor(link)}
+                className={`${glassBase} flex items-center gap-3 w-full px-4 py-3`}
+              >
+                <span className="flex-none grid place-items-center w-10 h-10 rounded-2xl bg-white/10">
+                  <PreviewCategoryIcon category={link.category} />
+                </span>
+                <div className="flex-1 min-w-0">
+                  <div className="text-sm font-semibold truncate">{link.title}</div>
+                </div>
+                <span className="flex-none opacity-60" aria-hidden="true">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M9 6l6 6-6 6" />
+                  </svg>
+                </span>
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    );
+  }
+
+  if (layout === 'icon-grid') {
+    // Owner directive 2026-12-30: round icon tiles are bigger (w-16
+    // from w-11) so the layout reads as a confident grid rather than
+    // tightly-packed dots. Caption length drives an auto-shrink rule —
+    // very short titles render at the base [11px] / tight tracking;
+    // longer titles step down to [9px] and may wrap onto a second
+    // line, so a 14-character label never clips mid-word.
+    return (
+      <ul className={`${container} ${gridPadding} grid grid-cols-3 gap-3`} role="list" aria-label="Links preview" data-testid={containerTestId} data-layout={layout} data-sample={isSample || undefined}>
+        {effectiveLinks.map((link) => {
+          const titleLen = link.title.length;
+          const captionCls =
+            titleLen <= 8  ? 'text-[11px] font-semibold truncate w-full leading-tight'
+            : titleLen <= 14 ? 'text-[10px] font-semibold w-full leading-tight line-clamp-2'
+            :                   'text-[9px]  font-semibold w-full leading-tight line-clamp-2';
+          return (
+            <li key={link.id} className="min-w-0">
+              <div
+                data-testid={entryTestIdFor(link)}
+                className={`group flex flex-col items-center gap-1.5 w-full py-2 ${buttonAdaptClass} ${buttonAnimationClass}`}
+                style={buttonInlineStyle}
+              >
+                <span className={`grid place-items-center w-16 h-16 rounded-full ${design.buttonShadow} ${previewButtonClass(theme, link.style ?? design.defaultButtonStyle, resolveLinkChrome(link), buttonEffectClasses)}`}>
+                  <PreviewCategoryIcon category={link.category} />
+                </span>
+                <span className={`text-center ${captionCls} ${theme.palette.headerText} break-words`}>{link.title}</span>
+              </div>
+            </li>
+          );
+        })}
       </ul>
     );
   }
@@ -3478,7 +4207,7 @@ function PreviewLinkList({
       <ul className={`${container} ${gridPadding} grid grid-cols-2 gap-2`} role="list" aria-label="Links preview" data-testid={containerTestId} data-layout={layout} data-sample={isSample || undefined}>
         {effectiveLinks.map((link) => (
           <li key={link.id} className="min-w-0">
-            <div data-testid={entryTestIdFor(link)} className={`group aspect-square flex flex-col items-center justify-center gap-1.5 w-full ${cardShapeClass(layout, design.buttonRadius)} ${design.buttonShadow} ${previewButtonClass(theme, link.style ?? design.defaultButtonStyle, resolveLinkChrome(link), buttonEffectClasses)} ${buttonAdaptClass}`}>
+            <div data-testid={entryTestIdFor(link)} className={`group aspect-square flex flex-col items-center justify-center gap-1.5 w-full ${cardShapeClass(layout, design.buttonRadius)} ${design.buttonShadow} ${previewButtonClass(theme, link.style ?? design.defaultButtonStyle, resolveLinkChrome(link), buttonEffectClasses)} ${buttonAdaptClass} ${buttonAnimationClass}`} style={buttonInlineStyle}>
               <span className="grid place-items-center w-8 h-8 rounded-full bg-current/10">
                 <PreviewCategoryIcon category={link.category} />
               </span>
@@ -3495,7 +4224,7 @@ function PreviewLinkList({
       <ul className={`${container} ${gridPadding} grid grid-cols-2 gap-1.5`} role="list" aria-label="Links preview" data-testid={containerTestId} data-layout={layout} data-sample={isSample || undefined}>
         {effectiveLinks.map((link) => (
           <li key={link.id} className="min-w-0">
-            <div data-testid={entryTestIdFor(link)} className={`group flex items-center gap-1.5 w-full px-2 py-1.5 ${design.buttonRadius} ${design.buttonShadow} text-[10px] font-semibold ${previewButtonClass(theme, link.style ?? design.defaultButtonStyle, resolveLinkChrome(link), buttonEffectClasses)} ${buttonAdaptClass}`}>
+            <div data-testid={entryTestIdFor(link)} className={`group flex items-center gap-1.5 w-full px-2 py-1.5 ${design.buttonRadius} ${design.buttonShadow} text-[10px] font-semibold ${previewButtonClass(theme, link.style ?? design.defaultButtonStyle, resolveLinkChrome(link), buttonEffectClasses)} ${buttonAdaptClass} ${buttonAnimationClass}`} style={buttonInlineStyle}>
               <span className="flex-none grid place-items-center w-5 h-5 rounded-full bg-current/10">
                 <PreviewCategoryIcon category={link.category} />
               </span>
@@ -3512,7 +4241,7 @@ function PreviewLinkList({
       <ul className={`${container} ${stackPadding} flex flex-col ${design.linkGap}`} role="list" aria-label="Links preview" data-testid={containerTestId} data-layout={layout} data-sample={isSample || undefined}>
         {effectiveLinks.map((link) => (
           <li key={link.id} className="min-w-0">
-            <div data-testid={entryTestIdFor(link)} className={`group relative flex items-center gap-2.5 w-full px-4 py-2.5 rounded-full ${design.buttonFontClasses} ${design.buttonShadow} ${previewButtonClass(theme, link.style ?? design.defaultButtonStyle, resolveLinkChrome(link), buttonEffectClasses)} ${buttonAdaptClass}`}>
+            <div data-testid={entryTestIdFor(link)} className={`group relative flex items-center gap-2.5 w-full px-4 py-2.5 rounded-full ${design.buttonFontClasses} ${design.buttonShadow} ${previewButtonClass(theme, link.style ?? design.defaultButtonStyle, resolveLinkChrome(link), buttonEffectClasses)} ${buttonAdaptClass} ${buttonAnimationClass}`} style={buttonInlineStyle}>
               <span className="flex-none grid place-items-center w-6 h-6 rounded-full bg-current/10">
                 <PreviewCategoryIcon category={link.category} />
               </span>
@@ -3532,7 +4261,8 @@ function PreviewLinkList({
         <li key={link.id}>
           <div
             data-testid={entryTestIdFor(link)}
-            className={`group relative flex items-center gap-3 w-full ${design.buttonPadding} ${design.buttonRadius} ${design.buttonFontClasses} ${design.buttonShadow} ${previewButtonClass(theme, link.style ?? design.defaultButtonStyle, resolveLinkChrome(link), buttonEffectClasses)} ${buttonAdaptClass}`}
+            className={`group relative flex items-center gap-3 w-full ${design.buttonPadding} ${design.buttonRadius} ${design.buttonFontClasses} ${design.buttonShadow} ${previewButtonClass(theme, link.style ?? design.defaultButtonStyle, resolveLinkChrome(link), buttonEffectClasses)} ${buttonAdaptClass} ${buttonAnimationClass}`}
+            style={buttonInlineStyle}
           >
             <span className={`flex-none grid place-items-center w-8 h-8 ${design.buttonRadius} bg-current/10`}>
               <PreviewCategoryIcon category={link.category} />
@@ -3853,6 +4583,7 @@ function AddLinkRow({
     url: string;
     category: LinkEntry['category'];
     color?: LinkPageButtonColor | null;
+    style?: LinkEntry['style'];
   }) => Promise<unknown>;
   /** Owner directive 2026-12-26 follow-up: when the user is previewing a
    *  locked paid layout, URL entry is blocked until they upgrade. */
@@ -3862,6 +4593,12 @@ function AddLinkRow({
   const [url, setUrl] = useState('');
   const [category, setCategory] = useState<LinkEntry['category']>('website');
   const [color, setColor] = useState<LinkPageButtonColor | null>(null);
+  // Owner directive 2026-12-29: surface button fill (Solid vs Outline etc.)
+  // at add-time so users see they can design colour, icon and rim BEFORE
+  // leaving thinking it's locked. 'filled' = SOLID with auto-contrasting
+  // text per `button-palette.ts` (e.g. amber-500 → text-amber-950,
+  // red-600 → text-white, white → text-ink-900). 'outlined' = rim-only.
+  const [style, setStyle] = useState<NonNullable<LinkEntry['style']>>('filled');
   const [working, setWorking] = useState(false);
   const [touchedUrl, setTouchedUrl] = useState(false);
 
@@ -3872,6 +4609,27 @@ function AddLinkRow({
     : (validateLinkUrl(trimmedUrl).ok ? null : 'Enter a valid https:// URL');
   const canSubmit = trimmedTitle.length > 0 && trimmedUrl.length > 0 && urlError === null && !working && !disabled;
   const showUrlError = touchedUrl && urlError !== null;
+
+  // Preview chrome — reuses the single source of truth so the tile
+  // the user sees is exactly what the live Link Page will render.
+  const previewChrome = composeButtonChromeClass({
+    themeId: 'classic',
+    buttonStyle: style,
+    buttonColor: color,
+    buttonEffect: null,
+    ownerTier: 'free',
+  });
+
+  const STYLE_OPTIONS: ReadonlyArray<{
+    id: NonNullable<LinkEntry['style']>;
+    label: string;
+    hint: string;
+  }> = [
+    { id: 'filled',   label: 'Solid',   hint: 'Full colour + auto text' },
+    { id: 'outlined', label: 'Outline', hint: 'Rim only, see-through' },
+    { id: 'soft',     label: 'Soft',    hint: 'Tinted panel' },
+    { id: 'glass',    label: 'Glass',   hint: 'Translucent' },
+  ];
 
   return (
     <div
@@ -3915,11 +4673,51 @@ function AddLinkRow({
           </p>
         )}
       </label>
-      {/* Per-link solid colour picker (owner directive 2026-12-26 Option A).
-          All swatches free; inherit = use the page buttonColor / theme. */}
-      <div className="mb-2">
-        <span className="block text-[10px] font-semibold text-ink-500 mb-1">Button colour</span>
-        <div className="grid grid-cols-7 gap-1.5" role="radiogroup" aria-label="New link button colour">
+
+      {/* Design-first panel — colour + fill + icon surfaced at add-time
+          per owner directive 2026-12-29 so users do not think buttons
+          are locked to one look. */}
+      <div className="mb-2 rounded-lg border border-ink-200 bg-white/70 p-2.5">
+        <div className="flex items-center justify-between mb-1.5">
+          <span className="text-[10px] font-bold text-ink-600 uppercase tracking-wider">Design your button</span>
+          <span className="text-[9px] font-medium text-ink-400">Changeable later</span>
+        </div>
+
+        {/* Button fill style (Solid / Outline / Soft / Glass). */}
+        <span className="block text-[10px] font-semibold text-ink-500 mb-1">Fill</span>
+        <div className="grid grid-cols-4 gap-1.5 mb-2" role="radiogroup" aria-label="New link button fill style">
+          {STYLE_OPTIONS.map((opt) => {
+            const active = style === opt.id;
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                role="radio"
+                aria-checked={active}
+                data-testid={`link-page-add-style-${opt.id}`}
+                data-active={active ? 'true' : 'false'}
+                onClick={() => setStyle(opt.id)}
+                disabled={disabled}
+                title={opt.hint}
+                className={`flex flex-col items-center justify-center gap-1 rounded-md border-2 px-1.5 py-1.5 text-[10px] font-semibold transition-colors
+                  ${active
+                    ? 'border-brand-500 bg-brand-500/10 text-ink-900'
+                    : 'border-ink-200 bg-white text-ink-600 hover:border-ink-400'}`}
+              >
+                <span
+                  aria-hidden="true"
+                  className={`${composeButtonChromeClass({ themeId: 'classic', buttonStyle: opt.id, buttonColor: color, buttonEffect: null, ownerTier: 'free' })} inline-block w-full h-4 rounded-sm`}
+                />
+                {opt.label}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Per-link solid colour picker (owner directive 2026-12-26 Option A).
+            All swatches free; inherit = use the page buttonColor / theme. */}
+        <span className="block text-[10px] font-semibold text-ink-500 mb-1">Colour</span>
+        <div className="grid grid-cols-7 gap-1.5 mb-2" role="radiogroup" aria-label="New link button colour">
           <button
             type="button"
             role="radio"
@@ -3961,17 +4759,34 @@ function AddLinkRow({
             );
           })}
         </div>
-      </div>
-      <div className="flex items-center gap-2">
+
+        {/* Icon (category) — also drives the little glyph on the button. */}
+        <span className="block text-[10px] font-semibold text-ink-500 mb-1">Icon</span>
         <select
           value={category}
           onChange={(e) => setCategory(e.target.value as LinkEntry['category'])}
           data-testid="link-page-add-category"
           disabled={disabled}
-          className="flex-1 rounded-md border border-ink-200 px-2 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-brand-500/40"
+          className="w-full rounded-md border border-ink-200 px-2 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-brand-500/40"
         >
           {LINK_CATEGORIES.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
         </select>
+
+        {/* Live preview — so users see solid vs rim + auto-contrast text
+            before they commit. */}
+        <div className="mt-2">
+          <span className="block text-[10px] font-semibold text-ink-500 mb-1">Preview</span>
+          <div
+            data-testid="link-page-add-preview"
+            className={`${previewChrome} w-full rounded-md px-3 py-2 text-sm font-semibold text-center truncate`}
+          >
+            {trimmedTitle.length > 0 ? trimmedTitle : 'Your button'}
+          </div>
+        </div>
+      </div>
+
+      <div className="flex items-center gap-2">
+        <div className="flex-1" />
         <button
           type="button"
           disabled={!canSubmit}
@@ -3982,12 +4797,14 @@ function AddLinkRow({
               title: trimmedTitle,
               url: trimmedUrl,
               category,
+              style,
               ...(color !== null ? { color } : {}),
             });
             setWorking(false);
             setTitle('');
             setUrl('');
             setColor(null);
+            setStyle('filled');
             setTouchedUrl(false);
           }}
           className="px-3.5 py-2 rounded-md bg-brand-600 text-white text-xs font-semibold shadow-sm disabled:opacity-50 disabled:shadow-none hover:bg-brand-700 transition-colors"
@@ -4068,9 +4885,17 @@ function IconPlus() {
 function AdvancedPanel({
   page,
   onPatch,
+  shopProducts = [],
 }: {
   page: LinkPage;
   onPatch: (patch: Partial<Record<string, unknown>>) => Promise<void> | void;
+  shopProducts?: readonly {
+    id: string;
+    name: string;
+    priceMinor: number;
+    currency: string;
+    image: string | null;
+  }[];
 }) {
   const [contact, setContact] = useState<LinkPageContactActions>({
     phone: page.contactActions?.phone ?? '',
@@ -4095,6 +4920,81 @@ function AdvancedPanel({
 
   const [newTestimonial, setNewTestimonial] = useState({ quote: '', author: '', context: '' });
   const [newGallery, setNewGallery] = useState({ url: '', caption: '' });
+
+  // Owner directive 2026-12-30 — Product Showcase + Social Footer editor
+  // state. Showcase stores id references only; the renderer resolves
+  // snapshots from the owner's Shop so there is no duplicate catalogue.
+  const [showcase, setShowcase] = useState<LinkPageProductShowcase>({
+    enabled: page.productShowcase?.enabled ?? false,
+    style: page.productShowcase?.style ?? 'carousel',
+    productIds: page.productShowcase?.productIds ?? [],
+  });
+  const [social, setSocial] = useState<LinkPageSocialFooter>({
+    enabled: page.socialFooter?.enabled ?? false,
+    heading: page.socialFooter?.heading ?? null,
+    items: page.socialFooter?.items ?? [],
+  });
+
+  function patchShowcase(next: LinkPageProductShowcase) {
+    setShowcase(next);
+    void onPatch({ productShowcase: next });
+  }
+  function patchSocial(next: LinkPageSocialFooter) {
+    setSocial(next);
+    void onPatch({ socialFooter: next });
+  }
+  function toggleShowcaseProduct(id: string) {
+    const exists = showcase.productIds.includes(id);
+    const nextIds = exists
+      ? showcase.productIds.filter((x) => x !== id)
+      : [...showcase.productIds, id].slice(0, PRODUCT_SHOWCASE_MAX);
+    patchShowcase({ ...showcase, productIds: nextIds });
+  }
+  function moveShowcaseProduct(id: string, dir: -1 | 1) {
+    const ids = [...showcase.productIds];
+    const i = ids.indexOf(id);
+    const j = i + dir;
+    if (i < 0 || j < 0 || j >= ids.length) return;
+    [ids[i], ids[j]] = [ids[j]!, ids[i]!];
+    patchShowcase({ ...showcase, productIds: ids });
+  }
+  function upsertSocialLink(platform: LinkPageSocialPlatform, url: string) {
+    const existingIdx = social.items.findIndex((i) => i.platform === platform);
+    const trimmed = url.trim();
+    if (existingIdx >= 0) {
+      const next = [...social.items];
+      const existing = next[existingIdx]!;
+      if (trimmed === '') {
+        // Empty → remove the link so the public page doesn't render an empty chip.
+        next.splice(existingIdx, 1);
+      } else {
+        next[existingIdx] = { ...existing, url: trimmed };
+      }
+      patchSocial({ ...social, items: next });
+      return;
+    }
+    if (trimmed === '') return;
+    const order = social.items.length;
+    patchSocial({
+      ...social,
+      items: [
+        ...social.items,
+        {
+          id: `s_${Math.random().toString(36).slice(2, 10)}`,
+          platform,
+          url: trimmed,
+          enabled: true,
+          order,
+        },
+      ],
+    });
+  }
+  function toggleSocialLink(platform: LinkPageSocialPlatform) {
+    const next = social.items.map((i) =>
+      i.platform === platform ? { ...i, enabled: !i.enabled } : i,
+    );
+    patchSocial({ ...social, items: next });
+  }
 
   function toggleBadge(id: LinkPageEcosystemBadgeId) {
     const next = badges.includes(id) ? badges.filter((b) => b !== id) : [...badges, id];
@@ -4344,6 +5244,188 @@ function AdvancedPanel({
           onBlur={() => void onPatch({ enquiryForm: enquiry })}
           placeholder="you@example.com"
         />
+      </section>
+
+      {/* Product Showcase — Owner directive 2026-12-30.
+          Reuses the owner's existing NEX Shop products (listProductsByShop);
+          there is NO duplicate catalogue in the Link Page record. */}
+      <section data-testid="advanced-products">
+        <h3 className="text-sm font-semibold text-ink-700 mb-2">Product showcase</h3>
+        <p className="text-xs text-ink-500 mb-2">
+          Highlight products from your NEX Shop. {showcase.productIds.length} / {PRODUCT_SHOWCASE_MAX} selected.
+        </p>
+        <label className="flex items-center gap-2 mb-2 text-sm">
+          <input
+            type="checkbox"
+            checked={showcase.enabled}
+            onChange={(e) => patchShowcase({ ...showcase, enabled: e.target.checked })}
+            data-testid="advanced-products-enabled"
+          />
+          Show products on public page
+        </label>
+        <div className="flex items-center gap-2 mb-3" role="radiogroup" aria-label="Product showcase style">
+          {(['carousel', 'grid'] as LinkPageProductShowcaseStyle[]).map((s) => {
+            const active = showcase.style === s;
+            return (
+              <button
+                key={s}
+                type="button"
+                role="radio"
+                aria-checked={active}
+                data-testid={`advanced-products-style-${s}`}
+                data-active={active ? 'true' : 'false'}
+                onClick={() => patchShowcase({ ...showcase, style: s })}
+                className={`px-3 py-1.5 text-xs font-semibold rounded border transition-colors ${active ? 'bg-brand-600 text-white border-brand-600' : 'bg-white text-ink-700 border-ink-200 hover:border-ink-400'}`}
+              >
+                {s === 'carousel' ? 'Carousel (swipe)' : 'Grid (2-up)'}
+              </button>
+            );
+          })}
+        </div>
+        {shopProducts.length === 0 ? (
+          <p className="text-xs text-ink-500 italic" data-testid="advanced-products-empty">
+            No products yet — add products in your Shop to enable this section.
+          </p>
+        ) : (
+          <>
+            {showcase.productIds.length > 0 && (
+              <div className="mb-3">
+                <p className="text-[11px] font-semibold uppercase tracking-wide text-ink-500 mb-1">Selected order</p>
+                <ul className="flex flex-col gap-1" data-testid="advanced-products-selected">
+                  {showcase.productIds.map((id, idx) => {
+                    const p = shopProducts.find((x) => x.id === id);
+                    if (!p) return null;
+                    return (
+                      <li key={id} className="flex items-center gap-2 p-1.5 bg-ink-50 rounded text-xs">
+                        <span className="flex-1 min-w-0 truncate">{p.name}</span>
+                        <button
+                          type="button"
+                          aria-label={`Move ${p.name} up`}
+                          disabled={idx === 0}
+                          onClick={() => moveShowcaseProduct(id, -1)}
+                          data-testid={`advanced-products-up-${id}`}
+                          className="px-1.5 py-0.5 border border-ink-200 rounded disabled:opacity-30"
+                        >
+                          ↑
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={`Move ${p.name} down`}
+                          disabled={idx === showcase.productIds.length - 1}
+                          onClick={() => moveShowcaseProduct(id, 1)}
+                          data-testid={`advanced-products-down-${id}`}
+                          className="px-1.5 py-0.5 border border-ink-200 rounded disabled:opacity-30"
+                        >
+                          ↓
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={`Remove ${p.name}`}
+                          onClick={() => toggleShowcaseProduct(id)}
+                          data-testid={`advanced-products-remove-${id}`}
+                          className="px-1.5 py-0.5 text-rose-600 hover:text-rose-700"
+                        >
+                          ✕
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            )}
+            <p className="text-[11px] font-semibold uppercase tracking-wide text-ink-500 mb-1">Shop products</p>
+            <ul className="grid grid-cols-2 gap-2" data-testid="advanced-products-picker">
+              {shopProducts.map((p) => {
+                const picked = showcase.productIds.includes(p.id);
+                const atCap = !picked && showcase.productIds.length >= PRODUCT_SHOWCASE_MAX;
+                return (
+                  <li key={p.id}>
+                    <button
+                      type="button"
+                      aria-pressed={picked}
+                      data-testid={`advanced-products-toggle-${p.id}`}
+                      data-picked={picked ? 'true' : 'false'}
+                      disabled={atCap}
+                      onClick={() => toggleShowcaseProduct(p.id)}
+                      className={`w-full flex items-center gap-2 p-1.5 border rounded text-left text-xs transition-colors ${picked ? 'border-brand-600 bg-brand-50' : 'border-ink-200 hover:border-ink-400 bg-white'} disabled:opacity-40 disabled:cursor-not-allowed`}
+                    >
+                      {p.image ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img src={p.image} alt="" className="w-9 h-9 object-cover rounded flex-none" />
+                      ) : (
+                        <span aria-hidden="true" className="w-9 h-9 bg-ink-100 rounded flex-none" />
+                      )}
+                      <span className="flex-1 min-w-0 truncate">{p.name}</span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </>
+        )}
+      </section>
+
+      {/* Social Media Footer — Owner directive 2026-12-30.
+          Eight pre-defined platforms + an open "Website" slot. Empty URL
+          removes the chip; https:// is enforced by the server validator
+          (WhatsApp accepts a raw phone number which is normalised). */}
+      <section data-testid="advanced-social">
+        <h3 className="text-sm font-semibold text-ink-700 mb-2">Social media footer</h3>
+        <label className="flex items-center gap-2 mb-2 text-sm">
+          <input
+            type="checkbox"
+            checked={social.enabled}
+            onChange={(e) => patchSocial({ ...social, enabled: e.target.checked })}
+            data-testid="advanced-social-enabled"
+          />
+          Show social row on public page
+        </label>
+        <LabeledInput
+          label="Heading (optional)"
+          testid="advanced-social-heading"
+          value={social.heading ?? ''}
+          onChange={(v) => setSocial({ ...social, heading: v })}
+          onBlur={() => patchSocial(social)}
+          placeholder="Find me elsewhere"
+        />
+        <div className="mt-2 flex flex-col gap-2">
+          {SOCIAL_PLATFORM_ORDER.map((platform) => {
+            const existing = social.items.find((i) => i.platform === platform);
+            const url = existing?.url ?? '';
+            const enabled = existing?.enabled ?? true;
+            return (
+              <div key={platform} className="flex items-center gap-2">
+                <span className="w-7 h-7 grid place-items-center text-ink-600 flex-none" aria-hidden="true">
+                  <SocialGlyph platform={platform} size={18} />
+                </span>
+                <label className="flex-1 min-w-0">
+                  <span className="sr-only">{SOCIAL_PLATFORM_LABELS[platform]} URL</span>
+                  <input
+                    type="text"
+                    defaultValue={url}
+                    placeholder={platform === 'whatsapp' ? '+62 812 …' : `https://… (${SOCIAL_PLATFORM_LABELS[platform]})`}
+                    onBlur={(e) => upsertSocialLink(platform, e.target.value)}
+                    data-testid={`advanced-social-${platform}-url`}
+                    className="w-full px-2 py-1.5 border border-ink-200 rounded text-sm focus:outline-none focus:border-brand-600"
+                  />
+                </label>
+                {existing && (
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={enabled}
+                    data-testid={`advanced-social-${platform}-toggle`}
+                    onClick={() => toggleSocialLink(platform)}
+                    title={enabled ? 'Hide this link' : 'Show this link'}
+                    className={`px-2 py-1 text-[11px] font-semibold rounded border transition-colors ${enabled ? 'bg-brand-600 text-white border-brand-600' : 'bg-white text-ink-500 border-ink-200'}`}
+                  >
+                    {enabled ? 'On' : 'Off'}
+                  </button>
+                )}
+              </div>
+            );
+          })}
+        </div>
       </section>
 
       {/* Ecosystem badges */}

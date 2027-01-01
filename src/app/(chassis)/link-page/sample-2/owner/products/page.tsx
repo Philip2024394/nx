@@ -156,6 +156,13 @@ export default function Sample2OwnerProductsPage() {
                     <span className="h-2 w-px bg-white/15" />
                     <span className={stockTone(p.stock)}>{stockLabel(p.stock)}</span>
                   </div>
+                  <Link
+                    href={`/link-page/sample-2/owner/products/${p.slug}/sales-modes`}
+                    prefetch={false}
+                    className="mt-1 inline-flex w-fit items-center gap-1 rounded-full bg-orange-500/15 px-2 py-0.5 text-[10px] font-semibold text-orange-200 ring-1 ring-inset ring-orange-300/30 hover:bg-orange-500/25"
+                  >
+                    Sales modes
+                  </Link>
                 </div>
                 <Link
                   href={`/link-page/sample-2/owner/products/${p.slug}/edit`}

@@ -7,7 +7,12 @@
  * 2026-12-19 refinement: menu destinations must not escape the NEX
  * container). Deep-linked /privacy continues to work unchanged for
  * bookmarks, search engines and users arriving from outside the app.
+ *
+ * Chrome owner directive 2026-12-30: route through LegalPageShell so
+ * the surface wears the same identity header + wallpaper the Settings
+ * hub uses.
  */
+import LegalPageShell from '@/components/legal/LegalPageShell';
 import PrivacyContent from '@/components/legal/PrivacyContent';
 
 export const metadata = {
@@ -15,17 +20,16 @@ export const metadata = {
   description: 'How NEX collects, uses and protects personal information.',
 };
 
-export const dynamic = 'force-static';
+export const dynamic = 'force-dynamic';
 
-// Layout policy (owner directive, sealed): on desktop this page
-// renders inside the iPhone chassis via <PhoneFrame/>; on mobile the
-// chassis is dropped.
 export default function PrivacyPage() {
   return (
-    <main className="min-h-screen bg-ink-50/50 sm:bg-ink-100/40">
-      <div className="px-5 py-10">
-        <PrivacyContent />
-      </div>
-    </main>
+    <LegalPageShell
+      title="Privacy policy"
+      subtitle="How we protect your data."
+      data-testid="privacy-page"
+    >
+      <PrivacyContent />
+    </LegalPageShell>
   );
 }

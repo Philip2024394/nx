@@ -88,68 +88,63 @@ export default function Sample2ProductsPage() {
           </div>
         )}
 
-        {/* ─── Product grid ────────────────────────────────────────── */}
+        {/* ─── Product grid ──────────────────────────────────────────
+            Owner directive 2026-12-31: whole tile is a single Link —
+            the previous design had a separate "View Details" button
+            underneath the image which cost ~40px per row (~160px over
+            four rows) and pushed the iPhone chassis past viewport on
+            desktop. Image switched from aspect-square to aspect-[5/4]
+            (landscape) which shaves another ~70px per row. Stock +
+            price now share a single row. Grid gap tightened. */}
         {products.length > 0 && (
-          <ul className="grid grid-cols-2 gap-3">
+          <ul className="grid grid-cols-2 gap-2">
             {products.map((p) => (
-              <li
-                key={p.slug}
-                className="relative flex flex-col gap-2 rounded-2xl bg-black/55 p-2 ring-1 ring-inset ring-white/10 backdrop-blur-sm"
-              >
+              <li key={p.slug}>
                 <Link
                   href={`/link-page/sample-2/products/${p.slug}`}
                   prefetch={false}
-                  className="relative flex aspect-square items-center justify-center overflow-hidden rounded-xl"
-                  style={p.imageDataUrl ? undefined : { backgroundImage: panelBackground(p.gradient) }}
+                  className="group relative flex h-full flex-col gap-1.5 rounded-2xl bg-black/55 p-1.5 ring-1 ring-inset ring-white/10 backdrop-blur-sm transition-colors hover:ring-orange-300/40"
                 >
-                  {p.imageDataUrl ? (
-                    /* eslint-disable-next-line @next/next/no-img-element */
-                    <img
-                      src={p.imageDataUrl}
-                      alt={p.name}
-                      className="h-full w-full object-cover"
-                    />
-                  ) : (
-                    <>
-                      <span className="absolute inset-0 bg-[radial-gradient(60%_50%_at_50%_80%,rgba(255,110,20,0.10),transparent_70%)]" />
-                      <span className="relative px-2 text-center text-[9px] font-medium uppercase tracking-wide text-white/55">
-                        {p.name}
+                  <div
+                    className="relative flex aspect-[5/4] items-center justify-center overflow-hidden rounded-xl"
+                    style={p.imageDataUrl ? undefined : { backgroundImage: panelBackground(p.gradient) }}
+                  >
+                    {p.imageDataUrl ? (
+                      /* eslint-disable-next-line @next/next/no-img-element */
+                      <img
+                        src={p.imageDataUrl}
+                        alt={p.name}
+                        className="h-full w-full object-cover"
+                      />
+                    ) : (
+                      <>
+                        <span className="absolute inset-0 bg-[radial-gradient(60%_50%_at_50%_80%,rgba(255,110,20,0.10),transparent_70%)]" />
+                        <span className="relative px-2 text-center text-[9px] font-medium uppercase tracking-wide text-white/55">
+                          {p.name}
+                        </span>
+                      </>
+                    )}
+                    <span className="absolute left-1.5 top-1.5 inline-flex items-center rounded-full bg-black/60 px-1.5 py-0.5 text-[8.5px] font-semibold uppercase tracking-wider text-orange-200 ring-1 ring-inset ring-orange-300/40">
+                      {CATEGORY_LABEL[p.category]}
+                    </span>
+                  </div>
+
+                  <div className="flex flex-1 flex-col px-0.5 pb-0.5">
+                    <div className="truncate text-[12px] font-semibold text-white">
+                      {p.name}
+                    </div>
+                    <div className="truncate text-[10px] text-white/60">
+                      {p.tagline}
+                    </div>
+                    <div className="mt-0.5 flex items-center justify-between gap-1">
+                      <span className="text-[11px] font-semibold text-orange-300">
+                        {formatSample2Price(p.priceMinor)}
                       </span>
-                    </>
-                  )}
-                  <span className="absolute left-2 top-2 inline-flex items-center rounded-full bg-black/60 px-2 py-0.5 text-[8.5px] font-semibold uppercase tracking-wider text-orange-200 ring-1 ring-inset ring-orange-300/40">
-                    {CATEGORY_LABEL[p.category]}
-                  </span>
-                </Link>
-
-                <div className="flex-1 px-0.5">
-                  <div className="truncate text-[12px] font-semibold text-white">
-                    {p.name}
+                      <span className={`truncate text-[9.5px] ${stockTone(p.stock)}`}>
+                        {stockLabel(p.stock)}
+                      </span>
+                    </div>
                   </div>
-                  <div className="truncate text-[10px] text-white/60">
-                    {p.tagline}
-                  </div>
-                  <div className={`mt-0.5 text-[9.5px] ${stockTone(p.stock)}`}>
-                    {stockLabel(p.stock)}
-                  </div>
-                  <div className="mt-1 text-[11px] font-semibold text-orange-300">
-                    {formatSample2Price(p.priceMinor)}
-                  </div>
-                </div>
-
-                <Link
-                  href={`/link-page/sample-2/products/${p.slug}`}
-                  prefetch={false}
-                  className="inline-flex items-center justify-center gap-1 rounded-full px-2 py-1 text-[10px] font-semibold text-white ring-1 ring-inset ring-orange-300/40"
-                  style={{
-                    backgroundImage:
-                      'linear-gradient(90deg, #ff8a2a 0%, #ff5a00 100%)',
-                  }}
-                >
-                  View Details
-                  <span className="h-2.5 w-2.5">
-                    <Sample2Icon k="arrowRight" />
-                  </span>
                 </Link>
               </li>
             ))}

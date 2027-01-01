@@ -4,6 +4,8 @@
  * or inventory system. Purely a design preview.
  */
 
+import type { CommercialModes } from '../commerce/commercial-modes.ts';
+
 export type Sample2Category = 'standard' | 'pro' | 'specialist';
 export type Sample2Stock = 'in_stock' | 'low_stock' | 'made_to_order';
 
@@ -36,6 +38,13 @@ export interface Sample2Product {
    * hero image. Owner-upload only.
    */
   videoDataUrl?: string | null;
+  /**
+   * Commercial-modes vector (retail / wholesale / dropship / reseller /
+   * private-label). Absent on the static scaffolder fallback catalogue;
+   * populated for owner-authored products. Destination pages read this
+   * via the shared eligibility library.
+   */
+  commercialModes?: CommercialModes;
 }
 
 export const PANEL_PRO_GRADIENT =
