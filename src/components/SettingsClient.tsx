@@ -87,27 +87,24 @@ export default function SettingsClient({ user }: Props) {
   const nexId = user.nexId;
 
   return (
-    <div className="relative min-h-full sm:min-h-[760px] w-full overflow-hidden text-white">
-      {/* ─── Stormy sunset construction wallpaper + dark scrim ──── *
-          Settings and NEX Directory share this asset per owner
-          directive 2026-12-31 — the construction-silhouette skyline
-          reads as "under construction / in progress", which fits the
-          settings-and-config tone. */}
-      <div
-        aria-hidden="true"
-        className="absolute inset-0 -z-10"
-        style={{
-          backgroundImage: "url('/nex-wallpaper-stormy.png')",
-          backgroundSize: 'cover',
-          backgroundPosition: 'center',
-          backgroundRepeat: 'no-repeat',
-        }}
-      />
-      <div
-        aria-hidden="true"
-        className="absolute inset-0 -z-10 bg-gradient-to-b from-black/45 via-black/45 to-black/75"
-      />
-
+    <div
+      className="relative min-h-full w-full text-white"
+      style={{
+        // Stormy wallpaper + dark scrim painted as ONE stacked
+        // background-image on the root element itself so the image
+        // follows the FULL content height (to the footer edge) rather
+        // than only the parent's computed viewport height. Shared
+        // with /settings/chat and /nex-directory per owner directive
+        // 2026-12-31 — the construction-silhouette skyline reads as
+        // "under construction / in progress" and fits the settings-
+        // and-config tone.
+        backgroundImage:
+          "linear-gradient(to bottom, rgba(0,0,0,0.45), rgba(0,0,0,0.45) 50%, rgba(0,0,0,0.75)), url('/nex-wallpaper-stormy.png')",
+        backgroundSize: 'cover, cover',
+        backgroundPosition: 'center, center',
+        backgroundRepeat: 'no-repeat, no-repeat',
+      }}
+    >
       <div className="relative mx-auto flex w-full max-w-md flex-col gap-4 px-5 pt-5">
         {/* ─── Brand header ──────────────────────────────────────── */}
         <header className="flex items-center gap-3">
