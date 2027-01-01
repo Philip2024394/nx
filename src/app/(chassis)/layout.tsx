@@ -58,6 +58,7 @@ import { usePathname } from 'next/navigation';
 import PhoneFrame from '@/components/PhoneFrame';
 import GlobalFooter from '@/components/GlobalFooter';
 import { shouldShowFooter } from '@/lib/navigation/footerVisibility';
+import { Sample2InstallButton } from '@/lib/sample-2/InstallButton';
 
 const SAMPLE_2_DESKTOP_BG = '/link-page/decor/sample-2-desktop-skyline.png';
 
@@ -215,6 +216,55 @@ export default function ChassisLayout({ children }: { children: ReactNode }) {
               anchors to the phone panel rather than the viewport. */}
           {showFooter && <GlobalFooter />}
         </PhoneFrame>
+      </div>
+
+      {/* Desktop/tablet-only bottom-left "Add to home screen" install
+          button — mirrors the sample-2 desktop surround treatment so the
+          main NX app gets the same PWA install affordance on desktop.
+          `placement="desktop-brand"` renders via portal to document.body
+          so the fixed-positioned button escapes the chassis wrapper's
+          `sm:scale-[0.88]` transform (which would otherwise scope
+          `fixed` to that ancestor). Hidden on mobile where the user is
+          already inside the phone. Component handles `beforeinstallprompt`
+          for Chrome/Edge/Android and opens an iOS instructional overlay
+          on Safari. */}
+      <Sample2InstallButton
+        brandMark="N"
+        brandLabel="nexapp.id"
+        subtitle="Add to home screen"
+        placement="desktop-brand"
+      />
+
+      {/* Desktop/tablet-only brand signature, bottom-right of the
+          surround — matching the sample-2 treatment. "nexapp.id" text
+          paired with a rounded-square orange "N" monogram so the
+          desktop canvas reads as the NX product. Hidden on mobile
+          (`hidden sm:flex`) where the phone content fills the screen
+          edge-to-edge and no surround is visible. `pointer-events-none`
+          so it never intercepts clicks on the phone. */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute bottom-6 right-8 z-20 hidden items-center gap-3 drop-shadow-[0_6px_20px_rgba(0,0,0,0.7)] sm:flex"
+      >
+        <span
+          className="whitespace-nowrap bg-gradient-to-b from-[#ffb45a] to-[#ff5a00] bg-clip-text text-[40px] font-black italic leading-none text-transparent"
+          style={{ letterSpacing: '-0.015em' }}
+        >
+          nexapp.id
+        </span>
+        <span
+          className="flex h-12 w-12 items-center justify-center rounded-xl text-white ring-1 ring-inset ring-orange-300/40 shadow-[0_8px_22px_rgba(255,120,30,0.45)]"
+          style={{
+            backgroundImage: 'linear-gradient(135deg, #ff8a2a 0%, #ff5a00 100%)',
+            fontFamily: 'serif',
+            fontStyle: 'italic',
+            fontWeight: 900,
+            fontSize: 26,
+            letterSpacing: '-0.02em',
+          }}
+        >
+          N
+        </span>
       </div>
     </main>
   );
