@@ -23,6 +23,18 @@
  * one-liner on every page. Honesty posture preserved from MobileSplash:
  * Sign In does not fake credential auth — it opens the SignInNotice
  * that offers Claim as the real identity path.
+ *
+ * Visual standard (owner directive 2027-01-01, REFERENCE IMAGE):
+ *   • Dark translucent pill container (bg-black/70 + backdrop-blur-md)
+ *     — carries the footer above the scrolling page content so content
+ *     that runs behind the footer does not bleed through as noise.
+ *   • Thin orange rim (ring-1 ring-orange-400/50).
+ *   • Outer orange halo glow + depth drop shadow (layered box-shadow).
+ *   • Active tab: radial orange glow behind the icon (no underline,
+ *     no solid fill) + orange icon / label colour swap.
+ *   • Supersedes the earlier same-day "no container" directive —
+ *     see memory entry
+ *     project_nx_footer_reference_image_standard_2027-01-01.
  */
 
 import Link from 'next/link';
@@ -50,6 +62,13 @@ export default function GlobalFooter() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [signInNotice, setSignInNotice] = useState(false);
 
+  // Owner directive 2027-01-02: the first tab is context-aware. On the
+  // home page it IS the Chat launcher (chat bubble icon + "Chat"). On
+  // every other page in the app it swaps to a Home affordance (house
+  // icon + "Home") so the user always has a one-tap path back. Both
+  // variants `href="/"` — the label+icon is the only thing that flips.
+  const isHome = pathname === '/';
+
   return (
     <>
       <nav
@@ -66,20 +85,34 @@ export default function GlobalFooter() {
         // clamps the footer exactly to the inner screen.
         className="fixed inset-x-0 bottom-0 z-20 mx-auto w-full max-w-md px-4 pb-3 pt-2 sm:absolute sm:inset-x-0 sm:bottom-0 sm:max-w-none"
       >
-        {/* Owner directive 2027-01-01: no container behind the footer —
-            the feed / wallpaper image runs full-height to the bottom
-            edge of the screen. The previous tinted-black pill
-            (bg-black/60 + orange ring + drop shadow) has been removed,
-            and the active-tab `bg-black/40` fill has also been removed.
-            Tabs now sit directly over the underlying surface; the only
-            selected-state affordance is the orange-gradient underline
-            (painted inside each TabItem's `inner`) plus the orange
-            icon / label colour swap. */}
-        <ul className="flex items-center rounded-full p-1">
+        {/* Owner directive 2027-01-01 (REFERENCE IMAGE — supersedes the
+            same-day "no container" directive): restore the dark pill
+            container with an orange rim + soft outer halo glow + a
+            selected-tab radial orange glow. The container doubles as a
+            visual separator between the footer tabs and the scrolling
+            content beneath — so page content that runs behind the
+            footer on scroll no longer reads as overlapping noise.
+
+            Composition:
+              • Dark translucent pill fill        → bg-black/70 + backdrop-blur-md
+              • Thin orange rim                   → ring-1 ring-orange-400/50
+              • Outer orange halo + depth drop    → layered box-shadow
+              • Active tab                        → radial orange glow behind the
+                                                    icon (no background fill, no
+                                                    underline — glow replaces both)
+              • Active icon + label               → orange colour swap (unchanged)
+
+            Earlier same-day "no container" directive is REVERSED —
+            the reference image sent by the owner is now the standard.
+            See memory entry
+            project_nx_footer_reference_image_standard_2027-01-01. */}
+        <ul
+          className="flex items-center rounded-full bg-black/70 p-1 ring-1 ring-orange-400/50 backdrop-blur-md shadow-[0_0_24px_rgba(255,120,30,0.35),0_8px_20px_rgba(0,0,0,0.55)]"
+        >
           <TabItem
             href="/"
-            icon={<ChatBubbleTabIcon />}
-            label="Chat"
+            icon={isHome ? <ChatBubbleTabIcon /> : <HomeIcon />}
+            label={isHome ? 'Chat' : 'Home'}
             active={active === 'chat'}
           />
           <TabItem
@@ -150,10 +183,25 @@ function TabItem({
   const inner = (
     <span className="relative flex w-full flex-col items-center justify-center gap-0.5 py-2">
       <span className="relative inline-grid h-5 w-5 place-items-center">
+        {/* Active-tab radial glow — sits BEHIND the icon, wider than the
+            icon slot (`-inset-3` = 12px on each side → ~44px halo).
+            `pointer-events-none` so it never swallows taps. Reference
+            image 2027-01-01 — soft warm bloom, no solid fill. */}
+        {active && (
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute -inset-3 rounded-full"
+            style={{
+              backgroundImage:
+                'radial-gradient(circle, rgba(255,138,42,0.50) 0%, rgba(255,90,0,0.20) 40%, transparent 70%)',
+              filter: 'blur(4px)',
+            }}
+          />
+        )}
         <span
           aria-hidden="true"
           className={
-            'grid h-5 w-5 place-items-center ' +
+            'relative grid h-5 w-5 place-items-center ' +
             (active ? 'text-orange-300' : 'text-white/75')
           }
         >
@@ -163,28 +211,18 @@ function TabItem({
       </span>
       <span
         className={
-          'text-[10px] font-semibold leading-none ' +
+          'relative text-[10px] font-semibold leading-none ' +
           (active ? 'text-orange-200' : 'text-white/80')
         }
       >
         {label}
       </span>
-      {active && (
-        <span
-          aria-hidden="true"
-          className="absolute -bottom-0.5 h-0.5 w-6 rounded-full"
-          style={{
-            backgroundImage:
-              'linear-gradient(90deg, #ff8a2a 0%, #ff5a00 100%)',
-          }}
-        />
-      )}
     </span>
   );
-  // Owner directive 2027-01-01: no container behind the footer, even on
-  // the active tab — the app image runs to the footer area. The active
-  // state relies on the orange-gradient underline (painted inside
-  // `inner`) and the orange icon/label colour swap. No dark pill fill.
+  // Reference-image 2027-01-01: active-tab affordance is the radial
+  // orange glow behind the icon (painted inside `inner`) + the orange
+  // icon/label colour swap. No underline, no solid dark fill — the
+  // pill container itself carries the dark surface.
   const baseClass = 'flex flex-1 items-stretch rounded-full';
   if (href) {
     return (
@@ -217,6 +255,23 @@ function TabItem({
 /* ────────────────────────────────────────────────────────────────── *
  * Tab icons — identical SVGs to MobileSplash's original set.        *
  * ────────────────────────────────────────────────────────────────── */
+
+function HomeIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className="h-full w-full"
+    >
+      <path d="M3 10.5 12 3l9 7.5" />
+      <path d="M5 9.5V21h5v-6h4v6h5V9.5" />
+    </svg>
+  );
+}
 
 function ChatBubbleTabIcon() {
   return (

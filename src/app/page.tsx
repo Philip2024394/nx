@@ -9,6 +9,7 @@ import type { AddToCallContact } from '@/components/call-centre/AddToCallModal';
 import LandingNav from '@/components/landing/LandingNav';
 import MobileSplash from '@/components/landing/MobileSplash';
 import PhoneFrame from '@/components/PhoneFrame';
+import { Sample2InstallButton } from '@/lib/sample-2/InstallButton';
 import PhoneMock from '@/components/landing/PhoneMock';
 import type { ScriptedMessage } from '@/lib/preview-mode';
 import type { ContactRow } from '@/components/ContactsDrawer';
@@ -346,6 +347,53 @@ export default async function Home() {
               />
             </div>
           </PhoneFrame>
+        </div>
+
+        {/* Desktop/tablet-only bottom-LEFT "Download to screen" install
+            badge-button. Same treatment as the (chassis) layout — owner
+            directive 2027-01-02: the home page was missing the install
+            affordance and the bottom-right brand signature that every
+            other NX screen shows, because `/` has its own wrapper
+            instead of the (chassis) layout. Portaled to document.body
+            via `placement="desktop-brand"` so the fixed positioning
+            escapes the `sm:scale-[0.88]` transform. Hidden on mobile. */}
+        <Sample2InstallButton
+          brandMark="N"
+          brandLabel="nexapp.id"
+          subtitle="Download to screen"
+          placement="desktop-brand"
+          disableWiggle
+        />
+
+        {/* Desktop/tablet-only brand signature, bottom-right of the
+            surround. Mirrors the (chassis) layout pattern — the "N"
+            monogram and "nexapp.id" wordmark sit on the same horizontal
+            row at `bottom-8`, aligned with the install button on the
+            opposite corner. Hidden on mobile (`hidden sm:flex`) where
+            the phone content fills the screen edge-to-edge. */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none fixed bottom-8 right-8 z-20 hidden items-center gap-3 drop-shadow-[0_6px_20px_rgba(0,0,0,0.7)] sm:flex"
+        >
+          <span
+            className="flex h-12 w-12 items-center justify-center rounded-2xl text-white ring-1 ring-inset ring-orange-300/40 shadow-[0_8px_22px_rgba(255,120,30,0.45)]"
+            style={{
+              backgroundImage: 'linear-gradient(135deg, #ff8a2a 0%, #ff5a00 100%)',
+              fontFamily: 'serif',
+              fontStyle: 'italic',
+              fontWeight: 900,
+              fontSize: 26,
+              letterSpacing: '-0.02em',
+            }}
+          >
+            N
+          </span>
+          <span
+            className="whitespace-nowrap bg-gradient-to-b from-[#ffb45a] to-[#ff5a00] bg-clip-text text-[36px] font-black italic leading-none text-transparent"
+            style={{ letterSpacing: '-0.015em' }}
+          >
+            nexapp.id
+          </span>
         </div>
       </main>
 

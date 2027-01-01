@@ -23,10 +23,16 @@
  *     by showing the same honest notice.
  *
  * Route targets (all real, all inside the `(chassis)` route group):
- *   • New Chat         → /welcome        (guest-first entry — mints
- *                                          the visitor cookie, then
- *                                          shows the real app shell)
- *   • Find Friends     → /find-friends   (friend discovery hub)
+ *   • New Chat         → /find-friends   (sealed 2027-01-02: the hero
+ *                                          button opens the acquire hub
+ *                                          — Add by NEX ID, QR, invite,
+ *                                          plus pending incoming requests.
+ *                                          /welcome stays drawer-reachable
+ *                                          for the 2026-12-22 guest-first
+ *                                          honesty posture; it's just no
+ *                                          longer the default New Chat
+ *                                          target.)
+ *   • Find Friends     → /find-friends   (category tile — same target)
  *   • Explore Community→ /nex-directory  (the public NEX directory)
  *   • Discover Shops   → /nex-city       (NEX City home — sealed 2027-01-01)
  *   • Join Creators    → /creator        (public creators surface)
@@ -244,7 +250,7 @@ export default function MobileSplash({
             Connect with friends, explore the NEX community, and share what matters to you.
           </p>
           <Link
-            href="/welcome"
+            href="/find-friends"
             className="mt-5 inline-flex items-center justify-center gap-2 rounded-full px-7 py-3 text-[14px] font-bold text-white shadow-[0_10px_28px_rgba(255,120,30,0.55)] ring-1 ring-inset ring-orange-300/40 hover:brightness-105 active:translate-y-[1px]"
             style={{
               backgroundImage:
@@ -260,9 +266,9 @@ export default function MobileSplash({
         {/* ─── Category grid ───────────────────────────────────────── */}
         <section className="mt-5 grid grid-cols-4 gap-2.5">
           <CategoryTile
-            href="/find-friends"
+            href="/contacts"
             icon={<PeopleIcon />}
-            line1="Find"
+            line1="Chat"
             line2="Friends"
           />
           <CategoryTile

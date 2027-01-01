@@ -33,48 +33,50 @@
  */
 
 import Link from 'next/link';
-import { useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 
 const CANONICAL_DOMAIN = 'nexapp.id';
 
-/* ────────────────────────────────────────────────────────────────── *
- * Seeded preview profiles for the "Add by NEX ID" live preview.      *
- *                                                                    *
- * Real search will swap this for a server endpoint that applies the  *
- * owner's discoverability policy. This local set lets the UI flow    *
- * demo correctly without faking unknown handles.                     *
- * ────────────────────────────────────────────────────────────────── */
+/** Canonical NEX-ID format: NX-###### (claimed) or NG-###### (guest).
+ *  Matches the regex enforced by the server at /api/contacts and
+ *  /api/contacts/lookup — kept in lock-step so the client never sends
+ *  a request the API will reject with `invalid_nex_id`. */
+const NEX_ID_RX = /^(NX|NG)-\d{6}$/;
 
-type PreviewProfile = {
-  handle: string;
+/** Row shape returned by GET /api/contacts.incoming — one pending
+ *  invitation the viewer is the recipient of. Kept as a named type so
+ *  the PendingRequests component has a single source of truth. */
+type IncomingRequest = {
+  invitationId: string;
+  userId: string;
+  nexId: string;
+  slug: string | null;
   displayName: string;
-  tagline: string;
-  avatar: string | null;
+  state: 'guest' | 'claimed';
+  profileImage: string | null;
+  createdAt: string;
+  expiresAt: string | null;
 };
 
-const PREVIEW_PROFILES: readonly PreviewProfile[] = [
-  {
-    handle: 'alex',
-    displayName: 'Alex Morgan',
-    tagline: 'NEX · demo chat home',
-    avatar: '/avatar-presets/av1.png',
-  },
-  {
-    handle: 'clare',
-    displayName: 'Clare Benson',
-    tagline: 'Artisan · shop owner',
-    avatar: '/avatar-presets/av2.png',
-  },
-  {
-    handle: 'sophie',
-    displayName: 'Sophie Laurent',
-    tagline: 'Guest · looking around',
-    avatar: '/avatar-presets/av5.png',
-  },
-];
+/** Minimal projection returned by GET /api/contacts/lookup — what the
+ *  confirm card needs to render before the viewer hits Send. */
+type LookupPreview = {
+  userId: string;
+  nexId: string;
+  slug: string | null;
+  displayName: string;
+  state: 'guest' | 'claimed';
+  country: string | null;
+  profileImage: string | null;
+};
 
 /* ────────────────────────────────────────────────────────────────── *
  * Main component                                                     *
+ *                                                                    *
+ * Sealed 2027-01-02: the "Invite by NEX ID" drawer hits the real      *
+ * /api/contacts/lookup and /api/contacts endpoints. Seeded preview    *
+ * profiles were removed — public @handle discovery lives on the       *
+ * Directory (/nex-directory), linked from the secondary pathway row.  *
  * ────────────────────────────────────────────────────────────────── */
 
 type Pathway = 'handle' | 'qr' | 'invite';
@@ -163,8 +165,8 @@ export default function FindFriendsClient({
         <section className="mt-3 grid grid-cols-1 gap-2.5">
           <PrimaryPathway
             icon={<AtSignIcon />}
-            title="Add by NEX ID"
-            subtitle="Enter their @handle — we'll send a connect request"
+            title="Invite by NEX ID"
+            subtitle="Paste their NX-123456 — we'll send a connect request"
             onClick={() => setOpenPath('handle')}
           />
           <PrimaryPathway
@@ -504,23 +506,181 @@ function ComingSoonPathway({
  * Pending requests                                                   *
  * ────────────────────────────────────────────────────────────────── */
 
+/**
+ * PendingRequests — live incoming connect requests.
+ *
+ * Wired 2027-01-02. Reads `GET /api/contacts.incoming` on mount and
+ * whenever the acting user changes (guest→claimed). Accept/Decline
+ * hit `PATCH /api/contacts/requests/[id]`. Optimistic removal keeps
+ * the list feeling instant; a server error reveals the row again with
+ * an inline message so the viewer can retry without losing context.
+ *
+ * Honesty posture preserved from the previous stub: guests see a
+ * tailored "Claim to receive requests" empty state rather than a
+ * generic "no requests" line that would hide why the list is empty.
+ */
 function PendingRequests({ isGuest }: { isGuest: boolean }) {
-  // Real data source (connect_requests table) is not wired yet — ship
-  // an honest empty state rather than a fake row. Guest gets a tailored
-  // explanation; claimed users get the generic empty state.
-  return (
-    <div className="mt-2 rounded-2xl bg-black/40 px-4 py-4 text-center ring-1 ring-inset ring-white/10">
-      <div className="mx-auto grid h-9 w-9 place-items-center rounded-full bg-black/50 text-white/55 ring-1 ring-inset ring-white/15">
-        <InboxIcon />
+  const [rows, setRows] = useState<IncomingRequest[] | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    setLoadError(null);
+    try {
+      const res = await fetch('/api/contacts', {
+        method: 'GET',
+        credentials: 'same-origin',
+        headers: { accept: 'application/json' },
+      });
+      if (!res.ok) {
+        setLoadError('Could not load pending requests.');
+        setRows([]);
+        return;
+      }
+      const json = (await res.json()) as { incoming?: IncomingRequest[] };
+      setRows(Array.isArray(json.incoming) ? json.incoming : []);
+    } catch {
+      setLoadError('Could not load pending requests.');
+      setRows([]);
+    }
+  }, []);
+
+  useEffect(() => {
+    // Guests can't receive requests (they have no claimed NEX ID), so
+    // skip the network call entirely and render the tailored empty
+    // state. This also keeps the guest surface resilient when the
+    // visitor cookie has just been minted and the session isn't fully
+    // warmed up yet.
+    if (isGuest) {
+      setRows([]);
+      return;
+    }
+    void load();
+  }, [isGuest, load]);
+
+  if (rows === null) {
+    return (
+      <div className="mt-2 rounded-2xl bg-black/35 px-4 py-4 text-center ring-1 ring-inset ring-white/10">
+        <p className="text-[12px] text-white/55">Loading connect requests…</p>
       </div>
-      <p className="mt-2 text-[13px] font-semibold text-white/80">
-        No pending requests
-      </p>
-      <p className="mt-1 text-[11px] leading-relaxed text-white/55">
-        {isGuest
-          ? 'Claim your NEX ID and friends will be able to send you connect requests here.'
-          : 'When someone sends a connect request, it will appear here with Accept / Decline.'}
-      </p>
+    );
+  }
+
+  if (rows.length === 0) {
+    return (
+      <div className="mt-2 rounded-2xl bg-black/40 px-4 py-4 text-center ring-1 ring-inset ring-white/10">
+        <div className="mx-auto grid h-9 w-9 place-items-center rounded-full bg-black/50 text-white/55 ring-1 ring-inset ring-white/15">
+          <InboxIcon />
+        </div>
+        <p className="mt-2 text-[13px] font-semibold text-white/80">
+          No pending requests
+        </p>
+        <p className="mt-1 text-[11px] leading-relaxed text-white/55">
+          {isGuest
+            ? 'Claim your NEX ID and friends will be able to send you connect requests here.'
+            : 'When someone sends a connect request, it will appear here with Accept / Decline.'}
+        </p>
+        {loadError && (
+          <p className="mt-2 text-[11px] text-orange-200/85">{loadError}</p>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <div className="mt-2 flex flex-col gap-2">
+      {rows.map((row) => (
+        <PendingRequestRow
+          key={row.invitationId}
+          row={row}
+          onResolved={() => setRows((prev) => (prev ?? []).filter((r) => r.invitationId !== row.invitationId))}
+        />
+      ))}
+      {loadError && (
+        <p className="text-center text-[11px] text-orange-200/85">{loadError}</p>
+      )}
+    </div>
+  );
+}
+
+function PendingRequestRow({
+  row,
+  onResolved,
+}: {
+  row: IncomingRequest;
+  onResolved: () => void;
+}) {
+  const [busy, setBusy] = useState<'accept' | 'reject' | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  async function act(action: 'accept' | 'reject') {
+    setBusy(action);
+    setError(null);
+    try {
+      const res = await fetch(`/api/contacts/requests/${encodeURIComponent(row.invitationId)}`, {
+        method: 'PATCH',
+        credentials: 'same-origin',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ action }),
+      });
+      if (!res.ok) {
+        const body = (await res.json().catch(() => ({}))) as { error?: string };
+        setError(
+          body.error === 'expired' ? 'This request has expired.' :
+          body.error === 'not_pending' ? 'Already resolved elsewhere.' :
+          body.error === 'not_recipient' ? 'Only the recipient can respond.' :
+          'Could not update this request.'
+        );
+        setBusy(null);
+        return;
+      }
+      onResolved();
+    } catch {
+      setError('Network error — try again.');
+      setBusy(null);
+    }
+  }
+
+  return (
+    <div className="flex items-center gap-3 rounded-2xl bg-black/50 px-3 py-3 ring-1 ring-inset ring-orange-400/30">
+      <div className="grid h-11 w-11 shrink-0 place-items-center overflow-hidden rounded-full bg-black/55 text-white ring-1 ring-inset ring-orange-300/40">
+        {row.profileImage ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={row.profileImage} alt="" className="h-full w-full object-cover" />
+        ) : (
+          row.displayName.slice(0, 1).toUpperCase()
+        )}
+      </div>
+      <div className="min-w-0 flex-1">
+        <div className="truncate text-[13px] font-bold">{row.displayName}</div>
+        <div className="truncate text-[11px] text-white/60">
+          {row.nexId}
+          {row.slug ? ` · @${row.slug}` : ''}
+        </div>
+        {error && (
+          <div className="mt-1 text-[11px] text-orange-200/90">{error}</div>
+        )}
+      </div>
+      <div className="flex shrink-0 items-center gap-1.5">
+        <button
+          type="button"
+          onClick={() => act('reject')}
+          disabled={busy !== null}
+          className="inline-flex items-center justify-center rounded-full bg-white/10 px-3 py-1.5 text-[11px] font-semibold text-white/85 ring-1 ring-inset ring-white/15 hover:bg-white/15 disabled:opacity-50"
+        >
+          {busy === 'reject' ? '…' : 'Decline'}
+        </button>
+        <button
+          type="button"
+          onClick={() => act('accept')}
+          disabled={busy !== null}
+          className="inline-flex items-center justify-center rounded-full px-3.5 py-1.5 text-[11px] font-bold text-white shadow-[0_6px_16px_rgba(255,120,30,0.5)] ring-1 ring-inset ring-orange-300/40 disabled:opacity-50"
+          style={{
+            backgroundImage: 'linear-gradient(90deg, #ff8a2a 0%, #ff5a00 100%)',
+          }}
+        >
+          {busy === 'accept' ? '…' : 'Accept'}
+        </button>
+      </div>
     </div>
   );
 }
@@ -529,6 +689,25 @@ function PendingRequests({ isGuest }: { isGuest: boolean }) {
  * Add-by-handle drawer                                               *
  * ────────────────────────────────────────────────────────────────── */
 
+/**
+ * AddByHandleDrawer — "Invite by NEX ID".
+ *
+ * Sealed 2027-01-02. The drawer now accepts a canonical NEX ID
+ * (NX-###### or NG-######), not a @handle. Rationale: the owner's
+ * "invite by their nexapp id" flow requires the exact ID the other
+ * person shares out of band (copy/paste, SMS, card). Handle-search
+ * against a seeded preview set was dishonest — it suggested
+ * discoverability that isn't implemented. Public @handle search
+ * belongs on the Directory (`/nex-directory`), linked from the
+ * SecondaryPathwayLink above.
+ *
+ * Wired endpoints:
+ *   GET  /api/contacts/lookup?nexId=NX-123456 — preview card
+ *   POST /api/contacts  body: { nexId }       — send request
+ *
+ * States: input → preview → sent. Errors are inline so the viewer
+ * never loses the ID they typed when a request fails.
+ */
 function AddByHandleDrawer({
   isGuest,
   onClose,
@@ -537,40 +716,90 @@ function AddByHandleDrawer({
   onClose: () => void;
 }) {
   const [query, setQuery] = useState('');
-  const [selected, setSelected] = useState<PreviewProfile | null>(null);
-  const [note, setNote] = useState('');
-  const [sent, setSent] = useState(false);
+  const [selected, setSelected] = useState<LookupPreview | null>(null);
+  const [lookingUp, setLookingUp] = useState(false);
+  const [lookupError, setLookupError] = useState<string | null>(null);
+  const [sending, setSending] = useState(false);
+  const [sendError, setSendError] = useState<string | null>(null);
+  const [sent, setSent] = useState<{ displayName: string; outcome: string } | null>(null);
 
-  const normalized = query.trim().replace(/^@/, '').toLowerCase();
-  const results = useMemo(() => {
-    if (!normalized) return [] as PreviewProfile[];
-    return PREVIEW_PROFILES.filter(
-      (p) =>
-        p.handle.toLowerCase().includes(normalized) ||
-        p.displayName.toLowerCase().includes(normalized)
-    );
-  }, [normalized]);
+  const normalized = query.trim().toUpperCase();
+  const formatValid = NEX_ID_RX.test(normalized);
 
   function handleBack() {
     if (sent) {
-      // After a successful send we close the whole drawer on Back — the
-      // user has nothing more to do here.
       onClose();
       return;
     }
     setSelected(null);
-    setNote('');
+    setSendError(null);
   }
 
-  function handleSend() {
-    // Connect-request POST endpoint isn't wired yet. Flip to "sent"
-    // locally so the UI flow feels complete; the real submit will swap
-    // this for a server call that creates the row + inbox event.
-    setSent(true);
+  async function handleLookup() {
+    if (!formatValid) return;
+    setLookingUp(true);
+    setLookupError(null);
+    try {
+      const res = await fetch(
+        `/api/contacts/lookup?nexId=${encodeURIComponent(normalized)}`,
+        { method: 'GET', credentials: 'same-origin', headers: { accept: 'application/json' } },
+      );
+      const body = (await res.json().catch(() => ({}))) as { user?: LookupPreview; error?: string };
+      if (!res.ok || !body.user) {
+        setLookupError(
+          body.error === 'not_found' ? `No NEX user with ID ${normalized}.` :
+          body.error === 'self' ? 'That\u2019s your own NEX ID.' :
+          body.error === 'invalid_nex_id' ? 'NEX IDs look like NX-123456.' :
+          body.error === 'rate_limited' ? 'Too many lookups — pause a moment.' :
+          'Could not look up that ID.'
+        );
+        setLookingUp(false);
+        return;
+      }
+      setSelected(body.user);
+    } catch {
+      setLookupError('Network error — try again.');
+    } finally {
+      setLookingUp(false);
+    }
+  }
+
+  async function handleSend() {
+    if (!selected) return;
+    setSending(true);
+    setSendError(null);
+    try {
+      const res = await fetch('/api/contacts', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ nexId: selected.nexId }),
+      });
+      const body = (await res.json().catch(() => ({}))) as {
+        outcome?: 'invitation_sent' | 'auto_accepted' | 'already_pending' | 'already_contacts';
+        error?: string;
+      };
+      if (!res.ok || !body.outcome) {
+        setSendError(
+          body.error === 'not_found' ? 'That NEX user no longer exists.' :
+          body.error === 'self' ? 'That\u2019s your own NEX ID.' :
+          body.error === 'blocked' ? 'You can\u2019t connect with this account.' :
+          body.error === 'rate_limited' ? 'Too many requests — pause a moment.' :
+          'Could not send the request.'
+        );
+        setSending(false);
+        return;
+      }
+      setSent({ displayName: selected.displayName, outcome: body.outcome });
+    } catch {
+      setSendError('Network error — try again.');
+    } finally {
+      setSending(false);
+    }
   }
 
   return (
-    <DrawerShell title="Add by NEX ID" onClose={onClose}>
+    <DrawerShell title="Invite by NEX ID" onClose={onClose}>
       {!selected && !sent && (
         <>
           <label className="mt-3 block">
@@ -583,85 +812,82 @@ function AddByHandleDrawer({
                 autoFocus
                 type="text"
                 inputMode="text"
-                autoCapitalize="none"
+                autoCapitalize="characters"
                 autoCorrect="off"
                 spellCheck={false}
                 value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="handle"
+                onChange={(e) => {
+                  setQuery(e.target.value);
+                  setLookupError(null);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && formatValid && !lookingUp) {
+                    e.preventDefault();
+                    void handleLookup();
+                  }
+                }}
+                placeholder="NX-123456"
                 className="w-full bg-transparent text-[14px] font-semibold text-white placeholder:text-white/35 focus:outline-none"
               />
             </div>
             <p className="mt-2 text-[11px] text-white/55">
-              Search by @handle or display name. Only profiles opted
-              into discoverability will appear.
+              Ask them to share their NEX ID — it looks like{' '}
+              <span className="font-semibold text-white">NX-123456</span>.
+              You can find yours on your Profile.
             </p>
           </label>
 
-          <div className="mt-3 flex flex-col gap-1.5">
-            {normalized === '' && (
-              <div className="rounded-xl bg-black/30 px-3 py-3 text-[12px] text-white/55 ring-1 ring-inset ring-white/5">
-                Start typing to search the NEX directory.
-              </div>
-            )}
-            {normalized !== '' && results.length === 0 && (
-              <div className="rounded-xl bg-black/30 px-3 py-3 text-[12px] text-white/70 ring-1 ring-inset ring-white/10">
-                No matches for{' '}
-                <span className="font-semibold text-white">
-                  @{normalized}
-                </span>
-                . They might not be on NEX yet — try{' '}
-                <span className="font-semibold text-white">
-                  Invite with your link
-                </span>
-                .
-              </div>
-            )}
-            {results.map((r) => (
-              <button
-                key={r.handle}
-                type="button"
-                onClick={() => setSelected(r)}
-                className="flex items-center gap-3 rounded-xl bg-black/45 px-3 py-2.5 text-left ring-1 ring-inset ring-orange-400/25 transition hover:bg-black/60 hover:ring-orange-400/55"
-              >
-                <div className="grid h-10 w-10 shrink-0 place-items-center overflow-hidden rounded-full bg-black/50 text-white ring-1 ring-inset ring-orange-300/40">
-                  {r.avatar ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img
-                      src={r.avatar}
-                      alt=""
-                      className="h-full w-full object-cover"
-                    />
-                  ) : (
-                    r.displayName.slice(0, 1)
-                  )}
-                </div>
-                <div className="min-w-0 flex-1">
-                  <div className="truncate text-[13px] font-bold">
-                    {r.displayName}
-                  </div>
-                  <div className="truncate text-[11px] text-white/60">
-                    @{r.handle} · {r.tagline}
-                  </div>
-                </div>
-                <ChevronRightIcon />
-              </button>
-            ))}
+          {lookupError && (
+            <div className="mt-2 rounded-xl bg-black/35 px-3 py-2 text-[12px] text-orange-200/90 ring-1 ring-inset ring-orange-400/30">
+              {lookupError}
+            </div>
+          )}
+
+          <div className="mt-3 flex items-center gap-2">
+            <button
+              type="button"
+              onClick={onClose}
+              className="inline-flex items-center justify-center rounded-full bg-white/10 px-4 py-2.5 text-[12px] font-semibold text-white/80 ring-1 ring-inset ring-white/15 hover:bg-white/15"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleLookup()}
+              disabled={!formatValid || lookingUp}
+              className="flex flex-1 items-center justify-center gap-2 rounded-full px-4 py-2.5 text-[13px] font-bold text-white shadow-[0_8px_24px_rgba(255,120,30,0.5)] ring-1 ring-inset ring-orange-300/40 disabled:opacity-50"
+              style={{
+                backgroundImage:
+                  'linear-gradient(90deg, #ff8a2a 0%, #ff5a00 100%)',
+              }}
+            >
+              {lookingUp ? 'Looking up\u2026' : 'Continue'}
+            </button>
           </div>
+
+          <p className="mt-3 text-[11px] leading-relaxed text-white/50">
+            Prefer to browse? Try{' '}
+            <Link href="/nex-directory" className="font-semibold text-orange-200/90 underline-offset-2 hover:underline">
+              Browse the Directory
+            </Link>
+            .
+          </p>
         </>
       )}
 
       {selected && !sent && (
         <div className="mt-3 flex flex-col gap-3">
           <div className="flex items-center gap-3 rounded-xl bg-black/55 px-3 py-3 ring-1 ring-inset ring-orange-400/35">
-            <div className="grid h-12 w-12 shrink-0 place-items-center overflow-hidden rounded-full bg-black/50 ring-1 ring-inset ring-orange-300/40">
-              {selected.avatar && (
+            <div className="grid h-12 w-12 shrink-0 place-items-center overflow-hidden rounded-full bg-black/50 text-white ring-1 ring-inset ring-orange-300/40">
+              {selected.profileImage ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img
-                  src={selected.avatar}
+                  src={selected.profileImage}
                   alt=""
                   className="h-full w-full object-cover"
                 />
+              ) : (
+                selected.displayName.slice(0, 1).toUpperCase()
               )}
             </div>
             <div className="min-w-0">
@@ -669,26 +895,11 @@ function AddByHandleDrawer({
                 {selected.displayName}
               </div>
               <div className="truncate text-[12px] text-white/65">
-                @{selected.handle}
+                {selected.nexId}
+                {selected.country ? ` · ${selected.country}` : ''}
               </div>
             </div>
           </div>
-
-          <label className="block">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-white/65">
-              Add a note (optional)
-            </span>
-            <textarea
-              value={note}
-              onChange={(e) => setNote(e.target.value.slice(0, 180))}
-              placeholder="Hey, we met at coffee — adding you on NEX."
-              rows={3}
-              className="mt-1 w-full resize-none rounded-xl bg-black/55 px-3 py-2 text-[13px] text-white placeholder:text-white/35 ring-1 ring-inset ring-white/10 focus:outline-none focus:ring-orange-300/60"
-            />
-            <div className="mt-1 text-right text-[10px] text-white/45">
-              {note.length} / 180
-            </div>
-          </label>
 
           {isGuest && (
             <div className="rounded-xl bg-black/50 px-3 py-2.5 text-[12px] leading-relaxed text-orange-100/90 ring-1 ring-inset ring-orange-400/35">
@@ -697,6 +908,12 @@ function AddByHandleDrawer({
                 {selected.displayName}
               </span>{' '}
               can add you back. Claim it first, then come back and send.
+            </div>
+          )}
+
+          {sendError && (
+            <div className="rounded-xl bg-black/35 px-3 py-2 text-[12px] text-orange-200/90 ring-1 ring-inset ring-orange-400/30">
+              {sendError}
             </div>
           )}
 
@@ -722,34 +939,62 @@ function AddByHandleDrawer({
             ) : (
               <button
                 type="button"
-                onClick={handleSend}
-                className="flex flex-1 items-center justify-center gap-2 rounded-full px-4 py-2.5 text-[13px] font-bold text-white shadow-[0_8px_24px_rgba(255,120,30,0.5)] ring-1 ring-inset ring-orange-300/40"
+                onClick={() => void handleSend()}
+                disabled={sending}
+                className="flex flex-1 items-center justify-center gap-2 rounded-full px-4 py-2.5 text-[13px] font-bold text-white shadow-[0_8px_24px_rgba(255,120,30,0.5)] ring-1 ring-inset ring-orange-300/40 disabled:opacity-50"
                 style={{
                   backgroundImage:
                     'linear-gradient(90deg, #ff8a2a 0%, #ff5a00 100%)',
                 }}
               >
-                <SparkleIcon /> Send connect request
+                <SparkleIcon /> {sending ? 'Sending\u2026' : 'Send connect request'}
               </button>
             )}
           </div>
         </div>
       )}
 
-      {sent && selected && (
+      {sent && (
         <div className="mt-3 flex flex-col items-center gap-3 rounded-xl bg-black/45 px-4 py-5 text-center ring-1 ring-inset ring-orange-400/30">
           <div className="grid h-12 w-12 place-items-center rounded-full bg-orange-500/20 text-orange-200 ring-1 ring-inset ring-orange-300/40">
             <CheckIcon />
           </div>
           <div>
-            <div className="text-[14px] font-black">Request sent</div>
+            <div className="text-[14px] font-black">
+              {sent.outcome === 'auto_accepted'
+                ? 'Connected'
+                : sent.outcome === 'already_contacts'
+                ? 'Already connected'
+                : sent.outcome === 'already_pending'
+                ? 'Request already pending'
+                : 'Request sent'}
+            </div>
             <div className="mt-1 text-[12px] leading-relaxed text-white/65">
-              We let{' '}
-              <span className="font-semibold text-white">
-                {selected.displayName}
-              </span>{' '}
-              know you'd like to connect. You'll see them in your friends
-              list once they accept.
+              {sent.outcome === 'auto_accepted' ? (
+                <>
+                  <span className="font-semibold text-white">{sent.displayName}</span>{' '}
+                  already invited you — you\u2019re contacts now.
+                </>
+              ) : sent.outcome === 'already_contacts' ? (
+                <>
+                  You and{' '}
+                  <span className="font-semibold text-white">{sent.displayName}</span>{' '}
+                  are already contacts.
+                </>
+              ) : sent.outcome === 'already_pending' ? (
+                <>
+                  Your earlier request to{' '}
+                  <span className="font-semibold text-white">{sent.displayName}</span>{' '}
+                  is still waiting on them.
+                </>
+              ) : (
+                <>
+                  We let{' '}
+                  <span className="font-semibold text-white">{sent.displayName}</span>{' '}
+                  know you\u2019d like to connect. You\u2019ll see them in your
+                  contacts once they accept.
+                </>
+              )}
             </div>
           </div>
           <button
