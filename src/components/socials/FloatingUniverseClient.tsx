@@ -22,17 +22,16 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { XIcon as X } from "./_icons";
+import NexMenuDrawer, { SignInNotice } from "@/components/NexMenuDrawer";
+import { MenuIcon } from "./_icons";
 import {
   FloatingProfileCard,
   type CardController,
 } from "./FloatingProfileCard";
 import { ProfileQuickSheet } from "./ProfileQuickSheet";
-import { DiscoverySelector } from "./DiscoverySelector";
+import { RainbowSelector } from "./RainbowSelector";
 import { MOCK_SOCIAL_PROFILES } from "./_mock_profiles";
 import {
-  SOCIAL_INTENTS,
-  INTENT_LABEL,
   type DiscoveryCategory,
   type SocialIntent,
   type SocialProfile,
@@ -84,6 +83,24 @@ export function FloatingUniverseClient({
   const [selected, setSelected] = useState<SocialProfile | null>(null);
   const [dismissed, setDismissed] = useState<Set<string>>(new Set());
   const [invitationToast, setInvitationToast] = useState<string | null>(null);
+
+  // Menu-drawer state — owner-sealed 2027-01-02: /socials/discover
+  // opts out of the shared GlobalFooter (floating universe needs the
+  // full viewport), so the shared NexMenuDrawer hamburger that
+  // normally lives in the footer is mounted here instead via a
+  // dedicated top-right trigger.
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [signInNotice, setSignInNotice] = useState(false);
+
+  // Client-mount gate for the top-right menu trigger. Extensions
+  // (password managers, writing assistants) commonly inject nodes
+  // next to focusable elements BEFORE React hydrates, which produced
+  // a reliable hydration mismatch here. Rendering the button only
+  // after mount guarantees server HTML = initial client HTML — the
+  // button simply appears once React takes over. Zero SSR value
+  // lost because the button has no content to crawl or link to.
+  const [menuMounted, setMenuMounted] = useState(false);
+  useEffect(() => { setMenuMounted(true); }, []);
 
   // ── Filtered pool ────────────────────────────────────────────────
   const pool = useMemo(() => {
@@ -162,7 +179,14 @@ export function FloatingUniverseClient({
   // swap — see the final report). For now the client attempts the POST
   // and transparently falls back to the legacy local-only invitation
   // toast when the server refuses (not_found / intent_disabled).
-  const handleConnect = useCallback((profile: SocialProfile) => {
+  const handleConnect = useCallback((
+    profile: SocialProfile,
+    payload?: {
+      activity: import("./_types").FirstMeetingActivity;
+      note:     string;
+      when?:    string;
+    },
+  ) => {
     // Map the discovery intent set {dating,friendship,business,activities}
     // onto the connect-endpoint set {dating,friends,business}. Activities
     // is closest to friends per the sealed 4-destination doctrine; Live
@@ -173,6 +197,10 @@ export function FloatingUniverseClient({
       rawIntent === "dating" ? "dating"
       : rawIntent === "business" ? "business"
       : "friends";
+
+    const chosenActivity = payload?.activity ?? profile.first_meeting[0] ?? "coffee";
+    const chosenNote = payload?.note ?? "";
+    const chosenWhen = payload?.when ?? "";
 
     const fallbackToast = () => {
       if (typeof window === "undefined") return;
@@ -185,7 +213,9 @@ export function FloatingUniverseClient({
           to_profile_id: profile.id,
           to_first_name: profile.first_name,
           intent: rawIntent,
-          proposed_activity: profile.first_meeting[0] ?? "coffee",
+          proposed_activity: chosenActivity,
+          proposed_when: chosenWhen || null,
+          note: chosenNote,
           sent_at: new Date().toISOString(),
           status: "pending",
           expires_at: new Date(Date.now() + 1000 * 60 * 60 * 72).toISOString(),
@@ -205,7 +235,13 @@ export function FloatingUniverseClient({
       method: "POST",
       headers: { "content-type": "application/json" },
       credentials: "same-origin",
-      body: JSON.stringify({ userId: profile.id, intent: endpointIntent }),
+      body: JSON.stringify({
+        userId: profile.id,
+        intent: endpointIntent,
+        activity: chosenActivity,
+        when: chosenWhen || null,
+        note: chosenNote,
+      }),
     })
       .then(async (res) => {
         if (!res.ok) throw new Error(String(res.status));
@@ -227,57 +263,55 @@ export function FloatingUniverseClient({
 
   return (
     <div
-      className="relative flex h-full w-full flex-col"
+      className="relative flex h-full w-full flex-col bg-cover bg-center bg-no-repeat"
       style={{
-        background:
-          "radial-gradient(ellipse at top, #FFF4EC 0%, #FFE8D5 35%, #FFDAB8 70%, #FFC898 100%)",
+        backgroundImage: "url('/socials/discover-bg.png')",
+        backgroundColor: "#060A18",
       }}
     >
-      {/* Header — back arrow + title */}
-      <header
-        className="relative z-30 flex items-center justify-between px-3 py-2"
-        style={{
-          background: "linear-gradient(180deg, rgba(0,0,0,0.25) 0%, rgba(0,0,0,0) 100%)",
-        }}
-      >
+      {/* Top-right menu trigger — mirrors the shared hamburger the
+          GlobalFooter usually provides. /socials/discover hides the
+          footer (floating universe is full-viewport), so the menu
+          needs its own on-surface entry point. Gated on `menuMounted`
+          so the initial server + client HTML match identically and
+          extensions can't wedge themselves into the hydration pass. */}
+      {menuMounted && (
         <button
           type="button"
-          onClick={() => router.push("/socials")}
-          aria-label="Back"
-          className="grid h-8 w-8 place-items-center rounded-full"
-          style={{ background: "rgba(0,0,0,0.35)", color: "#FFFFFF" }}
+          onClick={() => setMenuOpen(true)}
+          aria-label="Open menu"
+          aria-haspopup="dialog"
+          aria-expanded={menuOpen}
+          className="absolute right-3 top-3 z-30 grid h-9 w-9 place-items-center rounded-full sm:top-11"
+          style={{
+            background: "rgba(10,14,32,0.70)",
+            border: "1px solid rgba(255,255,255,0.20)",
+            color: "#FFFFFF",
+            boxShadow: "0 8px 20px -6px rgba(0,0,0,0.55)",
+          }}
         >
-          <X size={16} strokeWidth={2.25} />
+          <MenuIcon size={16} strokeWidth={2.25} />
         </button>
-        <div className="text-[13px] font-black tracking-wide" style={{ color: "#141416" }}>
-          NEX Socials
+      )}
+
+      {/* Rainbow gender selector. Owner-sealed 2027-01-02:
+          replaces the previous DiscoverySelector + intent-pill row
+          AND the back button (chassis owns the top-right menu, so no
+          extra header chrome is needed on this surface). Three arced
+          circles — Woman · Mixed · Man — drive the `category` filter
+          and (per the same directive) are the same control that
+          dating onboarding will use when a new user picks which one
+          they are. Top padding clears the phone earpiece/dynamic
+          island so the arc apex doesn't collide with the notch.
+          Hidden for `intent=business` — the owner-sealed rule is
+          that the business floating page shows profiles only (no
+          gender filter), since business discovery is not
+          gender-scoped. */}
+      {intent !== "business" && (
+        <div className="relative z-20 px-3 pt-16 pb-4 sm:pt-20">
+          <RainbowSelector value={category} onChange={setCategory} />
         </div>
-        <span className="h-8 w-8" aria-hidden />
-      </header>
-
-      {/* Discovery category selector */}
-      <DiscoverySelector active={category} onChange={setCategory} />
-
-      {/* Intent pill row */}
-      <nav
-        aria-label="Social intent filter"
-        className="flex gap-2 overflow-x-auto px-3 py-2"
-        style={{ scrollbarWidth: "none" }}
-      >
-        <IntentPill
-          label="All"
-          active={intent === null}
-          onClick={() => setIntent(null)}
-        />
-        {SOCIAL_INTENTS.map((i) => (
-          <IntentPill
-            key={i}
-            label={INTENT_LABEL[i]}
-            active={intent === i}
-            onClick={() => setIntent(i)}
-          />
-        ))}
-      </nav>
+      )}
 
       {/* Floating field */}
       <div
@@ -286,7 +320,7 @@ export function FloatingUniverseClient({
       >
         {assignment.length === 0 && (
           <div className="grid h-full place-items-center px-8 text-center">
-            <p className="text-[13px]" style={{ color: "#374151" }}>
+            <p className="text-[13px]" style={{ color: "rgba(255,255,255,0.80)" }}>
               No profiles match this filter yet. Try switching category or intent.
             </p>
           </div>
@@ -338,37 +372,20 @@ export function FloatingUniverseClient({
         onClose={() => setSelected(null)}
         onConnect={handleConnect}
       />
+
+      {/* Shared NEX menu drawer + sign-in notice — same modals the
+          GlobalFooter mounts on every other chassis surface. */}
+      {menuOpen && (
+        <NexMenuDrawer
+          onClose={() => setMenuOpen(false)}
+          onSignIn={() => {
+            setMenuOpen(false);
+            setSignInNotice(true);
+          }}
+        />
+      )}
+      {signInNotice && <SignInNotice onClose={() => setSignInNotice(false)} />}
     </div>
   );
 }
 
-function IntentPill({
-  label,
-  active,
-  onClick,
-}: {
-  label: string;
-  active: boolean;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-pressed={active}
-      className="flex-shrink-0 rounded-full px-3.5 py-1.5 text-[11.5px] font-bold transition-colors"
-      style={{
-        background: active
-          ? "linear-gradient(135deg, #FF8A2A 0%, #FF5A00 100%)"
-          : "rgba(255,255,255,0.75)",
-        color: active ? "#FFFFFF" : "#374151",
-        border: active ? "1px solid #FF5A00" : "1px solid rgba(15,17,21,0.10)",
-        boxShadow: active
-          ? "0 6px 14px -4px rgba(255,90,0,0.45)"
-          : "0 2px 6px -2px rgba(15,17,21,0.10)",
-      }}
-    >
-      {label}
-    </button>
-  );
-}

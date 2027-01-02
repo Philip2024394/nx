@@ -268,16 +268,16 @@ export default function SocialsHomePage() {
         {/* 1×4 intent row — the four originally-agreed NEX Socials
             destinations (sealed in earlier discussions):
               Friends · Dating · Business · Live
-            Each routes to its own dedicated destination page. Friends
-            goes to /find-friends, Live goes to /live; Dating and
-            Business route through /socials/discover with intent scope
-            (dedicated pages for those two are not yet built). Bottom
-            anchoring lives on the CTA section above (mt-auto), so this
-            block + the banner below sit tight against it. */}
+            Friends + Dating both route into /socials/discover (the
+            floating-profiles surface) so they share the rainbow
+            gender selector. Business keeps the same floating surface
+            (intent-scoped); Live goes to its own /live destination.
+            Bottom anchoring lives on the CTA section above (mt-auto),
+            so this block + the banner below sit tight against it. */}
         <section className="px-3 pb-2">
           <div className="grid grid-cols-4 gap-2">
             <ActionTile
-              href="/find-friends"
+              href="/socials/discover?intent=friendship"
               label="Friends"
               icon={<UsersIcon size={22} strokeWidth={2.25} />}
             />

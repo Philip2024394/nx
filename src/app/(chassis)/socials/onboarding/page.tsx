@@ -1,3 +1,5 @@
+"use client";
+
 // NEX Socials — /socials/onboarding.
 //
 // Sealed 2027-01-02. The 1-minute onboarding flow the owner asked for:
@@ -8,7 +10,12 @@
 // follow when the Supabase schema lands (see project memory:
 // project_nex_social_vision_2027-01-02). The UI is intentionally light
 // so users can see the doctrine before any backend exists.
+//
+// Step 0 uses the shared RainbowSelector — owner directive 2027-01-02:
+// the same woman/mixed/man rainbow that filters the discover surface
+// doubles as the "I am" control during onboarding.
 
+import { useState } from "react";
 import Link from "next/link";
 import {
   SOCIAL_INTENTS,
@@ -17,11 +24,12 @@ import {
   FIRST_MEETING_ACTIVITIES,
   ACTIVITY_LABEL,
   INTENT_DEFAULT_ACTIVITIES,
+  type DiscoveryCategory,
 } from "@/components/socials/_types";
-
-export const dynamic = "force-dynamic";
+import { RainbowSelector } from "@/components/socials/RainbowSelector";
 
 export default function SocialsOnboardingPage() {
+  const [identity, setIdentity] = useState<DiscoveryCategory>("everyone");
   return (
     <div
       className="flex min-h-screen flex-col sm:min-h-full"
@@ -48,6 +56,28 @@ export default function SocialsOnboardingPage() {
           Takes about a minute. You can change anything later.
         </p>
       </header>
+
+      {/* Step 0 — I am (shared rainbow gender selector).
+          Required before moving on, per owner directive 2027-01-02. */}
+      <section className="px-5 pt-4">
+        <div
+          className="text-[10px] font-black uppercase tracking-widest"
+          style={{ color: "#6B7280" }}
+        >
+          Step 0 · I am
+        </div>
+        <p className="mt-1 text-[11.5px]" style={{ color: "#374151" }}>
+          Pick one. This is how other NEX users will see you on the
+          floating discover surface.
+        </p>
+        <div className="mt-3">
+          <RainbowSelector
+            value={identity}
+            onChange={setIdentity}
+            ariaLabel="I am"
+          />
+        </div>
+      </section>
 
       {/* Step 1 — Intents */}
       <section className="px-5 pt-4">
