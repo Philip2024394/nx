@@ -77,6 +77,10 @@ import {
   type PlacePrediction,
 } from '@/lib/link-page/google-places';
 import { loadLeaflet, OSM_TILE_URL, OSM_ATTRIBUTION, type LeafletLib } from '@/lib/link-page/leaflet-loader';
+// Self-hosted Leaflet stylesheet — 2027-01-02 migration off the unpkg
+// CDN. The loader previously injected a <link> tag at runtime; that
+// path is gone and CSS now ships through the client chunk.
+import 'leaflet/dist/leaflet.css';
 import { LINK_CATEGORIES, getLinkCategoryDefinition } from '@/lib/link-page/categories';
 import type { LinkCategoryId, LinkPageBackground } from '@/lib/link-page/types';
 import { validateLinkUrl } from '@/lib/link-page/validation';

@@ -1,56 +1,40 @@
 /**
- * Real Map — Leaflet + OSM renderer for verified NEX City businesses.
+ * NEX City — dark aerial shopping-discovery map (`/nex-city/map`).
  *
- * Doctrine §4/§5: pin ONLY verified placements with non-null
- * coordinates. When no such placements exist, we show an honest
- * "No verified businesses yet" overlay rather than invent pins.
+ * Rebuilt 2027-01-02 (third pass — owner asked for a real dark aerial
+ * map with detailed features, named streets and small quiet badges
+ * sitting on top of that geography: "the map should be the city, not a
+ * background behind a shopping interface").
  *
- * Fallback centre when we have neither markers nor a user location:
- * a deliberately neutral mid-latitude view that's obviously not a
- * business pin. The user's device location, when granted, supersedes
- * this instantly via the "Use my location" button.
+ * Data flow:
+ *   1. `getNexCityMapSnapshot` (see `lib/nex-city/map-snapshot.ts`)
+ *      returns the cached marker set built from HQ-verified placements.
+ *      The cache is tagged `nex-city-map-snapshot`; `vercel.json`
+ *      schedules `POST /api/nex-city/map/refresh` once a day so the
+ *      snapshot rebuilds on HQ's schedule, not on every visitor load.
+ *   2. `CityAerialMap` (client) mounts Leaflet against the CartoDB
+ *      Dark Matter raster tiles and pins one quiet orange badge per
+ *      marker at the merchant's verified lat/lng. Tapping a badge
+ *      opens the bottom-sheet popup with shopfront, name, rating,
+ *      about slider, km pill, Enter-shop foot glyph, and the
+ *      Directions link out to real Google Maps street directions.
+ *
+ * `snapshotGeneratedAt` is passed through so the map can show HQ when
+ * the discovery layer was last refreshed — the same timestamp every
+ * visitor sees within the cache window.
  */
-import {
-  getEnvironment,
-  listEnvironments,
-  listPlacements,
-} from '@/lib/nex-city/store';
-import RealMapMode, {
-  toVerifiedMarkers,
-} from '@/components/nex-city/RealMapMode';
-
-export const dynamic = 'force-dynamic';
-
-// Neutral world-view fallback. NOT a business location.
-const FALLBACK_CENTRE: [number, number] = [20, 0];
-const FALLBACK_ZOOM = 2;
+import { getNexCityMapSnapshot } from '@/lib/nex-city/map-snapshot';
+import CityAerialMap from '@/components/nex-city/CityAerialMap';
 
 export default async function NexCityMapPage() {
-  const placements = await listPlacements({ approvedOnly: true });
-
-  // Build slug resolver — used to deep-link from a map pin into the
-  // relevant environment. Zero DB hits today because the store is
-  // in-memory after the first read.
-  const envs = await listEnvironments({ publishedOnly: true });
-  const slugForEnv = new Map(envs.map((e) => [e.id, e.slug]));
-
-  // Name resolver is a placeholder — Phase 5 wires this to the real
-  // business directory. Until then, markers fall back to "Verified
-  // business" in their tooltip.
-  const markers = toVerifiedMarkers(
-    placements,
-    () => undefined,
-    (envId) => slugForEnv.get(envId),
-  );
-  // Keep getEnvironment import live for Phase 5 deep-linking.
-  void getEnvironment;
+  const { markers, themedZones, generatedAt } = await getNexCityMapSnapshot();
 
   return (
     <div className="relative h-full w-full">
-      <RealMapMode
+      <CityAerialMap
         markers={markers}
-        fallbackCentre={FALLBACK_CENTRE}
-        fallbackZoom={FALLBACK_ZOOM}
+        themedZones={themedZones}
+        snapshotGeneratedAt={generatedAt}
       />
     </div>
   );

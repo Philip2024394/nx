@@ -35,8 +35,9 @@ BEGIN;
 -- ----------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS statuses (
   id                      text PRIMARY KEY,
-  owner_user_id           text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  contributor_user_id     text REFERENCES users(id) ON DELETE SET NULL,
+  -- user FKs must match users.id (uuid from 0001); fix 2027-01-02
+  owner_user_id           uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  contributor_user_id     uuid REFERENCES users(id) ON DELETE SET NULL,
   parent_status_id        text REFERENCES statuses(id) ON DELETE SET NULL,
   lifecycle               text NOT NULL CHECK (lifecycle IN ('draft','published','expired','deleted')),
   audience                text NOT NULL CHECK (audience IN ('private','contacts','selected')),
@@ -70,7 +71,7 @@ CREATE INDEX IF NOT EXISTS statuses_expires_idx
 CREATE TABLE IF NOT EXISTS status_views (
   id                text PRIMARY KEY,
   status_id         text NOT NULL REFERENCES statuses(id) ON DELETE CASCADE,
-  viewer_user_id    text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  viewer_user_id    uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   viewer_state      text NOT NULL CHECK (viewer_state IN ('guest','claimed','deleted')),
   first_viewed_at   timestamptz NOT NULL DEFAULT now(),
   last_viewed_at    timestamptz NOT NULL DEFAULT now(),
@@ -86,8 +87,8 @@ CREATE INDEX IF NOT EXISTS status_views_status_last_idx
 CREATE TABLE IF NOT EXISTS status_mentions (
   id                 text PRIMARY KEY,
   status_id          text NOT NULL REFERENCES statuses(id) ON DELETE CASCADE,
-  mentioned_user_id  text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  by_user_id         text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  mentioned_user_id  uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  by_user_id         uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   created_at         timestamptz NOT NULL DEFAULT now()
 );
 

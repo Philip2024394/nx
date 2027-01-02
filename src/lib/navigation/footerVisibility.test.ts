@@ -63,6 +63,10 @@ const TABLE: Row[] = [
   ['/nex-city/find-local', true, 'Commercial destination: Find Local'],
   ['/nex-city/wholesale', true, 'Commercial destination: Wholesale & Bulk'],
   ['/nex-city/source', true, 'Commercial destination: Source & Dropship'],
+  ['/socials', true, 'NEX Socials — home (four-intent entry)'],
+  ['/socials/onboarding', true, 'NEX Socials — 1-minute onboarding'],
+  ['/socials/invitations', true, 'NEX Socials — invitation inbox'],
+  ['/profile', true, 'My Profile — three-tab surface (Profile/Socials/Shop)'],
 
   // ─── NO ────────────────────────────────────────────────────────
   ['/', false, 'Home launcher — outside chassis group'],
@@ -88,6 +92,8 @@ const TABLE: Row[] = [
   ['/link-page/sample-2/signin', false],
   ['/link-page/sample-2/owner', false, 'Sample-isolated admin (owner OFF)'],
   ['/link-page/sample-2/owner/contacts', false],
+  ['/socials/discover', false, 'Floating-profile universe owns full viewport'],
+  ['/socials/discover/', false, 'Floating-profile universe (trailing slash)'],
 
   // Public creator pages — unknown first segment → default OFF
   ['/mira-maker', false, 'Public creator page'],

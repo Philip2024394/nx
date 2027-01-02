@@ -29,11 +29,44 @@ function chunkPairs(products: ReadonlyArray<Sample2Product>): Sample2Product[][]
   return pages;
 }
 
-export function Sample2ProductsCarousel() {
+export interface Sample2ProductsCarouselProps {
+  /**
+   * Owner directive 2027-01-01 — when the visitor arrives from a NX
+   * City retail card via `/link-page/sample-2?highlight=<slug>`, jump
+   * the carousel to the pair that contains that slug, pause the
+   * auto-advance (so the visitor doesn't lose sight of the product
+   * that brought them in), and pulse a subtle orange heartbeat glow
+   * on the matching card. Honesty posture: when the slug doesn't
+   * match any known sample-2 product we silently no-op — no fake
+   * highlight, no error banner.
+   */
+  highlightSlug?: string;
+}
+
+export function Sample2ProductsCarousel({
+  highlightSlug,
+}: Sample2ProductsCarouselProps = {}) {
   const pages = chunkPairs(SAMPLE_2_PRODUCTS);
   const pageCount = pages.length;
-  const [page, setPage] = useState(0);
-  const [paused, setPaused] = useState(false);
+
+  // Resolve the pair index that contains the highlighted slug (if any).
+  // Used as the initial `page` so the carousel opens directly on the
+  // product the visitor came to see.
+  const highlightPage = (() => {
+    if (!highlightSlug) return 0;
+    const idx = pages.findIndex((pair) =>
+      pair.some((p) => p.slug === highlightSlug),
+    );
+    return idx >= 0 ? idx : 0;
+  })();
+  const hasHighlight =
+    !!highlightSlug &&
+    SAMPLE_2_PRODUCTS.some((p) => p.slug === highlightSlug);
+
+  const [page, setPage] = useState(highlightPage);
+  // If a valid highlight is present we start paused so the carousel
+  // doesn't rotate the visitor off the product they tapped.
+  const [paused, setPaused] = useState(hasHighlight);
 
   useEffect(() => {
     if (paused || pageCount <= 1) return;
@@ -56,15 +89,42 @@ export function Sample2ProductsCarousel() {
 
   return (
     <div className="relative">
+      {/* Scoped heartbeat keyframes for the NX City "?highlight=<slug>"
+          entry point. Pulses an orange ring + soft shadow on the matched
+          card so the visitor can see exactly which product they came
+          in to view. Honours `prefers-reduced-motion`. */}
+      <style
+        // eslint-disable-next-line react/no-danger
+        dangerouslySetInnerHTML={{
+          __html: `
+@keyframes nx-s2-heartbeat {
+  0%   { box-shadow: 0 0 0 0 rgba(255, 120, 30, 0.55), 0 8px 30px rgba(255,120,30,0.25); }
+  30%  { box-shadow: 0 0 0 6px rgba(255, 120, 30, 0.00), 0 10px 34px rgba(255,120,30,0.38); }
+  50%  { box-shadow: 0 0 0 0 rgba(255, 120, 30, 0.45), 0 10px 34px rgba(255,120,30,0.30); }
+  80%  { box-shadow: 0 0 0 8px rgba(255, 120, 30, 0.00), 0 10px 34px rgba(255,120,30,0.20); }
+  100% { box-shadow: 0 0 0 0 rgba(255, 120, 30, 0.55), 0 8px 30px rgba(255,120,30,0.25); }
+}
+.nx-s2-heartbeat {
+  animation: nx-s2-heartbeat 1.6s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .nx-s2-heartbeat { animation: none; }
+}
+`,
+        }}
+      />
       <ul className="grid grid-cols-2 gap-2">
         {visible.map((p, i) => {
           const featuredCard = i === 0;
+          const isHighlighted = hasHighlight && p.slug === highlightSlug;
           return (
             <li
               key={p.slug}
               className={
                 'relative flex flex-col gap-2 rounded-2xl bg-black/55 p-2 ring-1 ring-inset backdrop-blur-sm ' +
-                (featuredCard
+                (isHighlighted
+                  ? 'ring-orange-300/80 nx-s2-heartbeat '
+                  : featuredCard
                   ? 'ring-orange-400/60 shadow-[0_8px_30px_rgba(255,120,30,0.25)]'
                   : 'ring-white/10')
               }

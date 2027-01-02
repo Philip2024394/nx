@@ -270,6 +270,15 @@ export async function POST(req: Request) {
     sortOrder: v.sortOrder ?? idx,
   }));
 
+  // Soft Option B (owner-sealed 2027-01-02) — capture the merchant's
+  // current approved `businessCategory` BEFORE createProduct so the
+  // snapshot on the review row reflects state at the moment of
+  // publication, not some later-modified value. Resolved once outside
+  // the write path; never blocks the save.
+  const { resolveMerchantBusinessCategory } = await import('@/lib/nex-city/store');
+  const merchantBusinessCategorySnapshot =
+    await resolveMerchantBusinessCategory(visitor.id);
+
   const p = await createProduct({
     shopUserId: visitor.id,
     name: parsed.data.name,
@@ -297,7 +306,42 @@ export async function POST(req: Request) {
     packageWeightKg: parsed.data.packageWeightKg ?? null,
     faqs: parsed.data.faqs ?? null,
   });
-  return NextResponse.json({ product: p });
+  // Soft Option B recorder — fire-and-forget. The recorder itself
+  // swallows its own failures so a momentary store hiccup can never
+  // surface as a product-save error. We also wrap here to belt-and-
+  // braces guard against import-time or unexpected throws.
+  let mismatchReview: Awaited<
+    ReturnType<typeof import('@/lib/nex-city/category-mismatch-review')['recordProductCategoryMismatch']>
+  > | null = null;
+  try {
+    const { recordProductCategoryMismatch } = await import(
+      '@/lib/nex-city/category-mismatch-review'
+    );
+    mismatchReview = await recordProductCategoryMismatch({
+      businessId: visitor.id,
+      productId: p.id,
+      merchantBusinessCategory: merchantBusinessCategorySnapshot,
+      productDepartmentId: parsed.data.departmentId ?? null,
+      productCategoryId: parsed.data.categoryId ?? null,
+    });
+  } catch {
+    mismatchReview = null;
+  }
+
+  return NextResponse.json({
+    product: p,
+    // Present only when a mismatch was recorded. Client shows a soft
+    // toast confirming "HQ may review this listing" — never implies
+    // rejection, never blocks. Absent field = no mismatch.
+    categoryMismatch: mismatchReview
+      ? {
+          level: mismatchReview.level,
+          merchantBusinessCategory: mismatchReview.merchantBusinessCategory,
+          productDepartmentId: mismatchReview.productDepartmentId,
+          productCategoryId: mismatchReview.productCategoryId,
+        }
+      : null,
+  });
   } catch (err) {
     const cid = captureRouteError(err, {
       route: '/api/products',

@@ -97,7 +97,10 @@ alter table user_tier_events force  row level security;
 
 -- Owner-only read: an authenticated user can see their own transitions.
 -- (HQ reads via service_role, which bypasses this policy.)
-create policy if not exists user_tier_events_select_own
+-- Postgres has no IF NOT EXISTS on CREATE POLICY; drop-then-create is
+-- the idempotent idiom (fix 2027-01-02).
+drop policy if exists user_tier_events_select_own on user_tier_events;
+create policy user_tier_events_select_own
   on user_tier_events
   for select
   using (user_id = auth.uid());

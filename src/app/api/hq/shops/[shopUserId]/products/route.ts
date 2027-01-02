@@ -204,8 +204,36 @@ export async function POST(
     faqs: parsed.data.faqs ?? null,
   };
 
+  // Soft Option B snapshot (owner-sealed 2027-01-02) — capture the
+  // managed account's approved `businessCategory` BEFORE create so the
+  // review row reflects state at publish time. Resolved once; never
+  // blocks or mutates the product.
+  const { resolveMerchantBusinessCategory } = await import('@/lib/nex-city/store');
+  const merchantBusinessCategorySnapshot =
+    await resolveMerchantBusinessCategory(shopUserId);
+
   const product = await createHqProduct(shopUserId, input, gate.ctx.user.id);
   if (!product) return NextResponse.json({ error: 'not_found' }, { status: 404 });
+
+  // Soft Option B recorder — fire-and-forget. Own try/catch inside the
+  // recorder already swallows failures; wrap here to belt-and-braces.
+  let mismatchReview: Awaited<
+    ReturnType<typeof import('@/lib/nex-city/category-mismatch-review')['recordProductCategoryMismatch']>
+  > | null = null;
+  try {
+    const { recordProductCategoryMismatch } = await import(
+      '@/lib/nex-city/category-mismatch-review'
+    );
+    mismatchReview = await recordProductCategoryMismatch({
+      businessId: shopUserId,
+      productId: product.id,
+      merchantBusinessCategory: merchantBusinessCategorySnapshot,
+      productDepartmentId: input.departmentId ?? null,
+      productCategoryId: input.categoryId ?? null,
+    });
+  } catch {
+    mismatchReview = null;
+  }
 
   await appendHqAuditEvent({
     req,
@@ -221,7 +249,19 @@ export async function POST(
       variants_count: variants.length,
       images_count: input.images?.length ?? 0,
       has_size_chart: Boolean(input.sizeChart),
+      category_mismatch_review_level: mismatchReview?.level ?? null,
     },
   });
-  return NextResponse.json({ ok: true, product });
+  return NextResponse.json({
+    ok: true,
+    product,
+    categoryMismatch: mismatchReview
+      ? {
+          level: mismatchReview.level,
+          merchantBusinessCategory: mismatchReview.merchantBusinessCategory,
+          productDepartmentId: mismatchReview.productDepartmentId,
+          productCategoryId: mismatchReview.productCategoryId,
+        }
+      : null,
+  });
 }

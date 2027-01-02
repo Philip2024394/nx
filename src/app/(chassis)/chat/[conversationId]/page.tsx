@@ -23,6 +23,9 @@ import { notFound, redirect } from 'next/navigation';
 import { getOrCreateVisitor } from '@/lib/session/session';
 import { getConversation, getUser, listMessages } from '@/lib/data/store';
 import InboxClient from '@/components/InboxClient';
+import { readOrigin } from '@/lib/socials/connections';
+import { SocialsChatHeaderWrapper } from '@/components/socials/SocialsChatHeaderWrapper';
+import NearbyOffersDropdown from '@/components/promo/NearbyOffersDropdown';
 
 export const dynamic = 'force-dynamic';
 
@@ -84,10 +87,29 @@ export default async function CanonicalChatPage({
     })),
   };
 
+  // Socials origin sidecar. When present, the chat header gets a
+  // dark-red Block button top-right (project_nx_socials_connection
+  // _chat_workstream + architecture doctrine §6b).
+  const origin = await readOrigin(conversation.id);
+
   return (
-    <InboxClient
-      me={{ id: me.id, nexId: me.nexId, displayName: me.displayName, state: me.state }}
-      rows={[row]}
-    />
+    <SocialsChatHeaderWrapper
+      origin={origin ? { intent: origin.intent } : null}
+      otherPartyUserId={counterpartyId}
+      otherPartyName={counterparty?.displayName ?? undefined}
+    >
+      {/* Nearby Offers dropdown — owner-authorised 2027-01-02. Sits
+          beneath the chat header, above the conversation view, on
+          the canonical chat route. Matches the existing mount in
+          PersonalDestination so the Chat interface is consistent
+          across the sample container and the canonical route. No
+          geolocation / category / availability behaviour at this
+          step — those arrive in the authorised subsequent steps. */}
+      <NearbyOffersDropdown defaultCountry={null} />
+      <InboxClient
+        me={{ id: me.id, nexId: me.nexId, displayName: me.displayName, state: me.state }}
+        rows={[row]}
+      />
+    </SocialsChatHeaderWrapper>
   );
 }

@@ -84,7 +84,8 @@ enabled = true
 [studio]
 enabled = true
 # Port to use for Supabase Studio.
-port = 54323
+# Moved off 54323 to avoid Windows ephemeral-port collision (2027-01-02).
+port = 54343
 # External URL of the API server that frontend connects to.
 api_url = "http://127.0.0.1"
 # OpenAI API Key to use for Supabase AI in the Supabase Studio.
@@ -365,7 +366,9 @@ deno_version = 2
 # secret_key = "env(SECRET_VALUE)"
 
 [analytics]
-enabled = true
+# Disabled on Windows sandbox (2027-01-02): Logflare needs Docker TCP on
+# 2375. Not required for CRUD smoke work.
+enabled = false
 port = 54327
 # Configure one of the supported backends: `postgres`, `bigquery`.
 backend = "postgres"

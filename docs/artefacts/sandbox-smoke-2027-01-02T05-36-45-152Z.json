@@ -1,0 +1,41 @@
+{
+  "startedAt": "2027-01-02T05:36:45.152Z",
+  "completedAt": "2027-01-02T05:36:45.273Z",
+  "sandbox": {
+    "url": "http://127.0.0.1:54321",
+    "projectRef": "nx-local-sandbox"
+  },
+  "results": [
+    {
+      "name": "users CRUD",
+      "ok": false,
+      "detail": "insert: permission denied for table users"
+    },
+    {
+      "name": "sessions CRUD",
+      "ok": false,
+      "detail": "seed-user: permission denied for table users"
+    },
+    {
+      "name": "products read",
+      "ok": false,
+      "detail": "select: permission denied for table products"
+    },
+    {
+      "name": "find_or_create_conversation RPC",
+      "ok": false,
+      "detail": "seed: permission denied for table users"
+    },
+    {
+      "name": "is_hq_admin RPC",
+      "ok": true,
+      "detail": "is_hq_admin returned false for random uuid as expected"
+    },
+    {
+      "name": "nex_migration_log presence",
+      "ok": false,
+      "detail": "select: permission denied for table nex_migration_log"
+    }
+  ],
+  "pass": false
+}

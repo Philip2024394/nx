@@ -24,6 +24,7 @@ import {
   extractProductDefaults,
   migrateLegacyShopProfile,
 } from '@/lib/shop/shop-profile-schema';
+import { resolveMerchantBusinessCategory } from '@/lib/nex-city/store';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -66,6 +67,12 @@ export default async function HqCreateProductPage({
   const department = findDepartment(deptId);
   const categoryEntry = department?.categories.find((c) => c.id === catId);
 
+  // Option B — surface the HQ-authored editor's soft classification
+  // banner using the managed account's approved businessCategory. Same
+  // observational-only contract as the seller flow; HQ is not granted
+  // an "override the warning" path beyond publishing as usual.
+  const merchantBusinessCategory = await resolveMerchantBusinessCategory(owner.id);
+
   const title = categoryEntry?.label ?? categorySpec.label;
   const subtitle = department ? `${department.label} · new listing (HQ)` : 'New listing (HQ)';
 
@@ -100,6 +107,7 @@ export default async function HqCreateProductPage({
               ? migrateLegacyShopProfile(owner.shopProfile)
               : null,
           )}
+          merchantBusinessCategory={merchantBusinessCategory}
         />
       </div>
     </div>

@@ -80,6 +80,7 @@ export default async function HqLayout({ children }: { children: ReactNode }) {
           <Link href="/hq/funnel" style={navLink}>Funnel</Link>
           <Link href="/hq/errors" style={navLink}>Errors</Link>
           <Link href="/hq/audit" style={navLink}>Audit</Link>
+          <Link href="/hq/city-category-mismatch" style={navLink}>City reviews</Link>
         </nav>
       </header>
       <main

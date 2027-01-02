@@ -1,18 +1,32 @@
 /**
- * Sample 2 — shared Stormy Scaffolding backdrop + legibility scrim.
+ * Sample 2 — shared backdrop + legibility scrim.
  * Server component; no hooks.
+ *
+ * v2 2027-01-02 (owner-sealed): accepts an optional `imageUrl` prop so
+ * the resolved per-shop background (owner custom → HQ category default
+ * → neutral fallback — see `src/lib/shop/background-resolution.ts`)
+ * can be supplied by the caller. When `imageUrl` is null or absent,
+ * the historical Stormy Scaffolding default is used, keeping the
+ * shared demo page (`/link-page/sample-2`) byte-identical.
  */
 import type { ReactNode } from 'react';
 
-const BACKGROUND_SRC = '/link-page/decor/sample-2-stormy-scaffolding.png';
+const DEFAULT_BACKGROUND_SRC =
+  '/link-page/decor/sample-2-stormy-scaffolding.png';
 
 export function Sample2BackgroundLayer({
   children,
   scrim = 'default',
+  imageUrl,
 }: {
   children: ReactNode;
   scrim?: 'default' | 'strong';
+  imageUrl?: string | null;
 }) {
+  const BACKGROUND_SRC =
+    typeof imageUrl === 'string' && imageUrl.length > 0
+      ? imageUrl
+      : DEFAULT_BACKGROUND_SRC;
   const scrimClass =
     scrim === 'strong'
       ? 'bg-gradient-to-b from-black/80 via-black/70 to-black/90'

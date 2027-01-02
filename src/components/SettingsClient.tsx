@@ -83,12 +83,17 @@ export default function SettingsClient({ user }: Props) {
     });
   }
 
-  const displayName = user.displayName || (isClaimed ? 'NEX member' : 'NEX Guest');
-  const nexId = user.nexId;
-
   return (
     <div
-      className="relative min-h-full w-full text-white"
+      // Wallpaper-to-footer-edge rule (sealed 2027-01-01): every NX
+      // chassis page under a visible GlobalFooter must guarantee the
+      // wallpaper paints the full app height to the footer phone edge.
+      // `min-h-screen` covers mobile (natural-flow chassis, fixed
+      // footer overlays viewport), `sm:min-h-full` covers desktop
+      // (absolute scroll wrapper inside the PhoneFrame panel). Never
+      // rely on `min-h-full` alone — it resolves to 0 on mobile when
+      // the chassis scroll wrapper has no definite height.
+      className="relative min-h-screen w-full text-white sm:min-h-full"
       style={{
         // Stormy wallpaper + dark scrim painted as ONE stacked
         // background-image on the root element itself so the image
@@ -105,101 +110,31 @@ export default function SettingsClient({ user }: Props) {
         backgroundRepeat: 'no-repeat, no-repeat',
       }}
     >
-      <div className="relative mx-auto flex w-full max-w-md flex-col gap-4 px-5 pt-5">
-        {/* ─── Brand header ──────────────────────────────────────── */}
-        <header className="flex items-center gap-3">
-          <span
-            aria-hidden="true"
-            className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl text-[20px] font-black text-white shadow-[0_8px_22px_rgba(255,120,30,0.45)] ring-1 ring-inset ring-orange-300/40"
-            style={{
-              backgroundImage:
-                'linear-gradient(135deg, #ff9a3c 0%, #ff5a00 100%)',
-            }}
-          >
-            N
-          </span>
-          <div className="min-w-0 flex-1 leading-tight">
-            <div className="text-[18px] font-black tracking-wide text-white">
-              NEX
-            </div>
-            <div className="text-[11px] text-white/70">
-              Chat. Connect. Share.
-            </div>
+      <div className="relative mx-auto flex w-full max-w-md flex-col gap-4 px-5 pt-5 pb-28">
+        {/* ─── Header (simplified 2027-01-02) ────────────────────────
+            Owner directive 2027-01-02: "remove the avatar from setting
+            page header and just have the header text in header". The
+            previous identity row (avatar + name + Online pill) is gone
+            — profile editing is still one tap away via the Account
+            row below. Only the title + help gear remain in the
+            header. */}
+        <header className="flex items-center justify-between gap-3">
+          <div className="min-w-0 leading-tight">
+            <h1 className="m-0 text-[22px] font-extrabold tracking-tight text-white">
+              Settings
+            </h1>
+            <p className="mt-1 text-[12px] text-white/70">
+              Manage your account and more
+            </p>
           </div>
           <Link
             href="/support"
             aria-label="Open help"
-            className="grid h-9 w-9 place-items-center rounded-full bg-black/55 text-white/85 ring-1 ring-inset ring-orange-400/40 shadow-[0_4px_14px_rgba(255,120,30,0.25)] transition-colors hover:bg-black/75 hover:text-white"
+            className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-black/55 text-white/85 ring-1 ring-inset ring-orange-400/40 shadow-[0_4px_14px_rgba(255,120,30,0.25)] transition-colors hover:bg-black/75 hover:text-white"
           >
             <GearIcon />
           </Link>
         </header>
-
-        {/* ─── Title block ───────────────────────────────────────── */}
-        <div className="text-center">
-          <h1 className="m-0 text-[22px] font-extrabold tracking-tight text-white">
-            Settings
-          </h1>
-          <p className="mt-1 text-[12px] text-white/70">
-            Manage your account and more
-          </p>
-        </div>
-
-        {/* ─── Profile card ──────────────────────────────────────── */}
-        <Link
-          href="/me/account"
-          aria-label="Edit your profile"
-          className="group relative flex items-center gap-3 rounded-2xl bg-black/55 p-3 ring-1 ring-inset ring-orange-400/30 transition-colors hover:bg-black/75 hover:ring-orange-400/60"
-        >
-          <span className="relative shrink-0">
-            <span className="block h-14 w-14 overflow-hidden rounded-full bg-black/60 ring-2 ring-orange-400/70 ring-offset-2 ring-offset-black/40">
-              {user.profileImage ? (
-                /* eslint-disable-next-line @next/next/no-img-element */
-                <img
-                  src={user.profileImage}
-                  alt=""
-                  className="h-full w-full object-cover"
-                />
-              ) : (
-                <span className="grid h-full w-full place-items-center text-[18px] font-bold text-white/85">
-                  {initialsFor(displayName)}
-                </span>
-              )}
-            </span>
-            <span
-              aria-hidden="true"
-              className="absolute right-0 top-0 block h-3.5 w-3.5 rounded-full bg-emerald-400 ring-2 ring-black/80"
-            />
-            <span
-              aria-hidden="true"
-              className="absolute -bottom-1 left-1/2 grid h-5 w-5 -translate-x-1/2 place-items-center rounded-full text-white shadow-[0_3px_10px_rgba(255,120,30,0.5)] ring-1 ring-black/60"
-              style={{
-                backgroundImage:
-                  'linear-gradient(135deg, #ff9a3c 0%, #ff5a00 100%)',
-              }}
-            >
-              <CameraIcon />
-            </span>
-          </span>
-          <div className="min-w-0 flex-1 leading-tight">
-            <div className="truncate text-[15px] font-bold text-white">
-              {displayName}
-            </div>
-            <div className="mt-0.5 truncate text-[11px] text-white/60">
-              {nexId}
-            </div>
-            <div className="mt-1 inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-1.5 py-[1px] text-[9.5px] font-semibold text-emerald-300 ring-1 ring-inset ring-emerald-400/40">
-              <span
-                aria-hidden="true"
-                className="h-1.5 w-1.5 rounded-full bg-emerald-400"
-              />
-              Online
-            </div>
-          </div>
-          <span className="shrink-0 text-orange-300 transition-transform group-hover:translate-x-0.5">
-            <ChevronRight />
-          </span>
-        </Link>
 
         {/* ─── Rows ──────────────────────────────────────────────── */}
         <div className="flex flex-col gap-2">
@@ -592,17 +527,6 @@ function LogoutSheet({
  * Helpers                                                            *
  * ────────────────────────────────────────────────────────────────── */
 
-function initialsFor(name: string): string {
-  return name
-    .replace(/^@nx-/, '')
-    .split(/[\s._-]+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((w) => w[0]?.toUpperCase() ?? '')
-    .join('')
-    .slice(0, 2);
-}
-
 /* ────────────────────────────────────────────────────────────────── *
  * Icons                                                              *
  * ────────────────────────────────────────────────────────────────── */
@@ -622,25 +546,6 @@ function GearIcon() {
     >
       <circle cx="12" cy="12" r="3" />
       <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h0a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h0a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v0a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
-    </svg>
-  );
-}
-
-function CameraIcon() {
-  return (
-    <svg
-      width="12"
-      height="12"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2.2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" />
-      <circle cx="12" cy="13" r="4" />
     </svg>
   );
 }

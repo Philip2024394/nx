@@ -17,7 +17,18 @@
  * and is explicitly designed for client embedding (subject to RLS), but
  * our `store.ts` persistence still runs on the JSON file, so this module
  * is currently only consumed by server route handlers.
+ *
+ * Sandbox loopback escape hatch (owner decision D4-A, sealed 2027-01-02):
+ *   When `NEX_SUPABASE_ALLOW_LOOPBACK=1` AND `NODE_ENV !== 'production'`,
+ *   the URL check additionally permits `http://127.0.0.1:<port>` /
+ *   `http://localhost:<port>` paired with the synthetic project-ref
+ *   marker `nx-local-sandbox`. This exists ONLY to allow integration
+ *   testing of the Next.js runtime against the local Supabase Docker
+ *   sandbox. The opt-in is fail-closed: in production, the var has no
+ *   effect and the canonical HTTPS check is the only path.
  */
+
+const SANDBOX_PROJECT_REF = 'nx-local-sandbox';
 
 export interface SupabaseEnv {
   url: string;
@@ -26,6 +37,17 @@ export interface SupabaseEnv {
 }
 
 let cached: SupabaseEnv | null = null;
+
+/**
+ * True when the loopback escape hatch is permitted: opt-in flag set AND
+ * NODE_ENV is not 'production'. Exported for tests and for the one call
+ * site in `supabase-admin.ts` that needs to decide whether service_role
+ * against localhost is allowed.
+ */
+export function loopbackAllowed(): boolean {
+  if (process.env.NODE_ENV === 'production') return false;
+  return process.env.NEX_SUPABASE_ALLOW_LOOPBACK === '1';
+}
 
 /**
  * Resolve the Supabase env. Throws a loud error if the configuration
@@ -47,16 +69,36 @@ export function supabaseEnv(): SupabaseEnv {
   // This is the belt-and-braces guard against copy-paste from another
   // project's config and against accidental edits to just one of the
   // two vars.
-  const match = url.match(/^https:\/\/([a-z0-9]+)\.supabase\.co\/?$/i);
-  if (!match || match[1]?.toLowerCase() !== projectRef.toLowerCase()) {
-    throw new Error('supabase_env_project_ref_mismatch');
+  const canonical = url.match(/^https:\/\/([a-z0-9]+)\.supabase\.co\/?$/i);
+  if (canonical && canonical[1]?.toLowerCase() === projectRef.toLowerCase()) {
+    cached = { url: url.replace(/\/$/, ''), anonKey, projectRef };
+    return cached;
   }
 
-  cached = { url: url.replace(/\/$/, ''), anonKey, projectRef };
-  return cached;
+  // Sandbox loopback branch — only when the opt-in is set and we are
+  // not running in production. The URL must be loopback-only; the
+  // project ref must be the synthetic sandbox marker. Any mismatch
+  // falls through to the mismatch throw below.
+  if (loopbackAllowed()) {
+    const loopback = url.match(/^http:\/\/(?:127\.0\.0\.1|localhost):\d+\/?$/i);
+    if (loopback && projectRef === SANDBOX_PROJECT_REF) {
+      cached = { url: url.replace(/\/$/, ''), anonKey, projectRef };
+      return cached;
+    }
+  }
+
+  throw new Error('supabase_env_project_ref_mismatch');
 }
 
 /** Non-throwing variant for health checks. */
 export function supabaseEnvOrNull(): SupabaseEnv | null {
   try { return supabaseEnv(); } catch { return null; }
+}
+
+/**
+ * Test-only: reset the memoised env so unit tests can vary env vars
+ * between cases. Not exported for production call sites.
+ */
+export function __resetSupabaseEnvCacheForTests(): void {
+  cached = null;
 }

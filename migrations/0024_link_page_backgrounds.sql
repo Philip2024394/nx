@@ -83,24 +83,31 @@ comment on column link_page_uploads.state is 'Lifecycle: active → replaced (sw
 
 alter table link_page_uploads enable row level security;
 
+-- Postgres has no "CREATE POLICY IF NOT EXISTS"; drop-then-create is the
+-- idiomatic idempotent pattern (fix 2027-01-02).
+
 -- Owner-only read.
-create policy if not exists link_page_uploads_owner_read
+drop policy if exists link_page_uploads_owner_read on link_page_uploads;
+create policy link_page_uploads_owner_read
   on link_page_uploads for select
   using (owner_user_id = auth.uid());
 
 -- Owner-only insert; owner_user_id MUST come from auth context, never body.
-create policy if not exists link_page_uploads_owner_insert
+drop policy if exists link_page_uploads_owner_insert on link_page_uploads;
+create policy link_page_uploads_owner_insert
   on link_page_uploads for insert
   with check (owner_user_id = auth.uid());
 
 -- Owner-only state transitions.
-create policy if not exists link_page_uploads_owner_update
+drop policy if exists link_page_uploads_owner_update on link_page_uploads;
+create policy link_page_uploads_owner_update
   on link_page_uploads for update
   using (owner_user_id = auth.uid())
   with check (owner_user_id = auth.uid());
 
 -- Owner-only delete (reserved for reconciler running as the owner).
-create policy if not exists link_page_uploads_owner_delete
+drop policy if exists link_page_uploads_owner_delete on link_page_uploads;
+create policy link_page_uploads_owner_delete
   on link_page_uploads for delete
   using (owner_user_id = auth.uid());
 

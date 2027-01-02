@@ -1,15 +1,15 @@
 /**
- * NEX City index — "Start Your NEX City" hero.
+ * NEX City index — "Nex City Shopping" hero.
  *
  * Owner-sealed composition (2027-01-01, revised against the supplied
  * "NEX City Discovery Map" reference):
  *   • Twilight shopping-street background (platform-owned asset).
  *   • Top header bar: NEX orange brand pill + "Chat. Connect. Share."
- *     tagline on the left; circular Search + Menu buttons on the right
+ *     tagline on the left; circular Menu button on the right
  *     — matches the MobileSplash home-header chrome so the visitor
  *     sees one consistent NX identity across surfaces.
- *   • Centred hero text: "Start Your NEX City" with orange-gradient
- *     italic "NEX" + subtitle.
+ *   • Centred hero text: "Nex City Shopping" with orange-gradient
+ *     italic "Nex" + subtitle.
  *   • "Your Location" pill overlaid under the header on the right.
  *   • Primary CTA relabelled "Explore Nearby" per reference.
  *   • Four action tiles (Find Friends / Explore Community /
@@ -34,20 +34,43 @@
  *     chat home — it never fakes a send.
  */
 import Link from 'next/link';
+import { cookies } from 'next/headers';
 import CityLocationPill from '@/components/nex-city/CityLocationPill';
-import FindItFab from '@/components/find-it/FindItFab';
+import CitySearchCommandBar from '@/components/nex-city/CitySearchCommandBar';
+import CityCountryPicker from '@/components/nex-city/CityCountryPicker';
+import ExploreNearbyLauncher from '@/components/nex-city/ExploreNearbyLauncher';
 import {
   getAsset,
   listPlacements,
 } from '@/lib/nex-city/store';
 import { seedNexCity } from '@/lib/nex-city/seed';
 import { listEnvironments } from '@/lib/nex-city/store';
+import {
+  CITY_COUNTRY_COOKIE,
+  resolveCityCountry,
+} from '@/lib/nex-city/country';
+import { findCountry } from '@/lib/countries';
 
 export const dynamic = 'force-dynamic';
 
 const BG_URL = '/nex-city/home-hero.png';
 
-export default async function NexCityHomePage() {
+interface NexCityHomePageProps {
+  searchParams: Promise<{ country?: string | string[] }>;
+}
+
+export default async function NexCityHomePage({
+  searchParams,
+}: NexCityHomePageProps) {
+  const sp = await searchParams;
+  const cookieStore = await cookies();
+  const activeCountry = resolveCityCountry(
+    sp.country,
+    cookieStore.get(CITY_COUNTRY_COOKIE)?.value,
+  );
+  const activeCountryName =
+    findCountry(activeCountry)?.name ?? activeCountry;
+
   // Seed on first visit so HQ-managed routes don't render an empty
   // shell in fresh dev clones. Idempotent.
   let envs = await listEnvironments({ publishedOnly: true });
@@ -56,16 +79,20 @@ export default async function NexCityHomePage() {
     envs = await listEnvironments({ publishedOnly: true });
   }
 
-  // Load approved placements — used to decide whether the
-  // "merchant distance pills" belt can render. Zero today (no real
-  // approved placements), which means we render the clean hero. When
-  // Phase 4/5 lands, the pills light up automatically.
-  const approved = await listPlacements({ approvedOnly: true });
+  // Load approved placements for the active country. The filter honours
+  // per-placement `country` first, then falls back to the business's
+  // `shopProfile.homeCountry` for legacy rows — so no backfill is
+  // required for the feature to answer honestly on day one.
+  const approved = await listPlacements({
+    approvedOnly: true,
+    country: activeCountry,
+  });
   const canShowMerchantPills =
     approved.length > 0 &&
     approved.some(
       (p) => p.realLatitude != null && p.realLongitude != null,
     );
+  const approvedShopCount = approved.length;
 
   // Resolve an environment count honestly — so the secondary link can
   // tell the user what they'll find in /nex-city/explore.
@@ -130,13 +157,7 @@ export default async function NexCityHomePage() {
             </div>
           </div>
           <div className="flex items-center gap-2">
-            <Link
-              href="/nex-directory"
-              aria-label="Search the NEX directory"
-              className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-black/55 text-white/85 ring-1 ring-inset ring-white/15 hover:bg-black/75"
-            >
-              <HeaderSearchIcon />
-            </Link>
+            <CityCountryPicker current={activeCountry} />
             <Link
               href="/nex-city/districts"
               aria-label="Open NEX City menu"
@@ -149,14 +170,13 @@ export default async function NexCityHomePage() {
 
         {/* Hero text — centred horizontally, placed under the header. */}
         <div className="px-4 pt-6 text-center">
-          <h1 className="text-[26px] font-semibold leading-tight text-white drop-shadow-lg">
-            Start Your{' '}
+          <h1 className="text-[32px] font-semibold leading-[1.05] text-white drop-shadow-lg">
             <em className="not-italic bg-gradient-to-r from-orange-300 to-orange-500 bg-clip-text font-semibold italic text-transparent">
-              NEX
+              Nex
             </em>{' '}
-            City
+            City Shopping
           </h1>
-          <p className="mx-auto mt-2 max-w-[20rem] text-sm leading-snug text-white/85 drop-shadow">
+          <p className="mx-auto mt-2 max-w-[20rem] text-[15px] leading-snug text-white/85 drop-shadow">
             Discover local businesses, explore your city, and share what
             matters to you.
           </p>
@@ -182,40 +202,25 @@ export default async function NexCityHomePage() {
         {/* Spacer pushes the CTA + tiles + composer to the lower band. */}
         <div className="flex-1" />
 
-        {/* Primary CTA — "Explore Nearby" per reference composition. */}
+        {/* Primary CTA — "Explore Nearby" per reference composition.
+            Sealed 2027-01-02: the button no longer jumps straight to the
+            explore grid. It opens a small location-consent card; the
+            visitor explicitly presses "Set my location" to share their
+            position, at which point we route to /nex-city/explore with
+            nearby=1&lat&lng so the grid renders sellers within 25 km
+            sorted nearest first. Honest failure states live in the
+            launcher itself (§5 — never invent a coordinate). */}
         <div className="px-4">
-          <Link
-            href="/nex-city/explore"
-            className="group mx-auto flex w-full max-w-[18rem] items-center justify-center gap-2 rounded-full bg-gradient-to-r from-orange-500 to-orange-400 px-5 py-3 text-sm font-semibold text-white shadow-xl ring-1 ring-white/20 transition hover:brightness-110"
-          >
-            <svg
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth={2}
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              className="h-4 w-4"
-            >
-              <path d="M9 18l-6 3V6l6-3m0 15 6 3m-6-3V3m6 18 6-3V3l-6 3m0 15V6" />
-            </svg>
-            <span>Explore Nearby</span>
-            <svg
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth={2}
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              className="h-4 w-4 transition group-hover:translate-x-0.5"
-            >
-              <path d="M5 12h14M13 5l7 7-7 7" />
-            </svg>
-          </Link>
+          <ExploreNearbyLauncher />
           <p className="mt-1 text-center text-[10px] text-white/60">
             {publishedCount === 0
               ? 'Environments coming soon'
               : `${publishedCount} environment${publishedCount === 1 ? '' : 's'} ready to explore`}
+          </p>
+          <p className="mt-0.5 text-center text-[10px] text-white/55">
+            {approvedShopCount === 0
+              ? `No approved shops in ${activeCountryName} yet`
+              : `${approvedShopCount} shop${approvedShopCount === 1 ? '' : 's'} in ${activeCountryName}`}
           </p>
         </div>
 
@@ -232,57 +237,38 @@ export default async function NexCityHomePage() {
           <ul className="grid grid-cols-4 gap-2">
             <TileLink
               href="/nex-city/retail"
-              label="Shop Retail"
+              label="Retail Shop"
               icon={<ShoppingBagIcon />}
             />
             <TileLink
-              href="/nex-city/find-local"
-              label="Find Local"
-              icon={<MapPinIcon />}
-            />
-            <TileLink
               href="/nex-city/wholesale"
-              label="Wholesale & Bulk"
+              label="Wholesale Supply"
               icon={<PackagesIcon />}
             />
             <TileLink
+              href="/nex-city/find-local"
+              label="Local Shops"
+              icon={<MapPinIcon />}
+            />
+            <TileLink
               href="/nex-city/source"
-              label="Source & Dropship"
+              label="Drop Shipping"
               icon={<WarehouseIcon />}
             />
           </ul>
         </nav>
 
-        {/* ─── Chat composer strip ────────────────────────────────── */}
-        {/* Owner directive (repeated): NO container shade or colour in
-            the GlobalFooter tabs area beneath this — the background
-            image sits directly behind the four tabs. The composer
-            itself (text input field) keeps its pill container per the
-            reference. Clicking anywhere routes to the real chat home. */}
-        <div className="mt-3 flex items-center gap-2 px-4 pb-3">
-          <Link
-            href="/"
-            aria-label="Start a new chat"
-            className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-black/60 text-white ring-1 ring-inset ring-white/15 hover:bg-black/80"
-          >
-            <PlusIcon />
-          </Link>
-          <Link
-            href="/"
-            aria-label="Open NEX chat"
-            className="flex flex-1 items-center gap-2 rounded-full bg-black/55 px-4 py-2.5 ring-1 ring-inset ring-orange-400/40 hover:bg-black/70"
-          >
-            <span className="flex-1 truncate text-sm text-white/55">
-              Type a message…
-            </span>
-            <EmojiIcon />
-            <SendIcon />
-          </Link>
+        {/* ─── Product search command bar (owner directive 2027-01-01)
+            Replaces the chat composer. Full-width search field + round
+            orange submit button on the right + autosuggest that only
+            fires when a matching product category or close-type term
+            exists in the sealed district keyword table. Submitting
+            navigates to /nex-city/search?q=… which renders an
+            Explore-City-style grouped result grid. */}
+        <div className="mt-3 px-4 pb-3">
+          <CitySearchCommandBar />
         </div>
 
-        {/* Find It — floating action button. Routes to the customer
-            category picker. Sealed 2027-01-01. */}
-        <FindItFab />
       </div>
     </div>
   );
@@ -352,6 +338,10 @@ function MapPinIcon() {
 }
 
 function PackagesIcon() {
+  // Single cube icon — same viewBox coverage as ShoppingBag/MapPin/
+  // Warehouse so the four tiles read at one visual weight. The prior
+  // 3-box composition filled roughly 60% of the viewBox, which made
+  // the "Wholesale Supply" tile look smaller than its neighbours.
   return (
     <svg
       viewBox="0 0 24 24"
@@ -362,11 +352,9 @@ function PackagesIcon() {
       strokeLinejoin="round"
       className="h-5 w-5"
     >
-      <path d="M16 16l-4 2-4-2V8l4-2 4 2z" />
-      <path d="M8 8l4 2 4-2" />
-      <path d="M12 10v8" />
-      <path d="M2 12l4 2 4-2" />
-      <path d="M22 12l-4 2-4-2" />
+      <path d="M3 8l9-5 9 5v8l-9 5-9-5z" />
+      <path d="M3 8l9 5 9-5" />
+      <path d="M12 13v10" />
     </svg>
   );
 }
@@ -392,24 +380,6 @@ function WarehouseIcon() {
 
 /* ───────────────────── Header + composer icons ───────────────────── */
 
-function HeaderSearchIcon() {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={2}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      className="h-4 w-4"
-      aria-hidden="true"
-    >
-      <circle cx="11" cy="11" r="7" />
-      <path d="M21 21l-4.3-4.3" />
-    </svg>
-  );
-}
-
 function HeaderMenuIcon() {
   return (
     <svg
@@ -427,54 +397,3 @@ function HeaderMenuIcon() {
   );
 }
 
-function PlusIcon() {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={2}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      className="h-4 w-4"
-      aria-hidden="true"
-    >
-      <path d="M12 5v14M5 12h14" />
-    </svg>
-  );
-}
-
-function EmojiIcon() {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={2}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      className="h-4 w-4 text-white/70"
-      aria-hidden="true"
-    >
-      <circle cx="12" cy="12" r="9" />
-      <path d="M9 10h.01M15 10h.01M8.5 14.5a4 4 0 0 0 7 0" />
-    </svg>
-  );
-}
-
-function SendIcon() {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={2}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      className="h-4 w-4 text-orange-300"
-      aria-hidden="true"
-    >
-      <path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z" />
-    </svg>
-  );
-}

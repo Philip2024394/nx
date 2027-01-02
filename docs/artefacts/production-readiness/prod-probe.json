@@ -1,0 +1,308 @@
+{
+  "ts": "2027-01-02T06:14:14.078Z",
+  "url": "https://yhjbhovxzjpfsdktqenb.supabase.co",
+  "tables": [
+    {
+      "table": "users",
+      "status": 404,
+      "contentRange": null,
+      "bodyPreview": "{\"code\":\"PGRST205\",\"details\":null,\"hint\":null,\"message\":\"Could not find the table 'public.users' in the schema cache\"}"
+    },
+    {
+      "table": "sessions",
+      "status": 404,
+      "contentRange": null,
+      "bodyPreview": "{\"code\":\"PGRST205\",\"details\":null,\"hint\":null,\"message\":\"Could not find the table 'public.sessions' in the schema cache\"}"
+    },
+    {
+      "table": "user_profiles",
+      "status": 404,
+      "contentRange": null,
+      "bodyPreview": "{\"code\":\"PGRST205\",\"details\":null,\"hint\":null,\"message\":\"Could not find the table 'public.user_profiles' in the schema cache\"}"
+    },
+    {
+      "table": "vault_items",
+      "status": 403,
+      "contentRange": null,
+      "bodyPreview": "{\"code\":\"42501\",\"details\":null,\"hint\":\"Grant the required privileges to the current role with: GRANT SELECT ON public.vault_items TO service_role;\",\"message\":\"permission denied for table vault_items\"}"
+    },
+    {
+      "table": "vault_quotas",
+      "status": 403,
+      "contentRange": null,
+      "bodyPreview": "{\"code\":\"42501\",\"details\":null,\"hint\":\"Grant the required privileges to the current role with: GRANT SELECT ON public.vault_quotas TO service_role;\",\"message\":\"permission denied for table vault_quotas"
+    },
+    {
+      "table": "vault_auth",
+      "status": 403,
+      "contentRange": null,
+      "bodyPreview": "{\"code\":\"42501\",\"details\":null,\"hint\":\"Grant the required privileges to the current role with: GRANT SELECT ON public.vault_auth TO service_role;\",\"message\":\"permission denied for table vault_auth\"}"
+    },
+    {
+      "table": "subscriptions",
+      "status": 403,
+      "contentRange": null,
+      "bodyPreview": "{\"code\":\"42501\",\"details\":null,\"hint\":\"Grant the required privileges to the current role with: GRANT SELECT ON public.subscriptions TO service_role;\",\"message\":\"permission denied for table subscriptio"
+    },
+    {
+      "table": "purchases",
+      "status": 403,
+      "contentRange": null,
+      "bodyPreview": "{\"code\":\"42501\",\"details\":null,\"hint\":\"Grant the required privileges to the current role with: GRANT SELECT ON public.purchases TO service_role;\",\"message\":\"permission denied for table purchases\"}"
+    },
+    {
+      "table": "entitlements",
+      "status": 403,
+      "contentRange": null,
+      "bodyPreview": "{\"code\":\"42501\",\"details\":null,\"hint\":\"Grant the required privileges to the current role with: GRANT SELECT ON public.entitlements TO service_role;\",\"message\":\"permission denied for table entitlements"
+    },
+    {
+      "table": "entitlement_grants",
+      "status": 403,
+      "contentRange": null,
+      "bodyPreview": "{\"code\":\"42501\",\"details\":null,\"hint\":\"Grant the required privileges to the current role with: GRANT SELECT ON public.entitlement_grants TO service_role;\",\"message\":\"permission denied for table entitl"
+    },
+    {
+      "table": "billing_events",
+      "status": 403,
+      "contentRange": null,
+      "bodyPreview": "{\"code\":\"42501\",\"details\":null,\"hint\":\"Grant the required privileges to the current role with: GRANT SELECT ON public.billing_events TO service_role;\",\"message\":\"permission denied for table billing_ev"
+    },
+    {
+      "table": "policy_acceptances",
+      "status": 403,
+      "contentRange": null,
+      "bodyPreview": "{\"code\":\"42501\",\"details\":null,\"hint\":\"Grant the required privileges to the current role with: GRANT SELECT ON public.policy_acceptances TO service_role;\",\"message\":\"permission denied for table policy"
+    },
+    {
+      "table": "door_knocker_campaigns",
+      "status": 403,
+      "contentRange": null,
+      "bodyPreview": "{\"code\":\"42501\",\"details\":null,\"hint\":\"Grant the required privileges to the current role with: GRANT SELECT ON public.door_knocker_campaigns TO service_role;\",\"message\":\"permission denied for table do"
+    },
+    {
+      "table": "door_knocker_deliveries",
+      "status": 403,
+      "contentRange": null,
+      "bodyPreview": "{\"code\":\"42501\",\"details\":null,\"hint\":\"Grant the required privileges to the current role with: GRANT SELECT ON public.door_knocker_deliveries TO service_role;\",\"message\":\"permission denied for table d"
+    },
+    {
+      "table": "hq_role_grants",
+      "status": 404,
+      "contentRange": null,
+      "bodyPreview": "{\"code\":\"PGRST205\",\"details\":null,\"hint\":null,\"message\":\"Could not find the table 'public.hq_role_grants' in the schema cache\"}"
+    },
+    {
+      "table": "hq_operations",
+      "status": 404,
+      "contentRange": null,
+      "bodyPreview": "{\"code\":\"PGRST205\",\"details\":null,\"hint\":null,\"message\":\"Could not find the table 'public.hq_operations' in the schema cache\"}"
+    },
+    {
+      "table": "products",
+      "status": 404,
+      "contentRange": null,
+      "bodyPreview": "{\"code\":\"PGRST205\",\"details\":null,\"hint\":null,\"message\":\"Could not find the table 'public.products' in the schema cache\"}"
+    },
+    {
+      "table": "product_variants",
+      "status": 404,
+      "contentRange": null,
+      "bodyPreview": "{\"code\":\"PGRST205\",\"details\":null,\"hint\":null,\"message\":\"Could not find the table 'public.product_variants' in the schema cache\"}"
+    },
+    {
+      "table": "conversations",
+      "status": 404,
+      "contentRange": null,
+      "bodyPreview": "{\"code\":\"PGRST205\",\"details\":null,\"hint\":null,\"message\":\"Could not find the table 'public.conversations' in the schema cache\"}"
+    },
+    {
+      "table": "messages",
+      "status": 404,
+      "contentRange": null,
+      "bodyPreview": "{\"code\":\"PGRST205\",\"details\":null,\"hint\":null,\"message\":\"Could not find the table 'public.messages' in the schema cache\"}"
+    },
+    {
+      "table": "quote_requests",
+      "status": 404,
+      "contentRange": null,
+      "bodyPreview": "{\"code\":\"PGRST205\",\"details\":null,\"hint\":null,\"message\":\"Could not find the table 'public.quote_requests' in the schema cache\"}"
+    },
+    {
+      "table": "work_orders",
+      "status": 404,
+      "contentRange": null,
+      "bodyPreview": "{\"code\":\"PGRST205\",\"details\":null,\"hint\":null,\"message\":\"Could not find the table 'public.work_orders' in the schema cache\"}"
+    },
+    {
+      "table": "work_order_updates",
+      "status": 404,
+      "contentRange": null,
+      "bodyPreview": "{\"code\":\"PGRST205\",\"details\":null,\"hint\":null,\"message\":\"Could not find the table 'public.work_order_updates' in the schema cache\"}"
+    },
+    {
+      "table": "work_order_evidence",
+      "status": 404,
+      "contentRange": null,
+      "bodyPreview": "{\"code\":\"PGRST205\",\"details\":null,\"hint\":null,\"message\":\"Could not find the table 'public.work_order_evidence' in the schema cache\"}"
+    },
+    {
+      "table": "project_reviews",
+      "status": 404,
+      "contentRange": null,
+      "bodyPreview": "{\"code\":\"PGRST205\",\"details\":null,\"hint\":null,\"message\":\"Could not find the table 'public.project_reviews' in the schema cache\"}"
+    },
+    {
+      "table": "link_pages",
+      "status": 404,
+      "contentRange": null,
+      "bodyPreview": "{\"code\":\"PGRST205\",\"details\":null,\"hint\":null,\"message\":\"Could not find the table 'public.link_pages' in the schema cache\"}"
+    },
+    {
+      "table": "link_page_entries",
+      "status": 404,
+      "contentRange": null,
+      "bodyPreview": "{\"code\":\"PGRST205\",\"details\":null,\"hint\":null,\"message\":\"Could not find the table 'public.link_page_entries' in the schema cache\"}"
+    },
+    {
+      "table": "link_page_uploads",
+      "status": 404,
+      "contentRange": null,
+      "bodyPreview": "{\"code\":\"PGRST205\",\"details\":null,\"hint\":null,\"message\":\"Could not find the table 'public.link_page_uploads' in the schema cache\"}"
+    },
+    {
+      "table": "live_posts",
+      "status": 404,
+      "contentRange": null,
+      "bodyPreview": "{\"code\":\"PGRST205\",\"details\":null,\"hint\":null,\"message\":\"Could not find the table 'public.live_posts' in the schema cache\"}"
+    },
+    {
+      "table": "live_reactions",
+      "status": 404,
+      "contentRange": null,
+      "bodyPreview": "{\"code\":\"PGRST205\",\"details\":null,\"hint\":null,\"message\":\"Could not find the table 'public.live_reactions' in the schema cache\"}"
+    },
+    {
+      "table": "nex_registrations",
+      "status": 404,
+      "contentRange": null,
+      "bodyPreview": "{\"code\":\"PGRST205\",\"details\":null,\"hint\":null,\"message\":\"Could not find the table 'public.nex_registrations' in the schema cache\"}"
+    },
+    {
+      "table": "city_environments",
+      "status": 404,
+      "contentRange": null,
+      "bodyPreview": "{\"code\":\"PGRST205\",\"details\":null,\"hint\":null,\"message\":\"Could not find the table 'public.city_environments' in the schema cache\"}"
+    },
+    {
+      "table": "city_streets",
+      "status": 404,
+      "contentRange": null,
+      "bodyPreview": "{\"code\":\"PGRST205\",\"details\":null,\"hint\":null,\"message\":\"Could not find the table 'public.city_streets' in the schema cache\"}"
+    },
+    {
+      "table": "city_placements",
+      "status": 404,
+      "contentRange": null,
+      "bodyPreview": "{\"code\":\"PGRST205\",\"details\":null,\"hint\":null,\"message\":\"Could not find the table 'public.city_placements' in the schema cache\"}"
+    },
+    {
+      "table": "nex_migration_log",
+      "status": 404,
+      "contentRange": null,
+      "bodyPreview": "{\"code\":\"PGRST205\",\"details\":null,\"hint\":null,\"message\":\"Could not find the table 'public.nex_migration_log' in the schema cache\"}"
+    },
+    {
+      "table": "customers",
+      "status": 403,
+      "contentRange": null,
+      "bodyPreview": "{\"code\":\"42501\",\"details\":null,\"hint\":\"Grant the required privileges to the current role with: GRANT SELECT ON public.customers TO service_role;\",\"message\":\"permission denied for table customers\"}"
+    },
+    {
+      "table": "orders",
+      "status": 404,
+      "contentRange": null,
+      "bodyPreview": "{\"code\":\"PGRST205\",\"details\":null,\"hint\":null,\"message\":\"Could not find the table 'public.orders' in the schema cache\"}"
+    }
+  ],
+  "rpcs": [
+    {
+      "rpc": "find_or_create_conversation",
+      "status": 404,
+      "bodyPreview": "{\"code\":\"PGRST202\",\"details\":\"Searched for the function public.find_or_create_conversation without parameters or with a single unnamed json/jsonb parameter, but no matches were found in the schema cache.\",\"hint\":null,\"message\":\"Could not find the function public.find_or_create_conversation without p"
+    },
+    {
+      "rpc": "is_hq_admin",
+      "status": 404,
+      "bodyPreview": "{\"code\":\"PGRST202\",\"details\":\"Searched for the function public.is_hq_admin without parameters or with a single unnamed json/jsonb parameter, but no matches were found in the schema cache.\",\"hint\":null,\"message\":\"Could not find the function public.is_hq_admin without parameters in the schema cache\"}"
+    },
+    {
+      "rpc": "current_nex_user_id",
+      "status": 404,
+      "bodyPreview": "{\"code\":\"PGRST202\",\"details\":\"Searched for the function public.current_nex_user_id without parameters or with a single unnamed json/jsonb parameter, but no matches were found in the schema cache.\",\"hint\":null,\"message\":\"Could not find the function public.current_nex_user_id without parameters in the"
+    },
+    {
+      "rpc": "create_hire_enquiry",
+      "status": 404,
+      "bodyPreview": "{\"code\":\"PGRST202\",\"details\":\"Searched for the function public.create_hire_enquiry without parameters or with a single unnamed json/jsonb parameter, but no matches were found in the schema cache.\",\"hint\":null,\"message\":\"Could not find the function public.create_hire_enquiry without parameters in the"
+    },
+    {
+      "rpc": "activate_work_order",
+      "status": 404,
+      "bodyPreview": "{\"code\":\"PGRST202\",\"details\":\"Searched for the function public.activate_work_order without parameters or with a single unnamed json/jsonb parameter, but no matches were found in the schema cache.\",\"hint\":null,\"message\":\"Could not find the function public.activate_work_order without parameters in the"
+    },
+    {
+      "rpc": "insert_message",
+      "status": 404,
+      "bodyPreview": "{\"code\":\"PGRST202\",\"details\":\"Searched for the function public.insert_message without parameters or with a single unnamed json/jsonb parameter, but no matches were found in the schema cache.\",\"hint\":null,\"message\":\"Could not find the function public.insert_message without parameters in the schema ca"
+    },
+    {
+      "rpc": "hq_send_as_managed",
+      "status": 404,
+      "bodyPreview": "{\"code\":\"PGRST202\",\"details\":\"Searched for the function public.hq_send_as_managed without parameters or with a single unnamed json/jsonb parameter, but no matches were found in the schema cache.\",\"hint\":null,\"message\":\"Could not find the function public.hq_send_as_managed without parameters in the s"
+    },
+    {
+      "rpc": "derive_entitlement_for_owner",
+      "status": 404,
+      "bodyPreview": "{\"code\":\"PGRST202\",\"details\":\"Searched for the function public.derive_entitlement_for_owner without parameters or with a single unnamed json/jsonb parameter, but no matches were found in the schema cache.\",\"hint\":null,\"message\":\"Could not find the function public.derive_entitlement_for_owner without"
+    }
+  ],
+  "buckets": [
+    {
+      "id": "images",
+      "name": "images",
+      "owner": "",
+      "public": false,
+      "type": "STANDARD",
+      "versioning_status": "DISABLED",
+      "file_size_limit": null,
+      "allowed_mime_types": null,
+      "created_at": "2026-12-13T20:32:46.626Z",
+      "updated_at": "2026-12-13T20:32:46.626Z"
+    },
+    {
+      "id": "vault-media",
+      "name": "vault-media",
+      "owner": "",
+      "public": false,
+      "type": "STANDARD",
+      "versioning_status": "DISABLED",
+      "file_size_limit": null,
+      "allowed_mime_types": null,
+      "created_at": "2026-12-21T12:32:18.827Z",
+      "updated_at": "2026-12-21T12:32:18.827Z"
+    },
+    {
+      "id": "link-page-library",
+      "name": "link-page-library",
+      "owner": "",
+      "public": true,
+      "type": "STANDARD",
+      "versioning_status": "DISABLED",
+      "file_size_limit": null,
+      "allowed_mime_types": null,
+      "created_at": "2026-12-26T06:30:07.254Z",
+      "updated_at": "2026-12-26T06:30:07.254Z"
+    }
+  ]
+}

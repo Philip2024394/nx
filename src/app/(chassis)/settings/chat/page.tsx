@@ -100,29 +100,27 @@ export default function ChatSettingsPage() {
 
   return (
     <div
-      className="relative min-h-full sm:min-h-[760px] w-full overflow-hidden text-white"
+      // Wallpaper-to-footer-edge rule — see SettingsClient for the
+      // sealed 2027-01-01 rationale. `min-h-screen sm:min-h-full` so
+      // the wallpaper paints to the footer phone edge on both mobile
+      // (viewport-anchored) and desktop (PhoneFrame panel).
+      className="relative min-h-screen w-full text-white sm:min-h-full"
       data-nex-chat-settings="root"
+      style={{
+        // Stormy wallpaper + dark scrim painted as ONE stacked
+        // background-image on the root element itself. Layering the
+        // scrim via linear-gradient (first in the list = topmost)
+        // avoids the stacking-context gotcha where a `-z-10`
+        // absolute child can drop behind ancestor panels when its
+        // relative parent has no explicit z-index.
+        backgroundImage:
+          "linear-gradient(to bottom, rgba(0,0,0,0.45), rgba(0,0,0,0.45) 50%, rgba(0,0,0,0.75)), url('/nex-wallpaper-stormy.png')",
+        backgroundSize: 'cover, cover',
+        backgroundPosition: 'center, center',
+        backgroundRepeat: 'no-repeat, no-repeat',
+      }}
     >
-      {/* ─── Stormy sunset wallpaper + dark scrim ───
-          Same asset Settings and NEX Directory share (owner
-          directive 2026-12-31). Keeps all internal NX settings
-          surfaces reading as one visual family. */}
-      <div
-        aria-hidden="true"
-        className="absolute inset-0 -z-10"
-        style={{
-          backgroundImage: "url('/nex-wallpaper-stormy.png')",
-          backgroundSize: 'cover',
-          backgroundPosition: 'center',
-          backgroundRepeat: 'no-repeat',
-        }}
-      />
-      <div
-        aria-hidden="true"
-        className="absolute inset-0 -z-10 bg-gradient-to-b from-black/45 via-black/45 to-black/75"
-      />
-
-      <div className="relative mx-auto flex w-full max-w-md flex-col gap-4 px-5 pt-5">
+      <div className="relative mx-auto flex w-full max-w-md flex-col gap-4 px-5 pt-5 pb-28">
         {/* ─── Brand header (matches SettingsClient) ─── */}
         <header className="flex items-center gap-3" data-nex-chat-settings="identity">
           <span
@@ -194,14 +192,6 @@ export default function ChatSettingsPage() {
                 settings will reset when you close the page.
               </div>
             )}
-
-            <div className="rounded-2xl bg-black/55 px-3 py-2 text-[12px] text-white/80 ring-1 ring-inset ring-orange-400/30">
-              <span className="font-semibold text-orange-300">
-                Device-only:
-              </span>{' '}
-              these preferences stay on this device. Cross-device sync is not
-              yet available.
-            </div>
 
             {/* ─── Notifications ─── */}
             <Section title="Notifications" icon={<BellGlyph />}>

@@ -35,7 +35,28 @@ const QUICK_ACTIONS: ReadonlyArray<{
   { label: 'Request', sub: 'A Quote',    href: '/link-page/sample-2/signin?face=quote', icon: 'mail' },
 ];
 
-export default function LinkPageSample2Page() {
+/**
+ * Owner directive 2027-01-01 — when the visitor taps a product on the
+ * NX City retail feed we send them to THIS page with `?highlight=<slug>`
+ * instead of the raw product-detail route. The home carousel reads the
+ * slug and (a) starts on the pair that contains the product, (b) pulses
+ * a subtle orange heartbeat glow on that card so the visitor can see
+ * which item they came in to see.
+ *
+ * Next.js 15 hands `searchParams` as a Promise to server components.
+ */
+export default async function LinkPageSample2Page({
+  searchParams,
+}: {
+  searchParams?: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const params = (await searchParams) ?? {};
+  const rawHighlight = params.highlight;
+  const highlight =
+    typeof rawHighlight === 'string' && rawHighlight.length > 0
+      ? rawHighlight
+      : undefined;
+
   return (
     <Sample2BackgroundLayer>
       <div className="relative mx-auto flex max-w-sm flex-col gap-5 px-5 pb-16 pt-14">
@@ -128,7 +149,7 @@ export default function LinkPageSample2Page() {
         </div>
 
         {/* ─── Product carousel (2-up, auto-advance, arrows pause) ─── */}
-        <Sample2ProductsCarousel />
+        <Sample2ProductsCarousel highlightSlug={highlight} />
 
         {/* ─── Social CTA ─────────────────────────────────────────── */}
         <div className="flex items-center gap-3 rounded-2xl bg-black/55 p-3 ring-1 ring-inset ring-orange-400/40 shadow-[0_8px_30px_rgba(255,120,30,0.18)]">

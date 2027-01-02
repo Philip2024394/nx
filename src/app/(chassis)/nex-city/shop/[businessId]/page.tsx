@@ -13,6 +13,16 @@
  * profile continues to live at `/[slug]`; this route just renders the
  * same real data inside the city chrome so discovery from the city
  * feels continuous.
+ *
+ * Sealed 2027-01-02 (owner directive: "one business, many channels,
+ * zero duplicated data"):
+ *   • Products are GROUPED by commercial channel (Retail / Wholesale /
+ *     Source). Each section only renders when the merchant has at
+ *     least one eligible product in that channel — so a retail-only
+ *     shop never gets a silent "Wholesale" header.
+ *   • Price + availability copy come from the shared
+ *     `channel-display.ts` helpers so the shop entrance speaks the
+ *     same language as the search results and channel homepages.
  */
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
@@ -28,8 +38,25 @@ import CityMerchantCard, {
 } from '@/components/nex-city/CityMerchantCard';
 import ReturnToStreetBanner from '@/components/nex-city/ReturnToStreetBanner';
 import AddToCompareButton from '@/components/nex-city/AddToCompareButton';
+import {
+  filterByDestination,
+  type CommercialDestination,
+} from '@/lib/commerce/eligibility';
+import {
+  channelLabel,
+  displayAvailabilityForChannel,
+  displayPriceForChannel,
+} from '@/lib/nex-city/channel-display';
+import type { Product } from '@/lib/types';
 
 export const dynamic = 'force-dynamic';
+
+/** Channel order — retail first (broadest audience), wholesale, source. */
+const CHANNEL_ORDER: readonly CommercialDestination[] = [
+  'retail',
+  'wholesale',
+  'source',
+];
 
 export default async function NexCityShopPage({
   params,
@@ -55,6 +82,21 @@ export default async function NexCityShopPage({
     getAsset(env.backgroundAssetId),
     getAsset(env.heroAssetId),
   ]);
+
+  // 4. Group published products by channel. A product may appear in
+  // multiple sections when the seller enabled it in multiple channels
+  // — that's honest (the data isn't duplicated, only the rendering).
+  const publishedProducts = products.filter((p) => p.published);
+  const productsByChannel: Record<CommercialDestination, Product[]> = {
+    retail: publishedProducts.filter(filterByDestination('retail')),
+    wholesale: publishedProducts.filter(filterByDestination('wholesale')),
+    source: publishedProducts.filter(filterByDestination('source')),
+    'find-local': [], // not a commercial sell surface here
+  };
+  const totalEligible =
+    productsByChannel.retail.length +
+    productsByChannel.wholesale.length +
+    productsByChannel.source.length;
 
   // Narrow business fields — NEVER includes a background field.
   const merchant: CityMerchantView = {
@@ -86,60 +128,27 @@ export default async function NexCityShopPage({
         <CityMerchantCard merchant={merchant} placement={placement} />
       </div>
 
-      {/* Product grid — real products only. Empty state is honest. */}
-      <h2 className="mt-3 mb-2 text-xs font-semibold uppercase tracking-[0.14em] text-white/70">
-        Products
-      </h2>
-      {products.length === 0 ? (
+      {/* Per-channel product sections — only channels the seller has
+          opted into render. Honest: no empty "Wholesale" header for
+          a retail-only shop. */}
+      {totalEligible === 0 ? (
         <p className="rounded-xl bg-black/35 p-3 text-sm text-white/80 ring-1 ring-white/10">
           {user.displayName} has not listed any products yet.
         </p>
       ) : (
-        <ul className="grid grid-cols-2 gap-2">
-          {products.slice(0, 12).map((p) => {
-            const thumb = p.images?.[0];
-            return (
-              <li key={p.id}>
-                <div className="overflow-hidden rounded-xl bg-black/35 ring-1 ring-white/10">
-                  {thumb ? (
-                    <img
-                      src={thumb}
-                      alt=""
-                      className="h-24 w-full object-cover"
-                      loading="lazy"
-                    />
-                  ) : (
-                    <div className="h-24 w-full bg-white/5" />
-                  )}
-                  <div className="p-2">
-                    <p className="truncate text-xs font-semibold text-white">
-                      {p.name}
-                    </p>
-                    {typeof p.priceMinor === 'number' ? (
-                      <p className="mt-0.5 text-[11px] text-white/75">
-                        {formatPrice(p.priceMinor, p.currency)}
-                      </p>
-                    ) : null}
-                    <div className="mt-1.5 flex justify-end">
-                      <AddToCompareButton
-                        entry={{
-                          productId: p.id,
-                          businessId,
-                          productName: p.name,
-                          businessName: user.displayName,
-                          priceMinor:
-                            typeof p.priceMinor === 'number' ? p.priceMinor : null,
-                          currency: p.currency ?? null,
-                          imageUrl: thumb ?? null,
-                        }}
-                      />
-                    </div>
-                  </div>
-                </div>
-              </li>
-            );
-          })}
-        </ul>
+        CHANNEL_ORDER.map((channel) => {
+          const channelProducts = productsByChannel[channel];
+          if (channelProducts.length === 0) return null;
+          return (
+            <ChannelSection
+              key={channel}
+              channel={channel}
+              products={channelProducts.slice(0, 12)}
+              businessName={user.displayName}
+              businessId={businessId}
+            />
+          );
+        })
       )}
 
       {/* Continue to the canonical public destination for the full
@@ -171,11 +180,109 @@ export default async function NexCityShopPage({
   );
 }
 
-function formatPrice(cents: number, currency: string | null | undefined): string {
-  const amount = (cents / 100).toLocaleString(undefined, {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  });
-  const code = currency ?? 'GBP';
-  return `${code} ${amount}`;
+/* ────────────────────────────────────────────────────────────────── *
+ * Per-channel section                                                *
+ * ────────────────────────────────────────────────────────────────── */
+
+function ChannelSection({
+  channel,
+  products,
+  businessName,
+  businessId,
+}: {
+  channel: CommercialDestination;
+  products: Product[];
+  businessName: string;
+  businessId: string;
+}) {
+  return (
+    <section className="mt-4">
+      <h2 className="mb-2 text-xs font-semibold uppercase tracking-[0.14em] text-orange-300/90">
+        {channelLabel(channel)}
+      </h2>
+      <ul className="grid grid-cols-2 gap-2">
+        {products.map((p) => (
+          <li key={`${channel}:${p.id}`}>
+            <ChannelProductTile
+              product={p}
+              channel={channel}
+              businessName={businessName}
+              businessId={businessId}
+            />
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function ChannelProductTile({
+  product,
+  channel,
+  businessName,
+  businessId,
+}: {
+  product: Product;
+  channel: CommercialDestination;
+  businessName: string;
+  businessId: string;
+}) {
+  const thumb = product.images?.[0];
+  const priceCopy = displayPriceForChannel(
+    // The helper is typed against CityIndexedProduct but only reads
+    // fields that Product also has (commercialModes, currency,
+    // priceMinor, stockStatus). Structural compatibility — safe.
+    product as unknown as Parameters<typeof displayPriceForChannel>[0],
+    channel,
+  );
+  const availabilityCopy = displayAvailabilityForChannel(
+    product as unknown as Parameters<typeof displayAvailabilityForChannel>[0],
+    channel,
+  );
+  return (
+    <div className="overflow-hidden rounded-xl bg-black/35 ring-1 ring-white/10">
+      <div className="relative">
+        {thumb ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src={thumb}
+            alt=""
+            className="h-24 w-full object-cover"
+            loading="lazy"
+          />
+        ) : (
+          <div className="h-24 w-full bg-white/5" />
+        )}
+        {availabilityCopy && (
+          <div className="absolute bottom-1.5 left-1.5 rounded-full bg-black/70 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wide text-white/90 ring-1 ring-inset ring-white/20">
+            {availabilityCopy}
+          </div>
+        )}
+      </div>
+      <div className="p-2">
+        <p className="truncate text-xs font-semibold text-white">
+          {product.name}
+        </p>
+        <p className="mt-0.5 text-[11px] font-semibold text-orange-300">
+          {priceCopy}
+        </p>
+        <div className="mt-1.5 flex justify-end">
+          <AddToCompareButton
+            entry={{
+              productId: product.id,
+              businessId,
+              productName: product.name,
+              businessName,
+              priceMinor:
+                typeof product.priceMinor === 'number'
+                  ? product.priceMinor
+                  : null,
+              currency: product.currency ?? null,
+              imageUrl: thumb ?? null,
+            }}
+          />
+        </div>
+      </div>
+    </div>
+  );
 }

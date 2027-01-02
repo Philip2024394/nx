@@ -100,11 +100,10 @@ ALTER TABLE public.nex_registrations ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.nex_registrations FROM PUBLIC;
 REVOKE ALL ON public.nex_registrations FROM anon, authenticated;
 
+-- COMMENT ON takes a single string literal; || concat is not legal in
+-- that position. Collapsed to one literal (fix 2027-01-02).
 COMMENT ON TABLE public.nex_registrations IS
-  'NEX ID lifecycle ledger — owner-sealed 2026-12-29. Dedicated ' ||
-  'durable log of create/claim/reset/delete/suspend/restore events. ' ||
-  'Append-only; service-role only; mirrors application-side audit ' ||
-  'rows in hq_audit_events for defence-in-depth and tighter indexing.';
+  'NEX ID lifecycle ledger — owner-sealed 2026-12-29. Dedicated durable log of create/claim/reset/delete/suspend/restore events. Append-only; service-role only; mirrors application-side audit rows in hq_audit_events for defence-in-depth and tighter indexing.';
 
 -- ---------------------------------------------------------------------
 -- (2) messages.sent_by_hq support-identity flag
@@ -127,11 +126,11 @@ BEGIN
         ALTER TABLE public.messages
           ADD COLUMN sent_by_hq boolean NOT NULL DEFAULT false
       $alter$;
+      -- COMMENT ON takes a single literal; || concat is not legal there.
+      -- Collapsed to one literal (fix 2027-01-02).
       EXECUTE $comment$
         COMMENT ON COLUMN public.messages.sent_by_hq IS
-          'True when written by hq_send_as_managed on behalf of the ' ||
-          'account owner. Chat UI renders a NEX Support badge. ' ||
-          'Owner-sealed 2026-12-29.'
+          'True when written by hq_send_as_managed on behalf of the account owner. Chat UI renders a NEX Support badge. Owner-sealed 2026-12-29.'
       $comment$;
     END IF;
   END IF;

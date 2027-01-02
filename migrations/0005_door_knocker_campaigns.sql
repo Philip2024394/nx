@@ -128,12 +128,16 @@ create index if not exists door_knocker_deliveries_campaign_idx
 alter table door_knocker_campaigns  enable row level security;
 alter table door_knocker_deliveries enable row level security;
 
-create policy if not exists door_knocker_campaigns_select_own
+-- Postgres has no IF NOT EXISTS on CREATE POLICY; drop-then-create is
+-- the idempotent idiom (fix 2027-01-02).
+drop policy if exists door_knocker_campaigns_select_own on door_knocker_campaigns;
+create policy door_knocker_campaigns_select_own
   on door_knocker_campaigns for select
   using (auth.uid()::text = owner_id);
 
 -- deliveries inherit the owner via the campaign row.
-create policy if not exists door_knocker_deliveries_select_own
+drop policy if exists door_knocker_deliveries_select_own on door_knocker_deliveries;
+create policy door_knocker_deliveries_select_own
   on door_knocker_deliveries for select
   using (
     exists (

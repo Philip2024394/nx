@@ -89,7 +89,13 @@ create table if not exists vault_quotas (
 
 -- =====================================================================
 -- SUBSCRIPTIONS — provider-agnostic billing state.
+-- 0001_init.sql declares a legacy `subscriptions` shape (user_id PK +
+-- plan_id enum) that predates the three-layer billing doctrine. Drop
+-- the legacy definition here so this file's shape is authoritative. The
+-- legacy shape has never been populated in any live environment.
+-- (fix 2027-01-02)
 -- =====================================================================
+drop table if exists subscriptions cascade;
 create table if not exists subscriptions (
   id                        uuid         primary key default gen_random_uuid(),
   owner_id                  text         not null,

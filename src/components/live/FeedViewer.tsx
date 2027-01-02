@@ -25,6 +25,7 @@ import { CommentsDrawer } from './CommentsDrawer';
 import { MoreMenu } from './MoreMenu';
 import { FooterPlacementRail } from './footer/FooterPlacementRail';
 import { SponsorConfirmedBanner } from './sponsorship/SponsorConfirmedBanner';
+import NearbyOffersDropdown from '@/components/promo/NearbyOffersDropdown';
 
 interface Props {
   initialTab?: FeedTab;
@@ -140,6 +141,17 @@ export function FeedViewer({ initialTab = 'for_you', isClaimed, viewerUserId }: 
           >
       <header className="absolute top-0 left-0 right-0 z-20 bg-gradient-to-b from-black/60 to-transparent">
         <FeedTabs active={tab} onChange={setTab} />
+        {/* Nearby Offers — owner-authorised 2027-01-02 shared dropdown.
+            Sits beneath the feed-tab header (decision: "dropdown
+            beneath main header consistently in all three interfaces").
+            When collapsed it's a slim centred chevron floating over
+            the gradient; when expanded it paints its own white
+            backdrop so the panel reads against the dark feed. The
+            component does not pause or mute the active Live post —
+            the user explicitly chose to open the panel. */}
+        <div className="pointer-events-auto">
+          <NearbyOffersDropdown defaultCountry={null} />
+        </div>
       </header>
 
       {/* Sponsor DEMO confirmation banner — renders only when the page

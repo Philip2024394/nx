@@ -1,0 +1,39 @@
+{
+  "startedAt": "2027-01-02T05:39:44.310Z",
+  "completedAt": "2027-01-02T05:39:44.492Z",
+  "sandbox": {
+    "url": "http://127.0.0.1:54321",
+    "projectRef": "nx-local-sandbox"
+  },
+  "results": [
+    {
+      "name": "users CRUD",
+      "ok": true
+    },
+    {
+      "name": "sessions CRUD",
+      "ok": true
+    },
+    {
+      "name": "products read",
+      "ok": true,
+      "detail": "products readable (0 sampled)"
+    },
+    {
+      "name": "find_or_create_conversation RPC",
+      "ok": false,
+      "detail": "rpc: function gen_random_bytes(integer) does not exist"
+    },
+    {
+      "name": "is_hq_admin RPC",
+      "ok": true,
+      "detail": "is_hq_admin returned false for random uuid as expected"
+    },
+    {
+      "name": "nex_migration_log presence",
+      "ok": true,
+      "detail": "54 migrations logged"
+    }
+  ],
+  "pass": false
+}

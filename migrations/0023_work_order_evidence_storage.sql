@@ -52,7 +52,16 @@ begin
     return;
   end if;
 
-  execute 'alter table storage.objects enable row level security';
+  -- On Supabase, storage.objects is owned by supabase_storage_admin and
+  -- already has RLS enabled by default; ALTER TABLE ... ENABLE ROW LEVEL
+  -- SECURITY issued by the migration role fails with "must be owner of
+  -- table objects". The policies below are sufficient. (fix 2027-01-02)
+  begin
+    execute 'alter table storage.objects enable row level security';
+  exception when insufficient_privilege then
+    -- RLS is already enabled by Supabase; the role can still add policies.
+    null;
+  end;
 
   execute 'drop policy if exists work_order_evidence_read_participants on storage.objects';
   execute $p$

@@ -1,0 +1,473 @@
+{
+  "271709541675ba697c36bc0802c50fbf": {
+    "live": {
+      "enabled": true,
+      "visible": true,
+      "activities": [
+        "Music and entertainment"
+      ],
+      "meeting": "public",
+      "availability": "open",
+      "freeTonight": false
+    },
+    "business": {
+      "enabled": false,
+      "visible": false,
+      "activities": [],
+      "meeting": "public",
+      "availability": "open",
+      "freeTonight": false
+    },
+    "dating": {
+      "enabled": true,
+      "visible": true,
+      "activities": [
+        "Travel and exploring"
+      ],
+      "meeting": "either",
+      "availability": "open",
+      "freeTonight": false
+    },
+    "friends": {
+      "enabled": false,
+      "visible": true,
+      "activities": [],
+      "meeting": "public",
+      "availability": "open",
+      "freeTonight": false
+    },
+    "updatedAt": 1798880137202
+  },
+  "99d05eff1c55cb347eff00a23243e88d": {
+    "live": {
+      "enabled": false,
+      "visible": true,
+      "activities": [],
+      "meeting": "public",
+      "availability": "open",
+      "freeTonight": false
+    },
+    "business": {
+      "enabled": false,
+      "visible": true,
+      "activities": [],
+      "meeting": "public",
+      "availability": "open",
+      "freeTonight": false
+    },
+    "dating": {
+      "enabled": false,
+      "visible": true,
+      "activities": [],
+      "meeting": "public",
+      "availability": "open",
+      "freeTonight": false
+    },
+    "friends": {
+      "enabled": false,
+      "visible": true,
+      "activities": [],
+      "meeting": "public",
+      "availability": "open",
+      "freeTonight": false
+    },
+    "updatedAt": 1798878046433
+  },
+  "e533349a1dd4619bc789e4b8498d2a21": {
+    "live": {
+      "enabled": false,
+      "visible": true,
+      "activities": [],
+      "meeting": "public",
+      "availability": "open",
+      "freeTonight": false
+    },
+    "business": {
+      "enabled": false,
+      "visible": true,
+      "activities": [],
+      "meeting": "public",
+      "availability": "open",
+      "freeTonight": false
+    },
+    "dating": {
+      "enabled": false,
+      "visible": true,
+      "activities": [],
+      "meeting": "public",
+      "availability": "open",
+      "freeTonight": false
+    },
+    "friends": {
+      "enabled": true,
+      "visible": true,
+      "activities": [
+        "Coffee and conversation"
+      ],
+      "meeting": "online",
+      "availability": "open",
+      "freeTonight": false
+    },
+    "updatedAt": 1798878047486
+  },
+  "3c234e252e1ea565b6bf417c0d00ebef": {
+    "live": {
+      "enabled": false,
+      "visible": true,
+      "activities": [],
+      "meeting": "public",
+      "availability": "open",
+      "freeTonight": false
+    },
+    "business": {
+      "enabled": false,
+      "visible": true,
+      "activities": [],
+      "meeting": "public",
+      "availability": "open",
+      "freeTonight": false
+    },
+    "dating": {
+      "enabled": false,
+      "visible": true,
+      "activities": [],
+      "meeting": "public",
+      "availability": "open",
+      "freeTonight": false
+    },
+    "friends": {
+      "enabled": false,
+      "visible": true,
+      "activities": [],
+      "meeting": "public",
+      "availability": "open",
+      "freeTonight": false
+    },
+    "updatedAt": 1798878228278
+  },
+  "90791bb9d4f4be58341775f6251a2f6e": {
+    "live": {
+      "enabled": false,
+      "visible": true,
+      "activities": [],
+      "meeting": "public",
+      "availability": "open",
+      "freeTonight": false
+    },
+    "business": {
+      "enabled": false,
+      "visible": true,
+      "activities": [],
+      "meeting": "public",
+      "availability": "open",
+      "freeTonight": false
+    },
+    "dating": {
+      "enabled": false,
+      "visible": true,
+      "activities": [],
+      "meeting": "public",
+      "availability": "open",
+      "freeTonight": false
+    },
+    "friends": {
+      "enabled": true,
+      "visible": true,
+      "activities": [
+        "Coffee and conversation"
+      ],
+      "meeting": "online",
+      "availability": "open",
+      "freeTonight": false
+    },
+    "updatedAt": 1798878229207
+  },
+  "ac364193cb2f39eb9ee3f697b2011074": {
+    "live": {
+      "enabled": false,
+      "visible": true,
+      "activities": [],
+      "meeting": "public",
+      "availability": "open",
+      "freeTonight": false
+    },
+    "business": {
+      "enabled": false,
+      "visible": true,
+      "activities": [],
+      "meeting": "public",
+      "availability": "open",
+      "freeTonight": false
+    },
+    "dating": {
+      "enabled": false,
+      "visible": true,
+      "activities": [],
+      "meeting": "public",
+      "availability": "open",
+      "freeTonight": false
+    },
+    "friends": {
+      "enabled": false,
+      "visible": true,
+      "activities": [],
+      "meeting": "public",
+      "availability": "open",
+      "freeTonight": false
+    },
+    "updatedAt": 1798878801548
+  },
+  "c8f7019609fe97e212e4ad0587620923": {
+    "live": {
+      "enabled": false,
+      "visible": true,
+      "activities": [],
+      "meeting": "public",
+      "availability": "open",
+      "freeTonight": false
+    },
+    "business": {
+      "enabled": false,
+      "visible": true,
+      "activities": [],
+      "meeting": "public",
+      "availability": "open",
+      "freeTonight": false
+    },
+    "dating": {
+      "enabled": false,
+      "visible": true,
+      "activities": [],
+      "meeting": "public",
+      "availability": "open",
+      "freeTonight": false
+    },
+    "friends": {
+      "enabled": true,
+      "visible": true,
+      "activities": [
+        "Coffee and conversation"
+      ],
+      "meeting": "online",
+      "availability": "open",
+      "freeTonight": false
+    },
+    "updatedAt": 1798878803739
+  },
+  "4b14fb38ca56f609def3c6148ee34532": {
+    "live": {
+      "enabled": false,
+      "visible": true,
+      "activities": [],
+      "meeting": "public",
+      "availability": "open",
+      "freeTonight": false
+    },
+    "business": {
+      "enabled": false,
+      "visible": true,
+      "activities": [],
+      "meeting": "public",
+      "availability": "open",
+      "freeTonight": false
+    },
+    "dating": {
+      "enabled": false,
+      "visible": true,
+      "activities": [],
+      "meeting": "public",
+      "availability": "open",
+      "freeTonight": false
+    },
+    "friends": {
+      "enabled": false,
+      "visible": true,
+      "activities": [],
+      "meeting": "public",
+      "availability": "open",
+      "freeTonight": false
+    },
+    "updatedAt": 1798878849766
+  },
+  "69ed60e4921bab42e83d29fbd87db8eb": {
+    "live": {
+      "enabled": false,
+      "visible": true,
+      "activities": [],
+      "meeting": "public",
+      "availability": "open",
+      "freeTonight": false
+    },
+    "business": {
+      "enabled": false,
+      "visible": true,
+      "activities": [],
+      "meeting": "public",
+      "availability": "open",
+      "freeTonight": false
+    },
+    "dating": {
+      "enabled": false,
+      "visible": true,
+      "activities": [],
+      "meeting": "public",
+      "availability": "open",
+      "freeTonight": false
+    },
+    "friends": {
+      "enabled": true,
+      "visible": true,
+      "activities": [
+        "Coffee and conversation"
+      ],
+      "meeting": "online",
+      "availability": "open",
+      "freeTonight": false
+    },
+    "updatedAt": 1798878850279
+  },
+  "1c1e5cece476b61ee849430fd1b2e95a": {
+    "live": {
+      "enabled": false,
+      "visible": true,
+      "activities": [],
+      "meeting": "public",
+      "availability": "open",
+      "freeTonight": false
+    },
+    "business": {
+      "enabled": false,
+      "visible": true,
+      "activities": [],
+      "meeting": "public",
+      "availability": "open",
+      "freeTonight": false
+    },
+    "dating": {
+      "enabled": false,
+      "visible": true,
+      "activities": [],
+      "meeting": "public",
+      "availability": "open",
+      "freeTonight": false
+    },
+    "friends": {
+      "enabled": false,
+      "visible": true,
+      "activities": [],
+      "meeting": "public",
+      "availability": "open",
+      "freeTonight": false
+    },
+    "updatedAt": 1798878895594
+  },
+  "d35308d2e9bc11aeaff431ef00fa771f": {
+    "live": {
+      "enabled": false,
+      "visible": true,
+      "activities": [],
+      "meeting": "public",
+      "availability": "open",
+      "freeTonight": false
+    },
+    "business": {
+      "enabled": false,
+      "visible": true,
+      "activities": [],
+      "meeting": "public",
+      "availability": "open",
+      "freeTonight": false
+    },
+    "dating": {
+      "enabled": false,
+      "visible": true,
+      "activities": [],
+      "meeting": "public",
+      "availability": "open",
+      "freeTonight": false
+    },
+    "friends": {
+      "enabled": true,
+      "visible": true,
+      "activities": [
+        "Coffee and conversation"
+      ],
+      "meeting": "online",
+      "availability": "open",
+      "freeTonight": false
+    },
+    "updatedAt": 1798878895940
+  },
+  "07cd62de61101b56b2e68d85ea049284": {
+    "live": {
+      "enabled": false,
+      "visible": true,
+      "activities": [],
+      "meeting": "public",
+      "availability": "open",
+      "freeTonight": false
+    },
+    "business": {
+      "enabled": false,
+      "visible": true,
+      "activities": [],
+      "meeting": "public",
+      "availability": "open",
+      "freeTonight": false
+    },
+    "dating": {
+      "enabled": false,
+      "visible": true,
+      "activities": [],
+      "meeting": "public",
+      "availability": "open",
+      "freeTonight": false
+    },
+    "friends": {
+      "enabled": false,
+      "visible": true,
+      "activities": [],
+      "meeting": "public",
+      "availability": "open",
+      "freeTonight": false
+    },
+    "updatedAt": 1798879961567
+  },
+  "df3f208b899b607f769690da91afa92e": {
+    "live": {
+      "enabled": false,
+      "visible": true,
+      "activities": [],
+      "meeting": "public",
+      "availability": "open",
+      "freeTonight": false
+    },
+    "business": {
+      "enabled": false,
+      "visible": true,
+      "activities": [],
+      "meeting": "public",
+      "availability": "open",
+      "freeTonight": false
+    },
+    "dating": {
+      "enabled": false,
+      "visible": true,
+      "activities": [],
+      "meeting": "public",
+      "availability": "open",
+      "freeTonight": false
+    },
+    "friends": {
+      "enabled": true,
+      "visible": true,
+      "activities": [
+        "Coffee and conversation"
+      ],
+      "meeting": "online",
+      "availability": "open",
+      "freeTonight": false
+    },
+    "updatedAt": 1798879962219
+  }
+}

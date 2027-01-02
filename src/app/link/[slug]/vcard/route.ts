@@ -51,6 +51,6 @@ function resolveOrigin(req: Request): string {
     const u = new URL(req.url);
     return `${u.protocol}//${u.host}`;
   } catch {
-    return 'https://nx.app';
+    return 'https://nexapp.id';
   }
 }

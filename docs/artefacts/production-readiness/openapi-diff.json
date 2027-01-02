@@ -1,0 +1,295 @@
+{
+  "generatedAt": "2027-01-02T06:10:40.741Z",
+  "summary": {
+    "prodTables": 12,
+    "sandTables": 77,
+    "commonTables": 12,
+    "onlyInProd": 0,
+    "onlyInSand": 65,
+    "prodRpcs": 1,
+    "sandRpcs": 35,
+    "rpcsOnlyProd": 0,
+    "rpcsOnlySand": 34,
+    "tablesWithColumnDiffs": 5
+  },
+  "tablesOnlyInProd": [],
+  "tablesOnlyInSandbox": [
+    "city_assets",
+    "city_environments",
+    "city_placements",
+    "city_streets",
+    "conversations",
+    "email_otp_challenges",
+    "error_log",
+    "funnel_event",
+    "hire_enquiries",
+    "hq_audit_events",
+    "hq_bootstrap_state",
+    "hq_bootstrap_tokens",
+    "hq_elevations",
+    "hq_operations",
+    "hq_role_grants",
+    "link_page_entries",
+    "link_page_events",
+    "link_page_uploads",
+    "link_page_uploads_retention_expired",
+    "link_pages",
+    "live_blocks",
+    "live_comments",
+    "live_connect_requests",
+    "live_not_interested",
+    "live_posts",
+    "live_reactions",
+    "live_reports",
+    "live_saves",
+    "live_tips",
+    "live_views",
+    "message_reactions",
+    "messages",
+    "nex_migration_log",
+    "nex_registrations",
+    "nex_social_block",
+    "nex_social_first_meeting_pref",
+    "nex_social_invitation",
+    "nex_social_profile",
+    "nex_social_profile_intent",
+    "nex_social_report",
+    "page_view",
+    "payment_accounts",
+    "product_variants",
+    "products",
+    "project_reviews",
+    "quote_requests",
+    "sessions",
+    "signin_event",
+    "status_mentions",
+    "status_views",
+    "statuses",
+    "support_requests",
+    "user_private_contact",
+    "user_tier_events",
+    "users",
+    "work_order_amendments",
+    "work_order_comments",
+    "work_order_deadline_history",
+    "work_order_evidence",
+    "work_order_outcomes",
+    "work_order_submissions",
+    "work_order_timeline_events",
+    "work_order_tips",
+    "work_order_updates",
+    "work_orders"
+  ],
+  "rpcsOnlyInProd": [],
+  "rpcsOnlyInSandbox": [
+    "_wo_emit_event",
+    "accept_hire_enquiry",
+    "accept_submission",
+    "activate_work_order",
+    "add_message_reaction",
+    "cancel_work_order",
+    "commit_work_order_evidence",
+    "create_hire_enquiry",
+    "create_quote_request",
+    "create_work_order_update",
+    "current_nex_user_id",
+    "decline_hire_enquiry",
+    "find_or_create_conversation",
+    "hq_send_as_managed",
+    "insert_message",
+    "is_hq_admin",
+    "live_posts_is_visible_to",
+    "mark_conversation_read",
+    "mark_overdue_work_orders",
+    "nex_create_product",
+    "nex_soft_delete_product",
+    "nex_undo_delete_product",
+    "post_work_order_comment",
+    "propose_deadline_amendment",
+    "record_failure_review",
+    "record_tip_intent",
+    "remove_message_reaction",
+    "request_changes",
+    "respond_to_amendment",
+    "soft_delete_message",
+    "submit_final_work",
+    "submit_hire_project_review",
+    "update_conversation_status",
+    "update_hire_enquiry_status"
+  ],
+  "commonRpcs": [
+    "derive_entitlement_for_owner"
+  ],
+  "columnDiffs": [
+    {
+      "table": "door_knocker_campaigns",
+      "colsOnlyProd": [],
+      "colsOnlySand": [],
+      "typeMismatches": [
+        {
+          "col": "doors_target",
+          "prod": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "sandbox": {
+            "type": "integer",
+            "format": "integer"
+          }
+        },
+        {
+          "col": "doors_knocked",
+          "prod": {
+            "type": "integer",
+            "format": "int32",
+            "default": 0
+          },
+          "sandbox": {
+            "type": "integer",
+            "format": "integer",
+            "default": 0
+          }
+        }
+      ]
+    },
+    {
+      "table": "purchases",
+      "colsOnlyProd": [],
+      "colsOnlySand": [],
+      "typeMismatches": [
+        {
+          "col": "amount_minor",
+          "prod": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "sandbox": {
+            "type": "integer",
+            "format": "bigint"
+          }
+        }
+      ]
+    },
+    {
+      "table": "vault_auth",
+      "colsOnlyProd": [],
+      "colsOnlySand": [],
+      "typeMismatches": [
+        {
+          "col": "pin_iterations",
+          "prod": {
+            "type": "integer",
+            "format": "int32",
+            "default": 310000
+          },
+          "sandbox": {
+            "type": "integer",
+            "format": "integer",
+            "default": 310000
+          }
+        },
+        {
+          "col": "recovery_iterations",
+          "prod": {
+            "type": "integer",
+            "format": "int32",
+            "default": 310000
+          },
+          "sandbox": {
+            "type": "integer",
+            "format": "integer",
+            "default": 310000
+          }
+        },
+        {
+          "col": "failed_attempts",
+          "prod": {
+            "type": "integer",
+            "format": "int32",
+            "default": 0
+          },
+          "sandbox": {
+            "type": "integer",
+            "format": "integer",
+            "default": 0
+          }
+        }
+      ]
+    },
+    {
+      "table": "vault_items",
+      "colsOnlyProd": [],
+      "colsOnlySand": [],
+      "typeMismatches": [
+        {
+          "col": "size_bytes",
+          "prod": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "sandbox": {
+            "type": "integer",
+            "format": "bigint"
+          }
+        }
+      ]
+    },
+    {
+      "table": "vault_quotas",
+      "colsOnlyProd": [],
+      "colsOnlySand": [],
+      "typeMismatches": [
+        {
+          "col": "bytes_used",
+          "prod": {
+            "type": "integer",
+            "format": "int64",
+            "default": 0
+          },
+          "sandbox": {
+            "type": "integer",
+            "format": "bigint",
+            "default": 0
+          }
+        },
+        {
+          "col": "item_count",
+          "prod": {
+            "type": "integer",
+            "format": "int32",
+            "default": 0
+          },
+          "sandbox": {
+            "type": "integer",
+            "format": "integer",
+            "default": 0
+          }
+        },
+        {
+          "col": "bytes_cap",
+          "prod": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "sandbox": {
+            "type": "integer",
+            "format": "bigint"
+          }
+        },
+        {
+          "col": "item_cap",
+          "prod": {
+            "type": "integer",
+            "format": "int32",
+            "default": 10000
+          },
+          "sandbox": {
+            "type": "integer",
+            "format": "integer",
+            "default": 10000
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -29,7 +29,8 @@ create table if not exists city_streets (
   district_slug   text not null,
   slug            text not null,
   label           text not null,
-  environment_id  text not null references city_environments(id) on delete restrict,
+  -- city_environments.id is uuid (0052); FK must match (fix 2027-01-02).
+  environment_id  uuid not null references city_environments(id) on delete restrict,
   slot_count      smallint not null default 8
                     check (slot_count > 0 and slot_count <= 16),
   display_order   integer not null default 0,

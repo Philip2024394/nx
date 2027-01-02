@@ -1,0 +1,14 @@
+{
+  "ts": "2027-01-02T06:55:24.383Z",
+  "migration": "0061",
+  "fpCountBefore": 1398,
+  "fpCountAfter": 1419,
+  "fpCountAfterRollback": 1398,
+  "objectsCreatedByApply": 8,
+  "objectsAfterRollback": 0,
+  "onlyInA": [],
+  "onlyInC": [],
+  "passed": true,
+  "finalDriftA": [],
+  "finalDriftD": []
+}

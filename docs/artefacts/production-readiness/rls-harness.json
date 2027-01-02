@@ -1,0 +1,669 @@
+{
+  "ts": "2027-01-02T06:43:34.610Z",
+  "total": 71,
+  "passed": 71,
+  "failed": 0,
+  "byLayer": {
+    "L1": {
+      "pass": 50,
+      "fail": 0,
+      "total": 50
+    },
+    "L2": {
+      "pass": 15,
+      "fail": 0,
+      "total": 15
+    },
+    "L3": {
+      "pass": 3,
+      "fail": 0,
+      "total": 3
+    },
+    "L4": {
+      "pass": 3,
+      "fail": 0,
+      "total": 3
+    }
+  },
+  "results": [
+    {
+      "name": "L1_anon_denied_users",
+      "pass": true,
+      "status": "PASS",
+      "actual": {
+        "out": "",
+        "err": "ERROR:  permission denied for table users"
+      }
+    },
+    {
+      "name": "L1_authenticated_denied_users",
+      "pass": true,
+      "status": "PASS",
+      "actual": {
+        "out": "",
+        "err": "ERROR:  permission denied for table users"
+      }
+    },
+    {
+      "name": "L1_anon_denied_sessions",
+      "pass": true,
+      "status": "PASS",
+      "actual": {
+        "out": "",
+        "err": "ERROR:  permission denied for table sessions"
+      }
+    },
+    {
+      "name": "L1_authenticated_denied_sessions",
+      "pass": true,
+      "status": "PASS",
+      "actual": {
+        "out": "",
+        "err": "ERROR:  permission denied for table sessions"
+      }
+    },
+    {
+      "name": "L1_anon_denied_conversations",
+      "pass": true,
+      "status": "PASS",
+      "actual": {
+        "out": "",
+        "err": "ERROR:  permission denied for table conversations"
+      }
+    },
+    {
+      "name": "L1_authenticated_denied_conversations",
+      "pass": true,
+      "status": "PASS",
+      "actual": {
+        "out": "",
+        "err": "ERROR:  permission denied for table conversations"
+      }
+    },
+    {
+      "name": "L1_anon_denied_messages",
+      "pass": true,
+      "status": "PASS",
+      "actual": {
+        "out": "",
+        "err": "ERROR:  permission denied for table messages"
+      }
+    },
+    {
+      "name": "L1_authenticated_denied_messages",
+      "pass": true,
+      "status": "PASS",
+      "actual": {
+        "out": "",
+        "err": "ERROR:  permission denied for table messages"
+      }
+    },
+    {
+      "name": "L1_anon_denied_products",
+      "pass": true,
+      "status": "PASS",
+      "actual": {
+        "out": "",
+        "err": "ERROR:  permission denied for table products"
+      }
+    },
+    {
+      "name": "L1_authenticated_denied_products",
+      "pass": true,
+      "status": "PASS",
+      "actual": {
+        "out": "",
+        "err": "ERROR:  permission denied for table products"
+      }
+    },
+    {
+      "name": "L1_anon_denied_vault_items",
+      "pass": true,
+      "status": "PASS",
+      "actual": {
+        "out": "",
+        "err": "ERROR:  permission denied for table vault_items"
+      }
+    },
+    {
+      "name": "L1_authenticated_denied_vault_items",
+      "pass": true,
+      "status": "PASS",
+      "actual": {
+        "out": "",
+        "err": "ERROR:  permission denied for table vault_items"
+      }
+    },
+    {
+      "name": "L1_anon_denied_vault_quotas",
+      "pass": true,
+      "status": "PASS",
+      "actual": {
+        "out": "",
+        "err": "ERROR:  permission denied for table vault_quotas"
+      }
+    },
+    {
+      "name": "L1_authenticated_denied_vault_quotas",
+      "pass": true,
+      "status": "PASS",
+      "actual": {
+        "out": "",
+        "err": "ERROR:  permission denied for table vault_quotas"
+      }
+    },
+    {
+      "name": "L1_anon_denied_vault_auth",
+      "pass": true,
+      "status": "PASS",
+      "actual": {
+        "out": "",
+        "err": "ERROR:  permission denied for table vault_auth"
+      }
+    },
+    {
+      "name": "L1_authenticated_denied_vault_auth",
+      "pass": true,
+      "status": "PASS",
+      "actual": {
+        "out": "",
+        "err": "ERROR:  permission denied for table vault_auth"
+      }
+    },
+    {
+      "name": "L1_anon_denied_subscriptions",
+      "pass": true,
+      "status": "PASS",
+      "actual": {
+        "out": "",
+        "err": "ERROR:  permission denied for table subscriptions"
+      }
+    },
+    {
+      "name": "L1_authenticated_denied_subscriptions",
+      "pass": true,
+      "status": "PASS",
+      "actual": {
+        "out": "",
+        "err": "ERROR:  permission denied for table subscriptions"
+      }
+    },
+    {
+      "name": "L1_anon_denied_purchases",
+      "pass": true,
+      "status": "PASS",
+      "actual": {
+        "out": "",
+        "err": "ERROR:  permission denied for table purchases"
+      }
+    },
+    {
+      "name": "L1_authenticated_denied_purchases",
+      "pass": true,
+      "status": "PASS",
+      "actual": {
+        "out": "",
+        "err": "ERROR:  permission denied for table purchases"
+      }
+    },
+    {
+      "name": "L1_anon_denied_entitlements",
+      "pass": true,
+      "status": "PASS",
+      "actual": {
+        "out": "",
+        "err": "ERROR:  permission denied for table entitlements"
+      }
+    },
+    {
+      "name": "L1_authenticated_denied_entitlements",
+      "pass": true,
+      "status": "PASS",
+      "actual": {
+        "out": "",
+        "err": "ERROR:  permission denied for table entitlements"
+      }
+    },
+    {
+      "name": "L1_anon_denied_entitlement_grants",
+      "pass": true,
+      "status": "PASS",
+      "actual": {
+        "out": "",
+        "err": "ERROR:  permission denied for table entitlement_grants"
+      }
+    },
+    {
+      "name": "L1_authenticated_denied_entitlement_grants",
+      "pass": true,
+      "status": "PASS",
+      "actual": {
+        "out": "",
+        "err": "ERROR:  permission denied for table entitlement_grants"
+      }
+    },
+    {
+      "name": "L1_anon_denied_hire_enquiries",
+      "pass": true,
+      "status": "PASS",
+      "actual": {
+        "out": "",
+        "err": "ERROR:  permission denied for table hire_enquiries"
+      }
+    },
+    {
+      "name": "L1_authenticated_denied_hire_enquiries",
+      "pass": true,
+      "status": "PASS",
+      "actual": {
+        "out": "",
+        "err": "ERROR:  permission denied for table hire_enquiries"
+      }
+    },
+    {
+      "name": "L1_anon_denied_work_orders",
+      "pass": true,
+      "status": "PASS",
+      "actual": {
+        "out": "",
+        "err": "ERROR:  permission denied for table work_orders"
+      }
+    },
+    {
+      "name": "L1_authenticated_denied_work_orders",
+      "pass": true,
+      "status": "PASS",
+      "actual": {
+        "out": "",
+        "err": "ERROR:  permission denied for table work_orders"
+      }
+    },
+    {
+      "name": "L1_anon_denied_work_order_updates",
+      "pass": true,
+      "status": "PASS",
+      "actual": {
+        "out": "",
+        "err": "ERROR:  permission denied for table work_order_updates"
+      }
+    },
+    {
+      "name": "L1_authenticated_denied_work_order_updates",
+      "pass": true,
+      "status": "PASS",
+      "actual": {
+        "out": "",
+        "err": "ERROR:  permission denied for table work_order_updates"
+      }
+    },
+    {
+      "name": "L1_anon_denied_work_order_evidence",
+      "pass": true,
+      "status": "PASS",
+      "actual": {
+        "out": "",
+        "err": "ERROR:  permission denied for table work_order_evidence"
+      }
+    },
+    {
+      "name": "L1_authenticated_denied_work_order_evidence",
+      "pass": true,
+      "status": "PASS",
+      "actual": {
+        "out": "",
+        "err": "ERROR:  permission denied for table work_order_evidence"
+      }
+    },
+    {
+      "name": "L1_anon_denied_quote_requests",
+      "pass": true,
+      "status": "PASS",
+      "actual": {
+        "out": "",
+        "err": "ERROR:  permission denied for table quote_requests"
+      }
+    },
+    {
+      "name": "L1_authenticated_denied_quote_requests",
+      "pass": true,
+      "status": "PASS",
+      "actual": {
+        "out": "",
+        "err": "ERROR:  permission denied for table quote_requests"
+      }
+    },
+    {
+      "name": "L1_anon_denied_link_pages",
+      "pass": true,
+      "status": "PASS",
+      "actual": {
+        "out": "",
+        "err": "ERROR:  permission denied for table link_pages"
+      }
+    },
+    {
+      "name": "L1_authenticated_denied_link_pages",
+      "pass": true,
+      "status": "PASS",
+      "actual": {
+        "out": "",
+        "err": "ERROR:  permission denied for table link_pages"
+      }
+    },
+    {
+      "name": "L1_anon_denied_link_page_entries",
+      "pass": true,
+      "status": "PASS",
+      "actual": {
+        "out": "",
+        "err": "ERROR:  permission denied for table link_page_entries"
+      }
+    },
+    {
+      "name": "L1_authenticated_denied_link_page_entries",
+      "pass": true,
+      "status": "PASS",
+      "actual": {
+        "out": "",
+        "err": "ERROR:  permission denied for table link_page_entries"
+      }
+    },
+    {
+      "name": "L1_anon_denied_hq_role_grants",
+      "pass": true,
+      "status": "PASS",
+      "actual": {
+        "out": "",
+        "err": "ERROR:  permission denied for table hq_role_grants"
+      }
+    },
+    {
+      "name": "L1_authenticated_denied_hq_role_grants",
+      "pass": true,
+      "status": "PASS",
+      "actual": {
+        "out": "",
+        "err": "ERROR:  permission denied for table hq_role_grants"
+      }
+    },
+    {
+      "name": "L1_anon_denied_hq_operations",
+      "pass": true,
+      "status": "PASS",
+      "actual": {
+        "out": "",
+        "err": "ERROR:  permission denied for table hq_operations"
+      }
+    },
+    {
+      "name": "L1_authenticated_denied_hq_operations",
+      "pass": true,
+      "status": "PASS",
+      "actual": {
+        "out": "",
+        "err": "ERROR:  permission denied for table hq_operations"
+      }
+    },
+    {
+      "name": "L1_anon_denied_hq_audit_events",
+      "pass": true,
+      "status": "PASS",
+      "actual": {
+        "out": "",
+        "err": "ERROR:  permission denied for table hq_audit_events"
+      }
+    },
+    {
+      "name": "L1_authenticated_denied_hq_audit_events",
+      "pass": true,
+      "status": "PASS",
+      "actual": {
+        "out": "",
+        "err": "ERROR:  permission denied for table hq_audit_events"
+      }
+    },
+    {
+      "name": "L1_anon_denied_hq_bootstrap_state",
+      "pass": true,
+      "status": "PASS",
+      "actual": {
+        "out": "",
+        "err": "ERROR:  permission denied for table hq_bootstrap_state"
+      }
+    },
+    {
+      "name": "L1_authenticated_denied_hq_bootstrap_state",
+      "pass": true,
+      "status": "PASS",
+      "actual": {
+        "out": "",
+        "err": "ERROR:  permission denied for table hq_bootstrap_state"
+      }
+    },
+    {
+      "name": "L1_anon_denied_hq_elevations",
+      "pass": true,
+      "status": "PASS",
+      "actual": {
+        "out": "",
+        "err": "ERROR:  permission denied for table hq_elevations"
+      }
+    },
+    {
+      "name": "L1_authenticated_denied_hq_elevations",
+      "pass": true,
+      "status": "PASS",
+      "actual": {
+        "out": "",
+        "err": "ERROR:  permission denied for table hq_elevations"
+      }
+    },
+    {
+      "name": "L1_anon_denied_nex_registrations",
+      "pass": true,
+      "status": "PASS",
+      "actual": {
+        "out": "",
+        "err": "ERROR:  permission denied for table nex_registrations"
+      }
+    },
+    {
+      "name": "L1_authenticated_denied_nex_registrations",
+      "pass": true,
+      "status": "PASS",
+      "actual": {
+        "out": "",
+        "err": "ERROR:  permission denied for table nex_registrations"
+      }
+    },
+    {
+      "name": "L2_users_read_other_filtered",
+      "pass": true,
+      "status": "PASS",
+      "actual": {
+        "out": "",
+        "err": ""
+      }
+    },
+    {
+      "name": "L2_users_read_own_ok",
+      "pass": true,
+      "status": "PASS",
+      "actual": {
+        "out": "22222222-2222-2222-2222-222222222222",
+        "err": ""
+      }
+    },
+    {
+      "name": "L2_convo_visitor_visible",
+      "pass": true,
+      "status": "PASS",
+      "actual": {
+        "out": "convo_ab_test",
+        "err": ""
+      }
+    },
+    {
+      "name": "L2_convo_other_hidden",
+      "pass": true,
+      "status": "PASS",
+      "actual": {
+        "out": "",
+        "err": ""
+      }
+    },
+    {
+      "name": "L2_messages_other_hidden",
+      "pass": true,
+      "status": "PASS",
+      "actual": {
+        "out": "",
+        "err": ""
+      }
+    },
+    {
+      "name": "L2_messages_spoof_rejected",
+      "pass": true,
+      "status": "PASS",
+      "actual": {
+        "out": "",
+        "err": "ERROR:  new row violates row-level security policy for table \"messages\""
+      }
+    },
+    {
+      "name": "L2_products_published_visible",
+      "pass": true,
+      "status": "PASS",
+      "actual": {
+        "out": "prod_a_pub",
+        "err": ""
+      }
+    },
+    {
+      "name": "L2_products_unpublished_hidden",
+      "pass": true,
+      "status": "PASS",
+      "actual": {
+        "out": "",
+        "err": ""
+      }
+    },
+    {
+      "name": "L2_products_spoof_rejected",
+      "pass": true,
+      "status": "PASS",
+      "actual": {
+        "out": "",
+        "err": "ERROR:  new row violates row-level security policy for table \"products\""
+      }
+    },
+    {
+      "name": "L2_products_update_other_zero",
+      "pass": true,
+      "status": "PASS",
+      "actual": {
+        "out": "0",
+        "err": ""
+      }
+    },
+    {
+      "name": "L2_products_delete_other_zero",
+      "pass": true,
+      "status": "PASS",
+      "actual": {
+        "out": "0",
+        "err": ""
+      }
+    },
+    {
+      "name": "L2_vault_other_hidden",
+      "pass": true,
+      "status": "PASS",
+      "actual": {
+        "out": "0",
+        "err": ""
+      }
+    },
+    {
+      "name": "L2_vault_spoof_rejected",
+      "pass": true,
+      "status": "PASS",
+      "actual": {
+        "out": "",
+        "err": "ERROR:  new row violates row-level security policy for table \"vault_items\""
+      }
+    },
+    {
+      "name": "L2_vault_own_visible",
+      "pass": true,
+      "status": "PASS",
+      "actual": {
+        "out": "1",
+        "err": ""
+      }
+    },
+    {
+      "name": "L2_unauth_vault_empty",
+      "pass": true,
+      "status": "PASS",
+      "actual": {
+        "out": "0",
+        "err": ""
+      }
+    },
+    {
+      "name": "L3_is_hq_admin_true_for_hq",
+      "pass": true,
+      "status": "PASS",
+      "actual": {
+        "out": "t",
+        "err": ""
+      }
+    },
+    {
+      "name": "L3_is_hq_admin_false_for_A",
+      "pass": true,
+      "status": "PASS",
+      "actual": {
+        "out": "f",
+        "err": ""
+      }
+    },
+    {
+      "name": "L3_is_hq_admin_null_safe",
+      "pass": true,
+      "status": "PASS",
+      "actual": {
+        "out": "f",
+        "err": ""
+      }
+    },
+    {
+      "name": "L4_current_nex_user_id_resolves",
+      "pass": true,
+      "status": "PASS",
+      "actual": {
+        "out": "11111111-1111-1111-1111-111111111111",
+        "err": ""
+      }
+    },
+    {
+      "name": "L4_current_nex_user_id_null_when_unset",
+      "pass": true,
+      "status": "PASS",
+      "actual": {
+        "out": "",
+        "err": ""
+      }
+    },
+    {
+      "name": "L4_current_nex_user_id_null_when_invalid_uuid",
+      "pass": true,
+      "status": "PASS",
+      "actual": {
+        "out": "",
+        "err": ""
+      }
+    }
+  ]
+}

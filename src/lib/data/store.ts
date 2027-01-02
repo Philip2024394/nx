@@ -1168,6 +1168,11 @@ export async function updateProfile(
     profileVisibility?: NexUser['profileVisibility'];
     // Tier C — Shop-level basics (owner-sealed 2026-12-29)
     shopProfile?: NexUser['shopProfile'];
+    // Tier D — Shop identity (owner-sealed 2027-01-02)
+    // Category slug + background override. Persisted separately from
+    // ShopProfile; written through the dedicated /api/shop/identity
+    // endpoint against `shopIdentityPatchSchema`.
+    shopIdentity?: NexUser['shopIdentity'];
   }
 ): Promise<NexUser | null> {
   const s = await load();
@@ -1192,6 +1197,7 @@ export async function updateProfile(
     acceptsEnquiries: patch.acceptsEnquiries === undefined ? u.acceptsEnquiries : patch.acceptsEnquiries,
     profileVisibility: patch.profileVisibility === undefined ? u.profileVisibility : patch.profileVisibility,
     shopProfile: patch.shopProfile === undefined ? (u.shopProfile ?? null) : patch.shopProfile,
+    shopIdentity: patch.shopIdentity === undefined ? (u.shopIdentity ?? null) : patch.shopIdentity,
   };
   s.users[userId] = next;
   void persistSoon();

@@ -15,6 +15,7 @@ import {
 } from '@/lib/nex-city/store';
 import type { EnvironmentCategory } from '@/lib/nex-city/types';
 import CityEnvironmentFrame from './CityEnvironmentFrame';
+import CityExperienceCrossNav from './CityExperienceCrossNav';
 import CityMerchantCard, { type CityMerchantView } from './CityMerchantCard';
 
 export interface CityEnvironmentViewProps {
@@ -51,6 +52,13 @@ export default async function CityEnvironmentView({
       backgroundAsset={bg}
       heroAsset={hero}
     >
+      {/* Sealed 2027-01-02: Experience-B → Experience-A toggle. */}
+      <div className="mb-2 flex justify-center">
+        <CityExperienceCrossNav
+          productGridHref={`/nex-city/search?q=${encodeURIComponent(env.name)}`}
+          contextLabel={env.name}
+        />
+      </div>
       {merchants.length === 0 ? (
         <p className="mt-2 rounded-xl bg-black/30 p-4 text-sm text-white/80 ring-1 ring-white/10">
           No verified businesses placed here yet. NEX HQ is adding

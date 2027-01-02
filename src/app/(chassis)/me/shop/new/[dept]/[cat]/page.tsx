@@ -31,6 +31,7 @@ import {
   extractProductDefaults,
   migrateLegacyShopProfile,
 } from '@/lib/shop/shop-profile-schema';
+import { resolveMerchantBusinessCategory } from '@/lib/nex-city/store';
 
 export const dynamic = 'force-dynamic';
 
@@ -49,6 +50,13 @@ export default async function CreateProductPage({ params }: { params: Params }) 
   if (!categorySpec) notFound();
   const department = findDepartment(deptId);
   const categoryEntry = department?.categories.find((c) => c.id === catId);
+
+  // v4 2027-01-02 — Option B soft classification check. Resolve the
+  // merchant's approved primary businessCategory so the ProductEditor
+  // can surface a non-blocking warning when the route-selected
+  // department/category diverges. `null` here = merchant has no sealed
+  // primary → no warning (any product is permissible).
+  const merchantBusinessCategory = await resolveMerchantBusinessCategory(me.id);
 
   const sub = await ensureFreeSubscription(me.id);
   const plan = SHOP_PLANS[sub.planId];
@@ -85,6 +93,7 @@ export default async function CreateProductPage({ params }: { params: Params }) 
         shopProfile={extractProductDefaults(
           me.shopProfile ? migrateLegacyShopProfile(me.shopProfile) : null,
         )}
+        merchantBusinessCategory={merchantBusinessCategory}
       />
     </PageShell>
   );

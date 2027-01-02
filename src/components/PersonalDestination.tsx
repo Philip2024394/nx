@@ -10,7 +10,7 @@ import { useTranslatorActive, TranslatorPanel } from './TranslatorDropdown';
 import AddToHomeScreenModal, { type InviteContact } from './AddToHomeScreenModal';
 import ContactsDrawer from './ContactsDrawer';
 import ContactsUnreadDot from './ContactsUnreadDot';
-import ChatShopDiscovery from './ChatShopDiscovery';
+import NearbyOffersDropdown from './promo/NearbyOffersDropdown';
 import { createDeviceStore, type DeliveryState, type DeviceMessageRecord } from '@/lib/device/idb';
 import { createDeviceMessages, unionDeviceAndServer, type ServerMessageEcho } from '@/lib/device/messages';
 import { isAbsorbableLegacyServerMessage } from '@/lib/device/retention';
@@ -1857,7 +1857,7 @@ function ChatView({
             legible. The scroll area below yields space for the expanded
             panel because both children are flex children of the column. */}
         <div style={{ position: 'relative', zIndex: 1 }}>
-          <ChatShopDiscovery defaultCountry={visitor.country} />
+          <NearbyOffersDropdown defaultCountry={visitor.country} />
         </div>
         <div ref={scrollRef} style={{ position: 'relative', zIndex: 1 }} className="flex-1 overflow-y-auto chat-scroll pt-2 pb-4 flex flex-col gap-0">
           {messages.length === 0 && isSample && (

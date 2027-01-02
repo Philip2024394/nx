@@ -17,6 +17,10 @@ import {
 export interface EnterShopLinkProps {
   href: string;
   businessId: string;
+  /** v3 — placement id the visitor is entering FROM. Required so the
+   *  return banner resolves to the correct street when a business
+   *  appears on more than one. */
+  placementId: string;
   slotIndex: number;
   /** Required context so we can take them back to the exact street. */
   districtSlug: string;
@@ -29,6 +33,7 @@ export interface EnterShopLinkProps {
 export default function EnterShopLink({
   href,
   businessId,
+  placementId,
   slotIndex,
   districtSlug,
   streetSlug,
@@ -43,6 +48,7 @@ export default function EnterShopLink({
       streetSlug,
       slotIndex,
       businessId,
+      placementId,
       enteredAt: Date.now(),
     };
     try {

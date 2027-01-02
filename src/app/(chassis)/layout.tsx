@@ -71,6 +71,15 @@ export default function ChassisLayout({ children }: { children: ReactNode }) {
   // suppressed, so the phone content fills the screen edge-to-edge.
   const pathname = usePathname() ?? '';
   const isSample2 = pathname.startsWith('/link-page/sample-2');
+  // Sealed 2026-12-31 rule — the sample-2 HOME page must be statically
+  // fitted inside the 9:19.5 panel with no inner scroll ("the phone can
+  // not scrolling home page must be static"). That rule applies ONLY to
+  // the home path. Every subpath (product detail, cart, chat, signin,
+  // social) is a normal scrollable experience. Narrowing the
+  // `sm:overflow-hidden` wrapper to the exact home path restored scroll
+  // on `/link-page/sample-2/products/<slug>` after the NX City divert
+  // (owner report 2027-01-01).
+  const isSample2Home = pathname === '/link-page/sample-2';
 
   // Single source of truth for the shared NX chrome footer — see
   // `src/lib/navigation/footerVisibility.ts`. Rendered exactly once
@@ -152,7 +161,13 @@ export default function ChassisLayout({ children }: { children: ReactNode }) {
             `sm:absolute inset-0` descendant (welcome modal). */}
         <div className="relative z-10 sm:-my-10 sm:scale-[0.88] sm:origin-center">
           <PhoneFrame transparentInner hideLeftButtons lockDesktopAspect desktopWidthClass="sm:w-[420px]">
-            <div className={`relative flex w-full flex-col sm:absolute sm:inset-0 sm:overflow-hidden${innerScrollPb}`}>
+            <div
+              className={
+                isSample2Home
+                  ? `relative flex w-full flex-col sm:absolute sm:inset-0 sm:overflow-hidden${innerScrollPb}`
+                  : `no-scrollbar relative flex w-full flex-col sm:absolute sm:inset-0 sm:overflow-y-auto${innerScrollPb}`
+              }
+            >
               {children}
             </div>
             {/* Sample-2 carve-outs (chat/settings, menu) are the only
@@ -218,42 +233,45 @@ export default function ChassisLayout({ children }: { children: ReactNode }) {
         </PhoneFrame>
       </div>
 
-      {/* Desktop/tablet-only bottom-left "Add to home screen" install
-          button — mirrors the sample-2 desktop surround treatment so the
-          main NX app gets the same PWA install affordance on desktop.
-          `placement="desktop-brand"` renders via portal to document.body
-          so the fixed-positioned button escapes the chassis wrapper's
-          `sm:scale-[0.88]` transform (which would otherwise scope
-          `fixed` to that ancestor). Hidden on mobile where the user is
-          already inside the phone. Component handles `beforeinstallprompt`
-          for Chrome/Edge/Android and opens an iOS instructional overlay
-          on Safari. */}
+      {/* Desktop/tablet-only bottom-LEFT "Download to screen" install
+          badge-button — same treatment sample-2 uses at
+          `/link-page/sample-2`. Previously paired with a static
+          always-visible badge in the same slot, but the two stacked
+          and read as a duplicate "nexapp.id" on desktop; owner
+          directive 2027-01-02 kept only the interactive install
+          affordance. `placement="desktop-brand"` portals to
+          document.body so the fixed positioning escapes the chassis
+          wrapper's `sm:scale-[0.88]` transform. Hidden on mobile
+          where the user is already inside the phone. Component
+          handles `beforeinstallprompt` for Chrome/Edge/Android and
+          opens an iOS instructional overlay on Safari; on browsers
+          that cannot install (desktop Firefox, old Safari, embedded
+          webviews) it renders nothing. */}
       <Sample2InstallButton
         brandMark="N"
         brandLabel="nexapp.id"
-        subtitle="Add to home screen"
+        subtitle="Download to screen"
         placement="desktop-brand"
+        disableWiggle
       />
 
       {/* Desktop/tablet-only brand signature, bottom-right of the
-          surround — matching the sample-2 treatment. "nexapp.id" text
-          paired with a rounded-square orange "N" monogram so the
-          desktop canvas reads as the NX product. Hidden on mobile
-          (`hidden sm:flex`) where the phone content fills the screen
-          edge-to-edge and no surround is visible. `pointer-events-none`
-          so it never intercepts clicks on the phone. */}
+          surround. Owner directive 2027-01-01 (revised): place the
+          "N" monogram and "nexapp.id" wordmark on the SAME horizontal
+          row so the wordmark aligns with the "Add to home screen"
+          install button on the opposite corner (both sit on the
+          `bottom-8` baseline). Previously the monogram stacked ABOVE
+          the wordmark which pushed the wordmark lower than the
+          install button. Hidden on mobile (`hidden sm:flex`) where the
+          phone fills the screen edge-to-edge and no surround is
+          visible. `pointer-events-none` so it never intercepts clicks
+          on the phone. */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute bottom-6 right-8 z-20 hidden items-center gap-3 drop-shadow-[0_6px_20px_rgba(0,0,0,0.7)] sm:flex"
+        className="pointer-events-none fixed bottom-8 right-8 z-20 hidden items-center gap-3 drop-shadow-[0_6px_20px_rgba(0,0,0,0.7)] sm:flex"
       >
         <span
-          className="whitespace-nowrap bg-gradient-to-b from-[#ffb45a] to-[#ff5a00] bg-clip-text text-[40px] font-black italic leading-none text-transparent"
-          style={{ letterSpacing: '-0.015em' }}
-        >
-          nexapp.id
-        </span>
-        <span
-          className="flex h-12 w-12 items-center justify-center rounded-xl text-white ring-1 ring-inset ring-orange-300/40 shadow-[0_8px_22px_rgba(255,120,30,0.45)]"
+          className="flex h-12 w-12 items-center justify-center rounded-2xl text-white ring-1 ring-inset ring-orange-300/40 shadow-[0_8px_22px_rgba(255,120,30,0.45)]"
           style={{
             backgroundImage: 'linear-gradient(135deg, #ff8a2a 0%, #ff5a00 100%)',
             fontFamily: 'serif',
@@ -264,6 +282,12 @@ export default function ChassisLayout({ children }: { children: ReactNode }) {
           }}
         >
           N
+        </span>
+        <span
+          className="whitespace-nowrap bg-gradient-to-b from-[#ffb45a] to-[#ff5a00] bg-clip-text text-[36px] font-black italic leading-none text-transparent"
+          style={{ letterSpacing: '-0.015em' }}
+        >
+          nexapp.id
         </span>
       </div>
     </main>

@@ -27,6 +27,7 @@ import { toStreetStop, type StreetStop } from './street-stop';
 import CityEnvironmentFrame from './CityEnvironmentFrame';
 import StorefrontGrid from './StorefrontGrid';
 import CityMapButton from './CityMapButton';
+import CityExperienceCrossNav from './CityExperienceCrossNav';
 
 export interface DistrictViewProps {
   district: CityDistrict;
@@ -44,8 +45,12 @@ export default async function DistrictView({ district }: DistrictViewProps) {
     // is honest.
     return (
       <div className="flex flex-col gap-3">
-        <div className="flex justify-center pt-2">
+        <div className="flex flex-col items-center gap-2 pt-2">
           <CityMapButton />
+          <CityExperienceCrossNav
+            productGridHref={`/nex-city/search?q=${encodeURIComponent(district.label)}`}
+            contextLabel={district.label}
+          />
         </div>
         <EmptyDistrict district={district} />
       </div>
@@ -114,9 +119,15 @@ export default async function DistrictView({ district }: DistrictViewProps) {
     <div className="flex flex-col gap-6">
       {/* Owner-sealed: small "VIEW CITY MAP" pill at the top of the
           storefront grid so visitors can switch to the aerial without
-          losing their place (browser back returns here). */}
-      <div className="flex justify-center pt-2">
+          losing their place (browser back returns here).
+          Sealed 2027-01-02: sibling "View as product grid" pill lets
+          the visitor switch into Experience A for the same district. */}
+      <div className="flex flex-col items-center gap-2 pt-2">
         <CityMapButton />
+        <CityExperienceCrossNav
+          productGridHref={`/nex-city/search?q=${encodeURIComponent(district.label)}`}
+          contextLabel={district.label}
+        />
       </div>
       {rendered.length === 0 ? <EmptyDistrict district={district} /> : rendered}
     </div>

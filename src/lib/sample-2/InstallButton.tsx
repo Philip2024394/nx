@@ -49,11 +49,19 @@ export function Sample2InstallButton({
    *     promoting install from the desktop surround is clearer.
    */
   placement = 'inline',
+  /**
+   * When true, skips the one-time attention wiggle (translateY +
+   * rotate keyframes). Used by the main NX chassis install button —
+   * owner directive 2027-01-01: no jump-up-and-down movement on the
+   * desktop surround. Sample-2 keeps the wiggle by default.
+   */
+  disableWiggle = false,
 }: {
   brandMark?: string;
   brandLabel?: string;
   subtitle?: string;
   placement?: 'inline' | 'floating' | 'desktop-brand';
+  disableWiggle?: boolean;
 } = {}) {
   const [deferred, setDeferred] = useState<BeforeInstallPromptEvent | null>(null);
   const [installed, setInstalled] = useState(false);
@@ -109,6 +117,7 @@ export function Sample2InstallButton({
   useEffect(() => {
     if (installed) return;
     if (!deferred && !isIOS) return;
+    if (disableWiggle) return;
 
     const prefersReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     if (prefersReduced) return;
@@ -137,7 +146,7 @@ export function Sample2InstallButton({
       clearTimeout(start);
       clearTimeout(stop);
     };
-  }, [deferred, isIOS, installed]);
+  }, [deferred, isIOS, installed, disableWiggle]);
 
   // ─── Hide when not installable and not iOS, or already installed ──
   if (installed) return null;

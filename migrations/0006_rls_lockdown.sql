@@ -230,7 +230,7 @@ alter table statuses enable row level security;
 --   audience=selected   → owner + user ids in audience_user_ids jsonb
 drop policy if exists statuses_select_own on statuses;
 create policy statuses_select_own on statuses
-  for select using (owner_user_id = auth.uid()::text);
+  for select using (owner_user_id = auth.uid());
 
 drop policy if exists statuses_select_selected on statuses;
 create policy statuses_select_selected on statuses
@@ -246,16 +246,16 @@ create policy statuses_select_selected on statuses
 -- INSERT/UPDATE/DELETE: owner only.
 drop policy if exists statuses_insert_own on statuses;
 create policy statuses_insert_own on statuses
-  for insert with check (owner_user_id = auth.uid()::text);
+  for insert with check (owner_user_id = auth.uid());
 
 drop policy if exists statuses_update_own on statuses;
 create policy statuses_update_own on statuses
-  for update using (owner_user_id = auth.uid()::text)
-            with check (owner_user_id = auth.uid()::text);
+  for update using (owner_user_id = auth.uid())
+            with check (owner_user_id = auth.uid());
 
 drop policy if exists statuses_delete_own on statuses;
 create policy statuses_delete_own on statuses
-  for delete using (owner_user_id = auth.uid()::text);
+  for delete using (owner_user_id = auth.uid());
 
 -- =====================================================================
 -- 7. status_views  (one row per (status_id, viewer_user_id))
@@ -270,26 +270,26 @@ create policy status_views_select_status_owner on status_views
     exists (
       select 1 from statuses s
       where s.id = status_views.status_id
-        and s.owner_user_id = auth.uid()::text
+        and s.owner_user_id = auth.uid()
     )
   );
 
 drop policy if exists status_views_select_self on status_views;
 create policy status_views_select_self on status_views
-  for select using (viewer_user_id = auth.uid()::text);
+  for select using (viewer_user_id = auth.uid());
 
 -- INSERT: viewer records their own view; the status must be published
 -- and the viewer must be entitled to see it (audience check).
 drop policy if exists status_views_insert_self on status_views;
 create policy status_views_insert_self on status_views
   for insert with check (
-    viewer_user_id = auth.uid()::text
+    viewer_user_id = auth.uid()
     and exists (
       select 1 from statuses s
       where s.id = status_views.status_id
         and s.lifecycle = 'published'
         and (
-          s.owner_user_id = auth.uid()::text
+          s.owner_user_id = auth.uid()
           or (s.audience = 'selected' and exists (
             select 1 from jsonb_array_elements_text(s.audience_user_ids) as u(uid)
             where u.uid = auth.uid()::text
@@ -301,8 +301,8 @@ create policy status_views_insert_self on status_views
 -- UPDATE: viewer updates only their own row (last_viewed_at bump).
 drop policy if exists status_views_update_self on status_views;
 create policy status_views_update_self on status_views
-  for update using (viewer_user_id = auth.uid()::text)
-            with check (viewer_user_id = auth.uid()::text);
+  for update using (viewer_user_id = auth.uid())
+            with check (viewer_user_id = auth.uid());
 
 -- No DELETE policy for clients.
 
@@ -316,12 +316,12 @@ alter table status_mentions enable row level security;
 drop policy if exists status_mentions_select_involved on status_mentions;
 create policy status_mentions_select_involved on status_mentions
   for select using (
-    mentioned_user_id = auth.uid()::text
-    or by_user_id = auth.uid()::text
+    mentioned_user_id = auth.uid()
+    or by_user_id = auth.uid()
     or exists (
       select 1 from statuses s
       where s.id = status_mentions.status_id
-        and s.owner_user_id = auth.uid()::text
+        and s.owner_user_id = auth.uid()
     )
   );
 
@@ -329,11 +329,11 @@ create policy status_mentions_select_involved on status_mentions
 drop policy if exists status_mentions_insert_status_owner on status_mentions;
 create policy status_mentions_insert_status_owner on status_mentions
   for insert with check (
-    by_user_id = auth.uid()::text
+    by_user_id = auth.uid()
     and exists (
       select 1 from statuses s
       where s.id = status_mentions.status_id
-        and s.owner_user_id = auth.uid()::text
+        and s.owner_user_id = auth.uid()
     )
   );
 

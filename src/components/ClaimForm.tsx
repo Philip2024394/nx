@@ -18,7 +18,6 @@ type SlugStatus =
   | { kind: 'invalid' };
 
 const SLUG_SHAPE = /^[a-z0-9][a-z0-9-]{1,30}$/;
-const ABOUT_MAX = 500;
 
 /**
  * Props carry the server-controlled Terms and Privacy versions so the
@@ -47,9 +46,17 @@ interface ClaimFormProps {
    * behaviour is preserved exactly.
    */
   onClose?: () => void;
+  /**
+   * Owner directive 2027-01-02 — when the caller wants to render its
+   * own success UI (the /claim page's flip-and-celebrate card), it
+   * passes `onClaimed(slug)`. We call it instead of redirecting so
+   * the caller can run its animation with the real slug. Takes
+   * priority over `onClose` and `returnTo`.
+   */
+  onClaimed?: (slug: string) => void;
 }
 
-export default function ClaimForm({ termsVersion, privacyVersion, returnTo, onClose }: ClaimFormProps) {
+export default function ClaimForm({ termsVersion, privacyVersion, returnTo, onClose, onClaimed }: ClaimFormProps) {
   // --------------------------------------------------------------------
   // Hooks — ALL declared at the top in a fixed order. The /claim page
   // mounts a `ClaimDraftProvider` above us so the sticky header can
@@ -63,7 +70,6 @@ export default function ClaimForm({ termsVersion, privacyVersion, returnTo, onCl
   const [localName, setLocalName] = useState('');
   const [localCountry, setLocalCountry] = useState('');
   const [slug, setSlug] = useState('');
-  const [about, setAbout] = useState('');
   const [slugStatus, setSlugStatus] = useState<SlugStatus>({ kind: 'idle' });
   /**
    * Single combined mandatory checkbox covering BOTH Terms of Service
@@ -169,7 +175,6 @@ export default function ClaimForm({ termsVersion, privacyVersion, returnTo, onCl
           displayName,
           slug,
           country,
-          about: about || undefined,
           // Both flags are sent as literal `true` — the single checkbox
           // covers acceptance of both documents, so we send both booleans
           // together. The server uses `z.literal(true)` on each.
@@ -188,6 +193,15 @@ export default function ClaimForm({ termsVersion, privacyVersion, returnTo, onCl
         return;
       }
       setOk(true);
+      // Owner directive 2027-01-02 — when the caller handles success
+      // themselves (the /claim page's flip-and-celebrate card), we hand
+      // them the claimed slug and do NOT redirect. Takes priority over
+      // the legacy onClose / returnTo branches below so the caller's
+      // animation can run uninterrupted.
+      if (onClaimed) {
+        onClaimed(slug);
+        return;
+      }
       // Honour a server-validated return path when supplied; otherwise
       // defer to the in-container `onClose` callback when the caller is
       // the MenuPage overlay (no redirect needed — the visitor stays
@@ -202,7 +216,10 @@ export default function ClaimForm({ termsVersion, privacyVersion, returnTo, onCl
     });
   }
 
-  if (ok) return <div className="mt-6 text-sm text-ok">Identity claimed. Redirecting…</div>;
+  // When the caller handles success (onClaimed), we keep the form
+  // mounted until it unmounts us — returning a spinner here would
+  // briefly flash between POST success and the caller's flip animation.
+  if (ok && !onClaimed) return <div className="mt-6 text-sm text-ok">Identity claimed. Redirecting…</div>;
 
   return (
     <form onSubmit={submit} className="mt-6 flex flex-col gap-3">
@@ -254,35 +271,6 @@ export default function ClaimForm({ termsVersion, privacyVersion, returnTo, onCl
           Required — sets your shop currency and the home-country line under your name.
         </div>
       </Field>
-      <Field label="About (optional)">
-        <textarea
-          value={about}
-          onChange={(e) => setAbout(e.target.value.slice(0, ABOUT_MAX))}
-          maxLength={ABOUT_MAX}
-          rows={3}
-          className="nex-input"
-          data-testid="claim-about-textarea"
-        />
-        {/* Character counter — counts DOWN from the cap so it reads as
-            "remaining letters/digits", not "used". Turns amber when
-            fewer than 10% remain so the user notices before the hard
-            stop. */}
-        <div
-          className={
-            'mt-1 text-right text-[11px] font-mono tabular-nums ' +
-            (about.length >= ABOUT_MAX
-              ? 'text-red-400'
-              : about.length >= ABOUT_MAX * 0.9
-                ? 'text-amber-400'
-                : 'text-ink-300')
-          }
-          aria-live="polite"
-          data-testid="claim-about-counter"
-        >
-          {ABOUT_MAX - about.length} characters left
-        </div>
-      </Field>
-
       {/*
         Mandatory combined acceptance checkbox.
         WORDING IS FIXED by owner directive 2026-12-18 — do NOT rephrase.

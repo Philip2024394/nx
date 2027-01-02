@@ -1,0 +1,30 @@
+{
+  "startedAt": "2027-01-02T05:46:53.853Z",
+  "sandbox": {
+    "url": "http://127.0.0.1:54321",
+    "projectRef": "nx-local-sandbox"
+  },
+  "results": [
+    {
+      "bucket": "vault-media",
+      "ok": true,
+      "roundtripBytes": 30
+    },
+    {
+      "bucket": "work-order-evidence",
+      "ok": true,
+      "roundtripBytes": 30
+    },
+    {
+      "bucket": "images",
+      "ok": true,
+      "roundtripBytes": 30
+    },
+    {
+      "bucket": "link-page-library",
+      "ok": true,
+      "roundtripBytes": 30
+    }
+  ],
+  "pass": true
+}

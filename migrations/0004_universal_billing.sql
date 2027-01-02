@@ -106,19 +106,25 @@ alter table purchases              enable row level security;
 alter table policy_acceptances     enable row level security;
 alter table entitlement_grants     enable row level security;
 
-create policy if not exists customers_select_own
+-- Postgres has no IF NOT EXISTS on CREATE POLICY; drop-then-create is
+-- the idempotent idiom (fix 2027-01-02).
+drop policy if exists customers_select_own on customers;
+create policy customers_select_own
   on customers for select
   using (auth.uid()::text = owner_id);
 
-create policy if not exists purchases_select_own
+drop policy if exists purchases_select_own on purchases;
+create policy purchases_select_own
   on purchases for select
   using (auth.uid()::text = owner_id);
 
-create policy if not exists policy_acceptances_select_own
+drop policy if exists policy_acceptances_select_own on policy_acceptances;
+create policy policy_acceptances_select_own
   on policy_acceptances for select
   using (auth.uid()::text = owner_id);
 
-create policy if not exists entitlement_grants_select_own
+drop policy if exists entitlement_grants_select_own on entitlement_grants;
+create policy entitlement_grants_select_own
   on entitlement_grants for select
   using (auth.uid()::text = owner_id);
 

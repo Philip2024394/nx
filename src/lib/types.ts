@@ -224,6 +224,65 @@ export interface NexUser {
    * See ShopProfile for shape semantics.
    */
   shopProfile?: ShopProfile | null;
+  /**
+   * Shop identity (owner-sealed 2027-01-02). Holds the NEX-City business
+   * category slug and the optional owner-selected background override
+   * used by the Sample 2 Shop-App template and by the NEX-City
+   * storefront/billboard/card surfaces via `resolveShopBackground`.
+   *
+   * Deliberately NOT part of `ShopProfile`: ShopProfile is a strict
+   * COMPLETE-PROFILE zod payload (delivery/pricing) — omitted fields
+   * clear values on save. Identity changes must not interact with those
+   * semantics, so they go through the dedicated
+   * PATCH /api/shop/identity route against a separate schema.
+   *
+   * null / undefined means "shop has not yet chosen a category" — the
+   * resolver returns the neutral fallback. See
+   * `src/lib/shop/background-resolution.ts`.
+   */
+  shopIdentity?: ShopIdentity | null;
+}
+
+/**
+ * Shop identity (owner-sealed 2027-01-02).
+ *
+ * LIVE-DEFAULT RULE: `businessCategorySlug` is the only category-linked
+ * value persisted on the user. The HQ-published per-category background
+ * is resolved at render time from
+ * `CityStorefrontTemplate.backgroundAssetId` — never copied here. That
+ * means an HQ category-background update is automatically reflected
+ * for every shop on the default.
+ *
+ * `backgroundOverride` is how a shop opts OUT of the live default: if
+ * present and valid it wins over the HQ default. Removing the
+ * override ("restore default") is a simple null assignment; the next
+ * render sees whatever the HQ default currently is.
+ */
+export interface ShopIdentity {
+  /**
+   * The NEX-City business-category slug chosen at shop setup. Must
+   * match a `CityStorefrontTemplate.category` or `compatibleCategories`
+   * entry that is `isPublished: true` — the resolver treats an unknown
+   * slug as "no default" and falls back to the neutral asset.
+   */
+  businessCategorySlug: string | null;
+  /**
+   * Optional shop-owner custom background override. When non-null the
+   * resolver returns this instead of the HQ category default. Value is
+   * a `CityAsset.id` (moderated, deduplicated, sized) — NOT a raw URL.
+   */
+  backgroundOverride?: ShopBackgroundOverride | null;
+}
+
+/**
+ * Shop-owner custom background override (owner-sealed 2027-01-02).
+ * Storing a `CityAsset.id` rather than a URL lets HQ invalidate or
+ * re-moderate the asset globally without visiting every shop.
+ */
+export interface ShopBackgroundOverride {
+  assetId: string;
+  /** ISO-8601; when the owner chose this override. */
+  selectedAt: string;
 }
 
 /**

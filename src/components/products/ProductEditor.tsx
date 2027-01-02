@@ -78,6 +78,10 @@ import type {
   ProductSizeChart,
 } from "@/lib/types";
 import { NEX_FONT_SANS } from "@/lib/products/design-tokens";
+import {
+  classifyMismatch,
+  formatMerchantCategoryLabel,
+} from "@/lib/nex-city/category-mismatch";
 
 export interface ProductEditorProps {
   readonly departmentId: string;
@@ -137,6 +141,19 @@ export interface ProductEditorProps {
     readonly localFlatDeliveryDaysMin?: number | null;
     readonly localFlatDeliveryDaysMax?: number | null;
   } | null;
+  /**
+   * v4 2027-01-02 — Option B soft classification warning.
+   *
+   * The merchant's approved primary `businessCategory` (sealed slug —
+   * a departmentId or a sub-categoryId). When provided, the editor
+   * surfaces a non-blocking banner if the route-selected department or
+   * category diverges from this primary. The banner is observational
+   * only — publication is NOT blocked. The merchant may confirm the
+   * listing is intentional via a checkbox; repeated mismatches are
+   * recorded for HQ review by the API. Pass null / omit when the
+   * merchant has no sealed primary (any product is permissible).
+   */
+  readonly merchantBusinessCategory?: string | null;
 }
 
 type Currency = "GBP" | "USD" | "IDR" | "EUR";
@@ -166,6 +183,29 @@ export function ProductEditor(props: ProductEditorProps): React.JSX.Element {
     () => resolveCategorySpec(props.departmentId as DepartmentId, props.categoryId),
     [props.departmentId, props.categoryId],
   );
+
+  // v4 2027-01-02 — Option B soft classification check. Pure read of
+  // props; never fetches, never blocks. When `merchantBusinessCategory`
+  // is provided, compare against the route-selected department/category
+  // so the merchant sees the mismatch BEFORE hitting save. The API will
+  // record the mismatch to HQ's review queue regardless of whether the
+  // merchant acknowledges the banner — the checkbox is a UX nudge, not
+  // a gate; persistence is never conditional on it.
+  const mismatchLevel = React.useMemo(
+    () =>
+      classifyMismatch({
+        merchantBusinessCategory: props.merchantBusinessCategory ?? null,
+        productDepartmentId: props.departmentId,
+        productCategoryId: props.categoryId,
+      }),
+    [props.merchantBusinessCategory, props.departmentId, props.categoryId],
+  );
+  const merchantCategoryLabel = React.useMemo(
+    () => formatMerchantCategoryLabel(props.merchantBusinessCategory ?? null),
+    [props.merchantBusinessCategory],
+  );
+  const [mismatchAcknowledged, setMismatchAcknowledged] =
+    React.useState(false);
 
   // ─── Form state ─────────────────────────────────────────────────────
   const [name, setName] = React.useState("");
@@ -336,6 +376,46 @@ export function ProductEditor(props: ProductEditorProps): React.JSX.Element {
 
   return (
     <div className="flex flex-col gap-6" style={textStyle}>
+      {/*
+        v4 2027-01-02 — Option B soft classification banner.
+        Renders ONLY when the classifier flags a mismatch. Never blocks
+        save — the acknowledgement checkbox is observational UX only;
+        the API records the mismatch regardless so HQ can review.
+        We intentionally do NOT display any "HQ approved" claim here —
+        only the neutral "HQ may review this listing" hint.
+      */}
+      {mismatchLevel !== "none" ? (
+        <section
+          className="rounded-xl border border-amber-300/60 bg-amber-50 p-4 text-amber-900"
+          role="note"
+          aria-label="Classification check"
+        >
+          <p className="text-sm font-semibold">
+            This listing is outside your primary category
+          </p>
+          <p className="mt-1 text-xs leading-relaxed text-amber-900/85">
+            {merchantCategoryLabel
+              ? `Your approved primary category is ${merchantCategoryLabel}. `
+              : "Your approved primary category does not match this listing. "}
+            You can still publish — multi-line merchants are common and
+            legitimate — but listings outside your primary category may
+            not appear in NEX City themed-street browsing, and repeated
+            mismatches are logged for HQ review.
+          </p>
+          <label className="mt-3 flex items-start gap-2 text-xs text-amber-900/90">
+            <input
+              type="checkbox"
+              checked={mismatchAcknowledged}
+              onChange={(e) => setMismatchAcknowledged(e.target.checked)}
+              className="mt-0.5"
+            />
+            <span>
+              I understand this product is outside my approved primary
+              category and I am listing it intentionally.
+            </span>
+          </label>
+        </section>
+      ) : null}
       {/* Product basics — universal fields that apply to every category */}
       <section className="rounded-xl border border-ink-100 p-4 flex flex-col gap-3">
         <h2 className="font-semibold text-sm text-ink-700">Product basics</h2>
@@ -626,7 +706,23 @@ export function ProductEditor(props: ProductEditorProps): React.JSX.Element {
         <button
           type="button"
           disabled={submitting}
-          onClick={() => void submit("published")}
+          onClick={() => {
+            // Soft Option B nudge — publication is NOT blocked. When
+            // the classifier flagged a mismatch AND the merchant has
+            // not ticked the acknowledgement, we surface a confirm()
+            // so the decision is deliberate. Saying "OK" publishes;
+            // "Cancel" returns to the editor. Drafts skip the nudge
+            // because they are not yet live on discovery surfaces.
+            if (mismatchLevel !== "none" && !mismatchAcknowledged) {
+              const ok = window.confirm(
+                merchantCategoryLabel
+                  ? `This listing is outside your primary category (${merchantCategoryLabel}). It will still publish — but it may not appear in NEX City themed-street browsing, and repeated mismatches are logged for HQ review. Publish anyway?`
+                  : "This listing is outside your approved primary category. It will still publish — but repeated mismatches are logged for HQ review. Publish anyway?",
+              );
+              if (!ok) return;
+            }
+            void submit("published");
+          }}
           className="rounded-md bg-brand-500 px-3 py-2 text-sm font-semibold text-white shadow-[0_4px_12px_rgba(255,114,0,0.35)] disabled:opacity-60"
         >
           Publish

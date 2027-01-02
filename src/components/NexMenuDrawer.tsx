@@ -158,6 +158,23 @@ export default function NexMenuDrawer({
             icon={<CompassIcon />}
             label="Directory"
           />
+          {/* NEX Socials — sealed 2027-01-02. Surfaces the four-intent
+              social-discovery destination from the drawer so users can
+              reach it without knowing the URL. */}
+          <MenuSecondaryLink
+            href="/socials"
+            onClose={onClose}
+            icon={<HeartsIcon />}
+            label="Socials"
+          />
+          {/* My Profile — sealed 2027-01-02. Three-tab surface
+              (Profile / Socials / Shop) each with its own avatar. */}
+          <MenuSecondaryLink
+            href="/profile"
+            onClose={onClose}
+            icon={<GuestIcon />}
+            label="My Profile"
+          />
           <MenuSecondaryLink
             href="/support"
             onClose={onClose}
@@ -488,6 +505,14 @@ function PackageIcon() {
       <path d="M21 8l-9 4-9-4 9-4 9 4z" />
       <path d="M3 8v8l9 4 9-4V8" />
       <path d="M12 12v8" />
+    </svg>
+  );
+}
+
+function HeartsIcon() {
+  return (
+    <svg {...svgProps}>
+      <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z" />
     </svg>
   );
 }

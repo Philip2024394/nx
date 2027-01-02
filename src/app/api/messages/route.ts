@@ -17,6 +17,7 @@ import { classifyAccount } from '@/lib/policy/account-class';
 import { authorizeWrite } from '@/lib/policy/storage-boundary';
 import { checkSameOrigin } from '@/lib/security/same-origin';
 import { firstMessageBlockReason } from '@/lib/account/preferences';
+import { isBlockedBetween } from '@/lib/socials/connections';
 
 // Server body cap. 4000 chars is a chat-text ceiling; inline
 // attachments (base64 blobs that the client wraps with the
@@ -136,6 +137,15 @@ export async function POST(req: Request) {
   const owner = await getUser(ownerUserId);
   if (!owner) return bad('owner_not_found', 404);
   if (owner.id === visitor.id) return bad('cannot_message_self');
+
+  // Socials-origin block. Either direction refuses the message. This
+  // is stronger than firstMessageBlockReason: existing conversations
+  // were purged when the block was created, so allowing a message here
+  // would re-open a thread the other user deliberately deleted.
+  // Owner-sealed doctrine §6b (2027-01-02).
+  if (await isBlockedBetween(owner.id, visitor.id)) {
+    return bad('blocked', 403);
+  }
 
   // ─── M-1 (owner-sealed 2026-12-29) ───────────────────────────────────
   // Friends Chat architecture doctrine: "Subscription tier NEVER blocks

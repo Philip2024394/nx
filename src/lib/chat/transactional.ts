@@ -191,7 +191,24 @@ export async function addReplyMessageTransactional(
     p_reply_to_message_id: replyToMessageId,
   });
   if (error) {
-    const msg = error.message ?? "";
+    const msg = String(error.message ?? "");
+    const code = String((error as { code?: string }).code ?? "");
+    // Undefined-function sentinel — mirrors the branch in
+    // findOrCreateConversationTransactional / insertMessageTransactional.
+    // When Supabase is bound but migrations 0017/0043 are not applied,
+    // the RPC is absent and we must degrade to the JSON store so the
+    // reply path matches the sibling primitives' behaviour. Without
+    // this, /api/messages/:id/reply 500s in dev even though the rest
+    // of Chat keeps flowing. Owner directive 2027-01-02.
+    const isUndefinedFn =
+      code === "42883" ||
+      code === "PGRST202" ||
+      /Could not find the function|schema cache|undefined_function/i.test(msg);
+    if (isUndefinedFn) {
+      // eslint-disable-next-line no-console
+      console.warn('[chat/transactional] insert_message RPC missing (reply path) — falling back to JSON store. Apply migrations 0017/0043.');
+      return jsonAddReply(conversationId, senderUserId, body, replyToMessageId);
+    }
     if (msg.startsWith("reply_target_not_found") || msg.startsWith("reply_wrong_conversation")) {
       return null;
     }

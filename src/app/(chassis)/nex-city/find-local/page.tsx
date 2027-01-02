@@ -23,9 +23,8 @@ import {
   listPlacements,
 } from '@/lib/nex-city/store';
 import DestinationHeader from '@/components/commerce/DestinationHeader';
-import RealMapMode, {
-  toVerifiedMarkers,
-} from '@/components/nex-city/RealMapMode';
+import RealMapMode from '@/components/nex-city/RealMapMode';
+import { toVerifiedMarkers } from '@/components/nex-city/verified-markers';
 
 export const dynamic = 'force-dynamic';
 

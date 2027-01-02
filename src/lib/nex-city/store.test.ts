@@ -55,7 +55,7 @@ test('seedNexCity populates assets + environments + streets idempotently', async
   await inTempCwd(async () => {
     const first = await seedNexCity();
     assert.equal(first.environments, 4);
-    assert.equal(first.assets, 8);
+    assert.equal(first.assets, 9);
     assert.equal(first.streets, 1);
     assert.equal(first.placements, 0);
 
@@ -65,7 +65,7 @@ test('seedNexCity populates assets + environments + streets idempotently', async
     const envs = await listEnvironments();
     assert.equal(envs.length, 4);
     const assets = await listAssets();
-    assert.equal(assets.length, 8);
+    assert.equal(assets.length, 9);
   });
 });
 
@@ -116,6 +116,15 @@ test('placements default to unapproved and approvedOnly filter excludes them', a
       createdAt: '2027-01-01T00:00:00.000Z',
       streetId: null,
       slotIndex: null,
+      streetStorefrontAssetId: null,
+      externalShopHref: null,
+      productSourceId: 'lib-data-store',
+      timezone: null,
+      openingHours: null,
+      businessCategory: null,
+      storefrontTemplateId: null,
+      storefrontApprovedByBusinessAt: null,
+      country: null,
     });
 
     const all = await listPlacements();
@@ -235,6 +244,15 @@ test('upsertPlacement: slot-bound placement requires valid slotIndex', async () 
           createdAt: '2027-01-01T00:00:00.000Z',
           streetId: street!.id,
           slotIndex: null,
+          streetStorefrontAssetId: null,
+          externalShopHref: null,
+          productSourceId: 'lib-data-store',
+          timezone: null,
+          openingHours: null,
+          businessCategory: null,
+          storefrontTemplateId: null,
+          storefrontApprovedByBusinessAt: null,
+          country: null,
         }),
       /slotIndex/,
     );
@@ -258,6 +276,15 @@ test('upsertPlacement: slot-bound placement requires valid slotIndex', async () 
           createdAt: '2027-01-01T00:00:00.000Z',
           streetId: street!.id,
           slotIndex: 99,
+          streetStorefrontAssetId: null,
+          externalShopHref: null,
+          productSourceId: 'lib-data-store',
+          timezone: null,
+          openingHours: null,
+          businessCategory: null,
+          storefrontTemplateId: null,
+          storefrontApprovedByBusinessAt: null,
+          country: null,
         }),
       /exceeds street capacity/,
     );
@@ -289,6 +316,15 @@ test('upsertPlacement: two placements cannot share (streetId, slotIndex)', async
       createdAt: '2027-01-01T00:00:00.000Z',
       streetId: street!.id,
       slotIndex: 3,
+      streetStorefrontAssetId: null,
+      externalShopHref: null,
+      productSourceId: 'lib-data-store',
+      timezone: null,
+      openingHours: null,
+      businessCategory: null,
+      storefrontTemplateId: null,
+      storefrontApprovedByBusinessAt: null,
+      country: null,
     });
 
     await assert.rejects(
@@ -309,6 +345,15 @@ test('upsertPlacement: two placements cannot share (streetId, slotIndex)', async
           createdAt: '2027-01-01T00:00:00.000Z',
           streetId: street!.id,
           slotIndex: 3,
+          streetStorefrontAssetId: null,
+          externalShopHref: null,
+          productSourceId: 'lib-data-store',
+          timezone: null,
+          openingHours: null,
+          businessCategory: null,
+          storefrontTemplateId: null,
+          storefrontApprovedByBusinessAt: null,
+          country: null,
         }),
       /already taken/,
     );
@@ -340,6 +385,15 @@ test('upsertPlacement: listPlacements({streetId}) filters by street', async () =
       createdAt: '2027-01-01T00:00:00.000Z',
       streetId: street!.id,
       slotIndex: 0,
+      streetStorefrontAssetId: null,
+      externalShopHref: null,
+      productSourceId: 'lib-data-store',
+      timezone: null,
+      openingHours: null,
+      businessCategory: null,
+      storefrontTemplateId: null,
+      storefrontApprovedByBusinessAt: null,
+      country: null,
     });
 
     const onStreet = await listPlacements({ streetId: street!.id });

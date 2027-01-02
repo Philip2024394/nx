@@ -26,6 +26,7 @@
 import type { Metadata } from 'next';
 import { DemoFeedPost } from '@/components/demo/DemoFeedPost';
 import { DEMO_CREATOR_SERVICES } from '@/lib/demo/creator-services';
+import NearbyOffersDropdown from '@/components/promo/NearbyOffersDropdown';
 
 export const dynamic = 'force-dynamic';
 
@@ -54,6 +55,19 @@ export default function CreatorDestinationPage() {
           panel via `sm:h-full` so the snap feed never leaves a dead
           band at the bottom of the phone. */}
       <div className="fixed inset-0 bg-black sm:static sm:bg-transparent sm:h-full">
+        {/* Page-level header with Nearby Offers dropdown — owner-
+            authorised 2027-01-02. Independent of the demo creator
+            feed (owner decision D: "Creator dropdown independent
+            of demo creator feed, real offers + real business
+            conversation only"). The demo creators below are
+            not affected and are NEVER the target of an offer
+            enquiry — the dropdown's OfferDetail flow targets the
+            real business behind each PromoListEntry.shopUserId. */}
+        <header className="absolute top-0 left-0 right-0 z-20 bg-gradient-to-b from-black/60 to-transparent pointer-events-none">
+          <div className="pointer-events-auto">
+            <NearbyOffersDropdown defaultCountry={null} />
+          </div>
+        </header>
         {/* Snap-scroll feed — one post per frame on desktop, one
             post per viewport on mobile. `--feed-post-h` sizes each
             DemoFeedPost to match this container's own height so the

@@ -31,6 +31,10 @@ export interface ReturnToStreetMemory {
   streetSlug: string;
   slotIndex: number;
   businessId: string;
+  /** v3 — placement id the visitor entered FROM. Required so a merchant
+   *  present on multiple streets resolves back to the exact placement,
+   *  not just "any placement for this business". */
+  placementId: string;
   enteredAt: number;
 }
 
@@ -47,6 +51,8 @@ function isMemory(x: unknown): x is ReturnToStreetMemory {
     m.slotIndex >= 0 &&
     typeof m.businessId === 'string' &&
     m.businessId.length > 0 &&
+    typeof m.placementId === 'string' &&
+    m.placementId.length > 0 &&
     typeof m.enteredAt === 'number'
   );
 }

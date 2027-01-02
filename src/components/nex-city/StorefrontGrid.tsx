@@ -86,7 +86,10 @@ function StorefrontCard({
   districtSlug?: string;
   streetSlug?: string;
 }) {
-  const href = `/nex-city/shop/${stop.businessId}`;
+  // v3 — entrance URL carries the placementId so a business that appears
+  // on more than one street resolves to the EXACT placement, not just
+  // "any placement for this business".
+  const href = `/nex-city/shop/${stop.businessId}?placementId=${encodeURIComponent(stop.placementId)}`;
   const ariaLabel = `Enter ${stop.name}'s shop (slot ${slotIndex + 1})`;
   const className =
     'group flex h-full flex-col overflow-hidden rounded-2xl bg-black/45 ring-1 ring-white/15 shadow-xl transition hover:ring-orange-300/60';
@@ -101,6 +104,7 @@ function StorefrontCard({
       <EnterShopLink
         href={href}
         businessId={stop.businessId}
+        placementId={stop.placementId}
         slotIndex={slotIndex}
         districtSlug={districtSlug}
         streetSlug={streetSlug}

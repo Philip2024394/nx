@@ -28,6 +28,7 @@ function memory(
     streetSlug: 'scaffolding-street',
     slotIndex: 2,
     businessId: 'biz-1',
+    placementId: 'placement-1',
     enteredAt: 1700000000000,
     ...overrides,
   };
@@ -81,6 +82,22 @@ test('readReturnToStreet: non-integer slotIndex → null', () => {
     RETURN_TO_STREET_KEY,
     JSON.stringify(memory({ slotIndex: 2.5 })),
   );
+  assert.equal(readReturnToStreet(s), null);
+});
+
+test('readReturnToStreet: missing placementId → null (v3 invariant)', () => {
+  const s = fakeStorage();
+  // Legacy pre-v3 payloads lack placementId. They must be treated as
+  // invalid so the multi-street disambiguation layer cannot be fooled by
+  // a stale record.
+  const legacy = {
+    districtSlug: 'construction-tools',
+    streetSlug: 'scaffolding-street',
+    slotIndex: 2,
+    businessId: 'biz-1',
+    enteredAt: 1700000000000,
+  };
+  s.setItem(RETURN_TO_STREET_KEY, JSON.stringify(legacy));
   assert.equal(readReturnToStreet(s), null);
 });
 

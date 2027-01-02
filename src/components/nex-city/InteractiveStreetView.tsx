@@ -24,6 +24,7 @@ import {
 } from '@/lib/nex-city/store';
 import type { EnvironmentCategory } from '@/lib/nex-city/types';
 import CityEnvironmentFrame from './CityEnvironmentFrame';
+import CityExperienceCrossNav from './CityExperienceCrossNav';
 import InteractiveStreet, {
   toStreetStop,
   type StreetStop,
@@ -71,6 +72,15 @@ export default async function InteractiveStreetView({
           : `${env.name} · ${stops.length} shop${stops.length === 1 ? '' : 's'}`
       }
     >
+      {/* Sealed 2027-01-02: compact Experience-B → Experience-A toggle
+          so a visitor walking the street can hop into the product grid
+          for the same context without losing their place. */}
+      <div className="mb-2 flex justify-center">
+        <CityExperienceCrossNav
+          productGridHref={`/nex-city/search?q=${encodeURIComponent(env.name)}`}
+          contextLabel={env.name}
+        />
+      </div>
       <InteractiveStreet stops={stops} />
     </CityEnvironmentFrame>
   );

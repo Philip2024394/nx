@@ -53,6 +53,18 @@ const SHOW_BY_FIRST_SEGMENT = new Set<string>([
   // + category picker + detail pages are internal NX surfaces, so they
   // get the shared chrome footer (Chat / Notifications / Profile).
   'find-it',
+  // NEX Socials — sealed 2027-01-02: the four-intent social-discovery
+  // destination (Business · Dating · Friendship · Activities). The
+  // home + onboarding + list-style pages wear the shared chrome
+  // footer; the full-screen floating-profile experience under
+  // `/socials/discover` opts out via the OVERRIDES table below so
+  // the universe can own the full viewport.
+  'socials',
+  // My Profile — sealed 2027-01-02: three-tab profile surface
+  // (Profile / Socials / Shop) with its own avatar per tab. Wears
+  // the shared chrome footer so the user can hop back to Chat /
+  // Notifications without losing edits.
+  'profile',
 ]);
 
 // Intentionally OMITTED from the set above (so they stay OFF without a
@@ -76,6 +88,10 @@ const OVERRIDES: Array<[RegExp, boolean]> = [
   // Narrow carve-outs inside sample-2 that ARE signed-in NX
   // settings / menu surfaces.
   [/^\/link-page\/sample-2\/(chat\/settings|menu)\/?$/, true],
+  // NEX Socials — the floating-profile universe is an immersive
+  // full-viewport experience; footer hidden so the depth-layered
+  // drifting cards own the full screen.
+  [/^\/socials\/discover(\/|$)/, false],
 ];
 
 export function shouldShowFooter(pathname: string | null | undefined): boolean {

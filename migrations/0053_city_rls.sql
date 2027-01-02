@@ -15,11 +15,38 @@
 -- NX Supabase project (`yhjbhovxzjpfsdktqenb`), used by the HQ
 -- managed-accounts RLS. If missing locally, author it before apply.
 
+-- is_hq_admin(uuid): returns true when the given user uuid maps to a
+-- non-revoked admin/super_admin grant in hq_role_grants (0008 schema).
+-- Previously assumed present in prod — committed into migration history
+-- 2027-01-02 so new environments build the same contract.
+create or replace function public.is_hq_admin(p_user_id uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select exists (
+    select 1
+      from hq_role_grants g
+      join users u on u.nex_id = g.grantee_nex_id
+     where u.id = p_user_id
+       and g.role in ('admin','super_admin')
+       and g.revoked_at is null
+  );
+$$;
+
 alter table city_environments enable row level security;
 alter table city_assets       enable row level security;
 alter table city_placements   enable row level security;
 
 /* ───────────── city_environments ───────────── */
+
+drop policy if exists city_environments_public_read  on city_environments;
+drop policy if exists city_environments_hq_read_all  on city_environments;
+drop policy if exists city_environments_hq_insert    on city_environments;
+drop policy if exists city_environments_hq_update    on city_environments;
+drop policy if exists city_environments_hq_delete    on city_environments;
 
 create policy city_environments_public_read on city_environments
   for select

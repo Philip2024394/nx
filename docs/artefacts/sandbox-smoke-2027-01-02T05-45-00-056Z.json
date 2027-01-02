@@ -1,0 +1,39 @@
+{
+  "startedAt": "2027-01-02T05:45:00.056Z",
+  "completedAt": "2027-01-02T05:45:00.214Z",
+  "sandbox": {
+    "url": "http://127.0.0.1:54321",
+    "projectRef": "nx-local-sandbox"
+  },
+  "results": [
+    {
+      "name": "users CRUD",
+      "ok": true
+    },
+    {
+      "name": "sessions CRUD",
+      "ok": true
+    },
+    {
+      "name": "products read",
+      "ok": true,
+      "detail": "products readable (0 sampled)"
+    },
+    {
+      "name": "find_or_create_conversation RPC",
+      "ok": true,
+      "detail": "conversation id cnv_c9db379a81e0082786022901"
+    },
+    {
+      "name": "is_hq_admin RPC",
+      "ok": true,
+      "detail": "is_hq_admin returned false for random uuid as expected"
+    },
+    {
+      "name": "nex_migration_log presence",
+      "ok": true,
+      "detail": "55 migrations logged"
+    }
+  ],
+  "pass": true
+}

@@ -10,9 +10,12 @@
  *     client cannot impersonate another user.
  *   - A valid submission returns a reference — we never claim email
  *     delivery.
- *   - Guest visitors see the Help content and a claim CTA; the form is
- *     not rendered.
  *   - Mobile presentation at 390×844 must not overflow horizontally.
+ *
+ * Owner directive 2027-01-01 (third request — final): the "Claim your
+ * NEX ID" CTA is removed from /support entirely. Guests see the same
+ * FAQ / help-topic catalogue as claimed users; only the contact form
+ * remains gated on a claimed identity.
  */
 import { test, expect, request as pwRequest } from '@playwright/test';
 
@@ -52,14 +55,16 @@ async function claimAndAttach(page: import('@playwright/test').Page): Promise<st
 }
 
 test.describe('Help & Customer Support — verification charter', () => {
-  test('guests see Help content + claim CTA, no form', async ({ page }) => {
+  test('guests see Help content with no claim CTA and no contact form', async ({ page }) => {
     await page.goto('/support');
-    // Help categories visible to everyone.
+    // Help categories + safety notice are visible to everyone.
     await expect(page.getByTestId('support-category-list')).toBeVisible();
     await expect(page.getByTestId('support-safety-notice')).toBeVisible();
-    // Form is NOT rendered; claim CTA takes its place.
+    // Contact form is gated on a claimed identity — not rendered for guests.
     await expect(page.getByTestId('support-form')).toHaveCount(0);
-    await expect(page.getByTestId('support-claim-cta')).toBeVisible();
+    // Owner directive 2027-01-01: the "Claim your NEX ID" CTA is removed.
+    // Guests see the same FAQ as claimed users without any claim prompt.
+    await expect(page.getByTestId('support-claim-cta')).toHaveCount(0);
   });
 
   test('free account: paid categories are hidden from the selector but shown as locked cards', async ({ page }) => {

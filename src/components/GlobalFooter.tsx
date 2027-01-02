@@ -53,6 +53,10 @@ function activeTabFor(pathname: string | null): TabKey {
   // sub-pages like /me/account, /me/vault, /me/security also read as
   // Profile instead of falling through to More.
   if (pathname.startsWith('/me')) return 'profile';
+  // My Profile (three-tab surface — owner-sealed 2027-01-02) also
+  // activates the Profile tab so the footer reflects the current
+  // destination instead of falling through to More.
+  if (pathname.startsWith('/profile')) return 'profile';
   return 'more';
 }
 
