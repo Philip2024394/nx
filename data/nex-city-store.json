@@ -121,9 +121,56 @@
       "licence": "HQ-placeholder",
       "uploadedBy": "hq-seed",
       "createdAt": "2027-01-01T00:00:00.000Z"
+    },
+    "asset-hq-bg-construction-tools-v1": {
+      "id": "asset-hq-bg-construction-tools-v1",
+      "kind": "image",
+      "url": "/uploads/hq-category-backgrounds/construction-tools-sample-2.png",
+      "width": 941,
+      "height": 1671,
+      "licence": "owner-supplied-2027-01-02",
+      "uploadedBy": "hq",
+      "createdAt": "2027-01-02T10:10:10.474Z"
+    },
+    "asset-storefront-xrated-boss-v1": {
+      "id": "asset-storefront-xrated-boss-v1",
+      "kind": "image",
+      "url": "/uploads/city-storefronts/xrated-boss-sunset-reference.png",
+      "width": 852,
+      "height": 1846,
+      "licence": "owner-supplied-2027-01-02",
+      "uploadedBy": "hq",
+      "createdAt": "2027-01-02T10:10:10.474Z"
     }
   },
-  "cityPlacements": {},
+  "cityPlacements": {
+    "placement-xrated-boss-scaffolding-v1": {
+      "id": "placement-xrated-boss-scaffolding-v1",
+      "businessId": "f2390bfd72c12642eecd6cd6abb68f5f",
+      "environmentId": "env-district-construction",
+      "displayContext": "nex_city",
+      "locationVerified": false,
+      "realLatitude": null,
+      "realLongitude": null,
+      "illustrativePosition": null,
+      "promotedUntil": null,
+      "organicRank": 0,
+      "addedBy": "hq",
+      "approvedBy": "hq",
+      "createdAt": "2027-01-02T10:10:10.474Z",
+      "streetId": "street-scaffolding",
+      "slotIndex": 0,
+      "streetStorefrontAssetId": "asset-storefront-xrated-boss-v1",
+      "externalShopHref": "/shop/x-rated-boss",
+      "productSourceId": "lib-data-store",
+      "timezone": null,
+      "openingHours": null,
+      "businessCategory": "construction-tools",
+      "storefrontTemplateId": "tpl-xrated-boss-v1",
+      "storefrontApprovedByBusinessAt": "2027-01-02T10:10:10.474Z",
+      "country": null
+    }
+  },
   "cityStreets": {
     "street-scaffolding": {
       "id": "street-scaffolding",
@@ -138,5 +185,55 @@
       "createdAt": "2027-01-01T00:00:00.000Z",
       "updatedAt": "2027-01-01T00:00:00.000Z"
     }
-  }
+  },
+  "cityStorefrontTemplates": {
+    "tpl-xrated-boss-v1": {
+      "id": "tpl-xrated-boss-v1",
+      "slug": "xrated-boss-sunset",
+      "label": "X-Rated Boss — Sunset Scaffolding (reference)",
+      "storefrontAssetId": "asset-storefront-xrated-boss-v1",
+      "billboard": {
+        "corners": [
+          {
+            "x": 0.335,
+            "y": 0.252
+          },
+          {
+            "x": 0.99,
+            "y": 0.242
+          },
+          {
+            "x": 0.99,
+            "y": 0.385
+          },
+          {
+            "x": 0.335,
+            "y": 0.375
+          }
+        ],
+        "safeInset": 0.06,
+        "text": {
+          "fontFamily": "'Bebas Neue', 'Oswald', Arial, sans-serif",
+          "fontWeight": 700,
+          "colour": "#ffffff",
+          "strokeColour": "#000000",
+          "strokeWidth": 2,
+          "align": "center",
+          "maxChars": 18,
+          "lineHeight": 1.05
+        }
+      },
+      "category": "construction-tools",
+      "compatibleCategories": [
+        "construction-tools",
+        "building-materials"
+      ],
+      "isPublished": true,
+      "createdBy": "hq",
+      "createdAt": "2027-01-02T10:10:10.474Z",
+      "updatedAt": "2027-01-02T10:10:10.474Z",
+      "backgroundAssetId": "asset-hq-bg-construction-tools-v1"
+    }
+  },
+  "cityCategoryMismatchReviews": {}
 }

@@ -31,12 +31,17 @@ import { listStorefrontTemplates } from '../nex-city/store.ts';
 import type { ShopIdentity } from '../types.ts';
 
 /**
- * Neutral fallback — the existing Sample 2 hardcoded backdrop. Kept
- * here so that every surface agrees on "what the customer sees when
- * neither the owner nor HQ has chosen a background."
+ * Neutral fallback — deliberately null so every surface renders a plain
+ * solid-colour backdrop (the container's base CSS colour) instead of a
+ * themed image. The older Sample-2 scaffolding image is NOT the neutral
+ * fallback; per the image-sourcing rule (owner-sealed 2027-01-02) a
+ * category-themed image must never stand in for "no category chosen"
+ * because it would misbrand unrelated shops (e.g. a cake shop rendered
+ * against scaffolding). Null signals to the consumer ("render solid
+ * colour, no image"). Replacing this with a real owner-supplied neutral
+ * image is a follow-up when one exists.
  */
-export const NEUTRAL_SHOP_BACKGROUND_URL =
-  '/link-page/decor/sample-2-stormy-scaffolding.png';
+export const NEUTRAL_SHOP_BACKGROUND_URL: string | null = null;
 
 /** Where the resolved URL ultimately came from. Useful for UI hints
  *  ("using the default — customise?") and diagnostics. */
@@ -52,8 +57,11 @@ export interface ResolvedShopBackground {
   publishedDefaultAssetId: string | null;
   /** The shop owner's chosen override asset id, if any. */
   ownerOverrideAssetId: string | null;
-  /** The URL that should actually be rendered. Always non-empty. */
-  effectiveUrl: string;
+  /** The URL that should actually be rendered. `null` when the neutral
+   *  fallback is in play — the consumer should render a solid-colour
+   *  backdrop, never a broken image. Non-null string in every other
+   *  case. */
+  effectiveUrl: string | null;
   /** Which priority level won. Useful for UI hints + diagnostics. */
   effectiveSource: ResolvedBackgroundSource;
 }

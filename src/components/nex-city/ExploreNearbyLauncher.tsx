@@ -40,15 +40,25 @@ import {
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useUserLocation } from './useUserLocation';
+import { useCitySearchScanner } from './useCitySearchScanner';
 
-type LocalStatus = 'idle' | 'asking' | 'denied' | 'unavailable';
+type LocalStatus = 'idle' | 'asking' | 'denied' | 'unavailable' | 'timeout';
 
 export default function ExploreNearbyLauncher() {
   const router = useRouter();
   const { location, request } = useUserLocation();
+  const scanning = useCitySearchScanner();
   const [open, setOpen] = useState(false);
   const [localStatus, setLocalStatus] = useState<LocalStatus>('idle');
   const rootRef = useRef<HTMLDivElement | null>(null);
+
+  // When a city-wide product scan starts (visitor hit the orange
+  // search button on the home command bar), shut our consent popover
+  // so the radar animation has clean real estate to render over the
+  // Explore Nearby button.
+  useEffect(() => {
+    if (scanning && open) setOpen(false);
+  }, [scanning, open]);
 
   // Route onwards the moment the shared hook resolves a coordinate.
   // This handles both (a) the happy path after we just called
@@ -70,6 +80,7 @@ export default function ExploreNearbyLauncher() {
     if (localStatus === 'asking') {
       if (location.status === 'denied') setLocalStatus('denied');
       if (location.status === 'unavailable') setLocalStatus('unavailable');
+      if (location.status === 'timeout') setLocalStatus('timeout');
     }
   }, [location, localStatus, router]);
 
@@ -134,7 +145,65 @@ export default function ExploreNearbyLauncher() {
           <path d="M5 12h14M13 5l7 7-7 7" />
         </svg>
       </button>
-      {open && (
+      {/* Scanner overlay — shown for ~3 s after the visitor submits a
+          product search from the NEX City home command bar. Rendered
+          BEFORE the consent popover so the popover (if open) paints
+          over the radar; the effect above also auto-closes the
+          popover when a scan starts so the two don't fight for the
+          visitor's attention. pointer-events-none so the scanner is
+          purely decorative — the underlying button is already
+          disabled by submitting state in the command bar, but if a
+          second mount ever appears the overlay must not block taps. */}
+      {scanning && (
+        <div
+          role="status"
+          aria-live="polite"
+          aria-label="Scanning NEX City"
+          className="pointer-events-none absolute left-1/2 top-1/2 z-50 -translate-x-1/2 -translate-y-1/2"
+        >
+          {/* Overlay sized to fully cover the Explore Nearby pill and
+              spill beyond it — 208 px square sits comfortably over the
+              ~288×44 button and shows the animation is aimed at it. */}
+          <div className="relative h-52 w-52">
+            {/* Outer ping ring — dark orange, slow (~2.8s). */}
+            <span
+              className="absolute inset-0 rounded-full bg-orange-700/45 ring-2 ring-orange-600/60"
+              style={{
+                animation: 'ping 2.8s cubic-bezier(0,0,0.2,1) infinite',
+              }}
+            />
+            {/* Middle ping ring — phased delay so the two waves leave
+                the centre on different beats. */}
+            <span
+              className="absolute inset-6 rounded-full bg-orange-700/55 ring-2 ring-orange-500/60"
+              style={{
+                animation: 'ping 2.8s cubic-bezier(0,0,0.2,1) infinite',
+                animationDelay: '900ms',
+              }}
+            />
+            {/* Core dark-orange disc. */}
+            <span className="absolute inset-14 rounded-full bg-gradient-to-br from-orange-700 to-orange-600 shadow-[0_0_48px_rgba(194,65,12,0.85)] ring-2 ring-orange-300/40" />
+            {/* Rotating radar sweep — slow steady rotation (~3s). */}
+            <span className="absolute inset-14 overflow-hidden rounded-full">
+              <span
+                className="absolute inset-0"
+                style={{
+                  animation: 'spin 3s linear infinite',
+                  background:
+                    'conic-gradient(from 0deg, transparent 0deg, rgba(255,220,180,0.75) 70deg, transparent 110deg)',
+                }}
+              />
+            </span>
+            {/* Crosshair dot at centre. */}
+            <span className="absolute inset-0 grid place-items-center">
+              <span className="h-2.5 w-2.5 rounded-full bg-white shadow-[0_0_10px_rgba(255,255,255,0.95)]" />
+            </span>
+            <span className="sr-only">Scanning NEX City…</span>
+          </div>
+        </div>
+      )}
+
+      {open && !scanning && (
         <div
           role="dialog"
           aria-label="Explore nearby — share your location"
@@ -179,10 +248,13 @@ export default function ExploreNearbyLauncher() {
               {asking ? 'Locating…' : 'Set my location'}
             </button>
             {(localStatus === 'denied' ||
-              localStatus === 'unavailable') && (
+              localStatus === 'unavailable' ||
+              localStatus === 'timeout') && (
               <div className="rounded-xl bg-rose-500/15 p-2 text-[11px] leading-snug text-rose-200 ring-1 ring-inset ring-rose-400/40">
                 {localStatus === 'denied'
-                  ? 'Location permission denied in your browser. NEX won’t fake a location, so Nearby is off until you allow it.'
+                  ? 'Location permission denied in your browser. On iPhone/iPad check Settings → Privacy & Security → Location Services → Safari; on Android check the site permission from the browser address-bar lock icon. Then tap Set my location again — NEX won’t fake a location.'
+                  : localStatus === 'timeout'
+                  ? 'Your device didn’t return a location in time. Try again, or move somewhere with a clearer sky or stronger Wi-Fi signal.'
                   : 'This browser doesn’t support geolocation, so Nearby can’t show distances.'}{' '}
                 <Link
                   href="/nex-city/districts"

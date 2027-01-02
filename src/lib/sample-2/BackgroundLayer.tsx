@@ -2,12 +2,14 @@
  * Sample 2 — shared backdrop + legibility scrim.
  * Server component; no hooks.
  *
- * v2 2027-01-02 (owner-sealed): accepts an optional `imageUrl` prop so
- * the resolved per-shop background (owner custom → HQ category default
- * → neutral fallback — see `src/lib/shop/background-resolution.ts`)
- * can be supplied by the caller. When `imageUrl` is null or absent,
- * the historical Stormy Scaffolding default is used, keeping the
- * shared demo page (`/link-page/sample-2`) byte-identical.
+ * v3 2027-01-02 (owner-sealed): tri-state `imageUrl` prop.
+ *   • undefined (prop omitted) → historical Stormy Scaffolding default
+ *     is used, keeping the shared demo page (`/link-page/sample-2`)
+ *     byte-identical with pre-v2 renders.
+ *   • string  → that URL is used as the backdrop image.
+ *   • null    → solid-colour backdrop (no image at all). Used for the
+ *     resolver's neutral fallback path — never a themed image in place
+ *     of "no category chosen" (image-sourcing rule 2027-01-02).
  */
 import type { ReactNode } from 'react';
 
@@ -23,10 +25,14 @@ export function Sample2BackgroundLayer({
   scrim?: 'default' | 'strong';
   imageUrl?: string | null;
 }) {
-  const BACKGROUND_SRC =
+  // Distinguish: prop omitted (undefined) → legacy default image;
+  // prop === null → intentional neutral (no image); prop string → use it.
+  const BACKGROUND_SRC: string | null =
     typeof imageUrl === 'string' && imageUrl.length > 0
       ? imageUrl
-      : DEFAULT_BACKGROUND_SRC;
+      : imageUrl === null
+        ? null
+        : DEFAULT_BACKGROUND_SRC;
   const scrimClass =
     scrim === 'strong'
       ? 'bg-gradient-to-b from-black/80 via-black/70 to-black/90'
@@ -44,12 +50,15 @@ export function Sample2BackgroundLayer({
           is a photograph with clouds in it, the pan reads as the clouds
           themselves gliding across the sky — no overlay sprites, no JS,
           no hard edges. `prefers-reduced-motion: reduce` kills the
-          animation. Sealed 2026-12-31. */}
-      <div
-        aria-hidden="true"
-        className="sample2-sky-drift absolute inset-0 bg-cover bg-center"
-        style={{ backgroundImage: `url('${BACKGROUND_SRC}')` }}
-      />
+          animation. Sealed 2026-12-31. Skipped entirely when
+          BACKGROUND_SRC is null (neutral fallback). */}
+      {BACKGROUND_SRC !== null && (
+        <div
+          aria-hidden="true"
+          className="sample2-sky-drift absolute inset-0 bg-cover bg-center"
+          style={{ backgroundImage: `url('${BACKGROUND_SRC}')` }}
+        />
+      )}
       <div aria-hidden="true" className={`absolute inset-0 ${scrimClass}`} />
       <div className="relative z-10 flex flex-1 flex-col">{children}</div>
       <style

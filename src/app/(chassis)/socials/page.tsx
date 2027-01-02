@@ -8,8 +8,7 @@
 //   · Photo showthrough (the city-park nightscape beneath the overlay)
 //   · Floating decorative social icons (thumbs/heart/users/share)
 //   · Primary CTA: Explore Socials → /socials/discover
-//   · 3×2 action grid: My Friends / Groups / Stories /
-//     Live / Events / Communities
+//   · 1×4 intent row: Friends / Dating / Business / Live
 //   · "Be part of something bigger" banner → /socials/onboarding
 //
 // Background: /socials/landing-bg.png (public/socials/).
@@ -26,11 +25,8 @@ import {
   HeartIcon,
   ThumbsUpIcon,
   ShareIcon,
-  MessageCircleIcon,
-  PlayIcon,
-  RadioIcon,
-  CalendarIcon,
-  TrophyIcon,
+  BriefcaseIcon,
+  SparklesIcon,
 } from "@/components/socials/_icons";
 
 export const dynamic = "force-dynamic";
@@ -196,7 +192,8 @@ export default function SocialsHomePage() {
         {/* Hero title */}
         <section className="px-4 pb-2 pt-3 text-center">
           <h1 className="text-[26px] font-black leading-[1.1] tracking-tight text-white">
-            Connect <span style={{ color: "#FF8A2A" }}>·</span> Share{" "}
+            Connect <span style={{ color: "#FF8A2A" }}>·</span>{" "}
+            <span style={{ color: "#FF8A2A" }}>Share</span>{" "}
             <span style={{ color: "#FF8A2A" }}>·</span> Discover
           </h1>
           <p
@@ -217,7 +214,7 @@ export default function SocialsHomePage() {
             top="4px"
             left="12px"
             size={44}
-            bg="linear-gradient(135deg, #3B82F6 0%, #1D4ED8 100%)"
+            bg="linear-gradient(135deg, #2A2F3A 0%, #0B0D12 100%)"
           >
             <ThumbsUpIcon size={20} strokeWidth={2.25} />
           </FloatingGlyph>
@@ -233,7 +230,7 @@ export default function SocialsHomePage() {
             top="4px"
             right="12px"
             size={44}
-            bg="linear-gradient(135deg, #60A5FA 0%, #2563EB 100%)"
+            bg="linear-gradient(135deg, #FF8A2A 0%, #FF5A00 100%)"
           >
             <UsersIcon size={20} strokeWidth={2.25} />
           </FloatingGlyph>
@@ -241,14 +238,17 @@ export default function SocialsHomePage() {
             top="58px"
             right="30px"
             size={38}
-            bg="linear-gradient(135deg, #3B82F6 0%, #1D4ED8 100%)"
+            bg="linear-gradient(135deg, #FFD54A 0%, #F5A624 100%)"
           >
             <ShareIcon size={18} strokeWidth={2.25} />
           </FloatingGlyph>
         </div>
 
-        {/* Primary CTA — Explore Socials */}
-        <section className="px-4 pb-2">
+        {/* Primary CTA — Explore Socials. `mt-auto` anchors this + the
+            grid + the banner as a single block at the bottom of the
+            phone panel. pb-4 = 16px gap between this CTA and the
+            action-tile grid directly below. */}
+        <section className="mt-auto px-4 pb-4">
           <Link
             href="/socials/discover"
             className="flex w-full items-center justify-center gap-2 rounded-full py-3 text-[14px] font-black transition-transform active:scale-[0.99]"
@@ -265,43 +265,36 @@ export default function SocialsHomePage() {
           </Link>
         </section>
 
-        {/* 3×2 tile grid — exact layout of owner-provided mockup.
-            Row 1: My Friends · Groups · Stories
-            Row 2: Live · Events · Communities
-            Live is wired to /live. My Friends → /contacts. Others are
-            placeholder destinations under /socials/discover until
-            their own surfaces ship. */}
+        {/* 1×4 intent row — the four originally-agreed NEX Socials
+            destinations (sealed in earlier discussions):
+              Friends · Dating · Business · Live
+            Each routes to its own dedicated destination page. Friends
+            goes to /find-friends, Live goes to /live; Dating and
+            Business route through /socials/discover with intent scope
+            (dedicated pages for those two are not yet built). Bottom
+            anchoring lives on the CTA section above (mt-auto), so this
+            block + the banner below sit tight against it. */}
         <section className="px-3 pb-2">
-          <div className="grid grid-cols-3 gap-2">
+          <div className="grid grid-cols-4 gap-2">
             <ActionTile
-              href="/contacts"
-              label="My Friends"
+              href="/find-friends"
+              label="Friends"
               icon={<UsersIcon size={22} strokeWidth={2.25} />}
             />
             <ActionTile
-              href="/socials/discover"
-              label="Groups"
-              icon={<MessageCircleIcon size={22} strokeWidth={2.25} />}
+              href="/socials/discover?intent=dating"
+              label="Dating"
+              icon={<HeartIcon size={22} strokeWidth={2.25} />}
             />
             <ActionTile
-              href="/socials/discover"
-              label="Stories"
-              icon={<PlayIcon size={22} strokeWidth={2.25} />}
+              href="/socials/discover?intent=business"
+              label="Business"
+              icon={<BriefcaseIcon size={22} strokeWidth={2.25} />}
             />
             <ActionTile
               href="/live"
               label="Live"
-              icon={<RadioIcon size={22} strokeWidth={2.25} />}
-            />
-            <ActionTile
-              href="/socials/discover"
-              label="Events"
-              icon={<CalendarIcon size={22} strokeWidth={2.25} />}
-            />
-            <ActionTile
-              href="/socials/discover"
-              label="Communities"
-              icon={<TrophyIcon size={22} strokeWidth={2.25} />}
+              icon={<SparklesIcon size={22} strokeWidth={2.25} />}
             />
           </div>
         </section>

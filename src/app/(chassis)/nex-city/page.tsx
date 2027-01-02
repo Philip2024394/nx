@@ -266,7 +266,7 @@ export default async function NexCityHomePage({
             navigates to /nex-city/search?q=… which renders an
             Explore-City-style grouped result grid. */}
         <div className="mt-3 px-4 pb-3">
-          <CitySearchCommandBar />
+          <CitySearchCommandBar showScanOverlay />
         </div>
 
       </div>

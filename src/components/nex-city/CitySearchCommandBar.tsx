@@ -38,6 +38,7 @@ import {
   useState,
 } from 'react';
 import { useRouter } from 'next/navigation';
+import { startCityScan } from './useCitySearchScanner';
 
 interface Suggestion {
   label: string;
@@ -68,23 +69,48 @@ export interface CitySearchCommandBarProps {
    * products"). Keeps the doctrine "one data layer, many prompts".
    */
   placeholder?: string;
+  /**
+   * When true, submitting the query triggers the shared NEX City
+   * scanner animation (overlaid on the Explore Nearby button by
+   * ExploreNearbyLauncher) and delays the navigation by
+   * SCAN_DURATION_MS so the visitor sees ~3 seconds of "scanning NEX
+   * City" feedback before the product gallery opens. Only the NEX
+   * City home enables this — channel pages route immediately so the
+   * visitor can refine their filter without re-watching the animation
+   * on every keystroke-driven submit.
+   */
+  showScanOverlay?: boolean;
 }
 
 const DEBOUNCE_MS = 180;
+const SCAN_DURATION_MS = 3000;
 
 export default function CitySearchCommandBar({
   initialQuery = '',
   channel = null,
   placeholder = 'Search products',
+  showScanOverlay = false,
 }: CitySearchCommandBarProps = {}) {
   const router = useRouter();
   const [q, setQ] = useState(initialQuery);
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
   const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
+  const [submitting, setSubmitting] = useState(false);
   const formRef = useRef<HTMLFormElement | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const debounceRef = useRef<number | null>(null);
+  const navTimerRef = useRef<number | null>(null);
+
+  // Clean up any pending navigation timer if we unmount mid-scan.
+  useEffect(() => {
+    return () => {
+      if (navTimerRef.current !== null) {
+        window.clearTimeout(navTimerRef.current);
+        navTimerRef.current = null;
+      }
+    };
+  }, []);
 
   // Debounced fetch on every `q` change. We intentionally don't gate on
   // `open` — the request kicks off before the popover opens so the
@@ -142,11 +168,33 @@ export default function CitySearchCommandBar({
     (value: string) => {
       const v = value.trim();
       if (!v) return;
+      if (submitting) return; // Prevent double-submit while scanning.
       const params = new URLSearchParams({ q: v });
       if (channel) params.set('channel', channel);
-      router.push(`/nex-city/search?${params.toString()}`);
+      const target = `/nex-city/search?${params.toString()}`;
+
+      if (!showScanOverlay) {
+        router.push(target);
+        return;
+      }
+
+      // Scan-then-route path (NEX City home only). Trigger the shared
+      // scanner flag so ExploreNearbyLauncher renders its radar
+      // overlay, keep the input disabled for the duration, then
+      // navigate. The scanner hook's internal safety timeout clears
+      // the flag even if navigation is delayed by slow hydration.
+      setSubmitting(true);
+      setOpen(false);
+      startCityScan(SCAN_DURATION_MS);
+      if (navTimerRef.current !== null) {
+        window.clearTimeout(navTimerRef.current);
+      }
+      navTimerRef.current = window.setTimeout(() => {
+        navTimerRef.current = null;
+        router.push(target);
+      }, SCAN_DURATION_MS);
     },
-    [router, channel],
+    [router, channel, showScanOverlay, submitting],
   );
 
   /**
@@ -197,7 +245,7 @@ export default function CitySearchCommandBar({
           submitQuery(q);
         }}
         role="search"
-        className="flex items-center"
+        className="flex items-center gap-2"
       >
         <label className="flex flex-1 items-center gap-2 rounded-full bg-black/55 px-4 py-2.5 ring-1 ring-inset ring-orange-400/40 focus-within:ring-orange-300/70">
           <svg
@@ -217,6 +265,7 @@ export default function CitySearchCommandBar({
             type="search"
             name="q"
             value={q}
+            disabled={submitting}
             onChange={(e) => {
               setQ(e.target.value);
               setOpen(true);
@@ -232,9 +281,34 @@ export default function CitySearchCommandBar({
             aria-autocomplete="list"
             aria-expanded={canShowPopover}
             autoComplete="off"
-            className="flex-1 bg-transparent text-sm text-white placeholder:text-white/55 outline-none"
+            className="flex-1 bg-transparent text-sm text-white placeholder:text-white/55 outline-none disabled:opacity-70"
           />
         </label>
+        {/* Round orange submit button (sealed 2027-01-02 — restored per
+            owner directive). Submits the form; Enter-to-submit still
+            works for keyboard users, but mobile visitors have a clear
+            tappable target to fire the query. Disabled while the scan
+            overlay is running so repeated taps do not stack timers. */}
+        <button
+          type="submit"
+          disabled={submitting || q.trim().length === 0}
+          aria-label="Search NEX City"
+          className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-gradient-to-br from-orange-500 to-orange-400 text-white shadow-[0_6px_18px_rgba(255,120,30,0.45)] ring-1 ring-white/20 transition hover:brightness-110 active:scale-95 disabled:cursor-not-allowed disabled:opacity-60"
+        >
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth={2.25}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            className="h-4 w-4"
+            aria-hidden="true"
+          >
+            <circle cx="11" cy="11" r="7" />
+            <path d="M21 21l-4.3-4.3" />
+          </svg>
+        </button>
       </form>
 
       {/* ─── Suggestion popover ─────────────────────────────────────
